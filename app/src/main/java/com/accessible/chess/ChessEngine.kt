@@ -320,84 +320,50 @@ object ChessEngine {
         return provisional.copy(status = evaluateStatus(provisional))
     }
 
-    /** Formats a human-readable spoken move announcement shared by human, AI, demo, and puzzles. */
-    fun formatMoveAnnouncement(move: ChessMove, nextState: ChessState): String {
-        val movePhrase = buildString {
-            val actor = move.piece.spokenName().replaceFirstChar { it.uppercase() }
-            when {
-                move.isCastleKingSide -> {
-                    append("${move.piece.color.capitalized()} castles kingside, king ${move.from.toSpoken()} to ${move.to.toSpoken()}")
-                }
-                move.isCastleQueenSide -> {
-                    append("${move.piece.color.capitalized()} castles queenside, king ${move.from.toSpoken()} to ${move.to.toSpoken()}")
-                }
-                else -> {
-                    append("$actor ${move.from.toSpoken()} to ${move.to.toSpoken()}")
-                }
-            }
-            if (move.capturedPiece != null) {
-                append(", captures ${move.capturedPiece.spokenName()}")
-                if (move.isEnPassant) append(" en passant")
-            }
-            if (move.promotion != null) {
-                append(", promotes to ${move.promotion.label}")
-            }
-            append(".")
-        }
-
-        val statusPhrase = when (val status = nextState.status) {
-            is GameStatus.Checkmate -> "Checkmate! ${status.winner.capitalized()} wins."
-            is GameStatus.Stalemate -> "Stalemate. The game is a draw."
-            is GameStatus.DrawInsufficientMaterial -> "Draw by insufficient material."
-            is GameStatus.DrawFiftyMove -> "Draw by the fifty move rule."
-            is GameStatus.Check -> "Check! ${nextState.turn.capitalized()} to move."
-            is GameStatus.Active -> "${nextState.turn.capitalized()} to move."
-        }
-        return "$movePhrase $statusPhrase"
-    }
+    /** Formats a spoken move announcement in English or Hindi (Devanagari). */
+    fun formatMoveAnnouncement(
+        move: ChessMove,
+        nextState: ChessState,
+        lang: AppLanguage = AppLanguage.ENGLISH
+    ): String = ChessStrings.formatMoveAnnouncement(move, nextState, lang)
 
     /** Formats all remaining pieces for one color into short spoken sentences. */
-    fun describePiecesForColor(state: ChessState, color: PieceColor): String {
-        val grouped = linkedMapOf<PieceType, MutableList<Square>>()
-        for (type in PieceType.entries) {
-            grouped[type] = mutableListOf()
-        }
-        for (rank in 7 downTo 0) {
-            for (file in 0..7) {
-                val sq = Square(rank, file)
-                val piece = state.pieceAt(sq)
-                if (piece != null && piece.color == color) {
-                    grouped[piece.type]?.add(sq)
-                }
-            }
-        }
-        val parts = mutableListOf("${color.capitalized()} pieces.")
-        for ((type, squares) in grouped) {
-            if (squares.isEmpty()) continue
-            val coords = squares.joinToString(", ") { it.toSpoken() }
-            val label = if (squares.size == 1) {
-                type.label.replaceFirstChar { it.uppercase() }
-            } else {
-                type.pluralLabel.replaceFirstChar { it.uppercase() }
-            }
-            parts.add("$label on $coords.")
-        }
-        return parts.joinToString(" ")
-    }
+    fun describePiecesForColor(
+        state: ChessState,
+        color: PieceColor,
+        lang: AppLanguage = AppLanguage.ENGLISH
+    ): String = ChessStrings.describePiecesForColor(state, color, lang)
 
-    /** Explains in plain, short English why moving from [from] to [to] is illegal. */
-    fun explainIllegalMove(state: ChessState, from: Square, to: Square): String {
+    /** Explains in plain, short English or Hindi why moving from [from] to [to] is illegal. */
+    fun explainIllegalMove(
+        state: ChessState,
+        from: Square,
+        to: Square,
+        lang: AppLanguage = AppLanguage.ENGLISH
+    ): String {
         if (state.status.isGameOver) {
-            return "Illegal move. The game is already over."
+            return ChessStrings.gameAlreadyOver(lang)
         }
         val piece = state.pieceAt(from)
-            ?: return "Illegal move. ${from.toSpoken()} is empty."
+            ?: return if (lang == AppLanguage.HINDI) {
+                "अवैध चाल। ${ChessStrings.squareSpoken(from, lang)} खाली है।"
+            } else {
+                "Illegal move. ${from.toSpoken()} is empty."
+            }
         if (piece.color != state.turn) {
-            return "Illegal move. It is ${state.turn.label}'s turn."
+            return if (lang == AppLanguage.HINDI) {
+                "अवैध चाल। अभी ${ChessStrings.turnToMove(state.turn, lang)}"
+            } else {
+                "Illegal move. It is ${state.turn.label}'s turn."
+            }
         }
         val target = state.pieceAt(to)
         if (target != null && target.color == piece.color) {
-            return "Illegal move. ${to.toSpoken()} has your own ${target.type.label}."
+            return if (lang == AppLanguage.HINDI) {
+                "अवैध चाल। ${ChessStrings.squareSpoken(to, lang)} पर आपका अपना ${ChessStrings.pieceTypeName(target.type, lang)} है।"
+            } else {
+                "Illegal move. ${to.toSpoken()} has your own ${target.type.label}."
+            }
         }
 
         val dRank = to.rank - from.rank
@@ -408,8 +374,13 @@ object ChessEngine {
             val homeRank = if (piece.color == PieceColor.WHITE) 0 else 7
             val kingSide = dFile > 0
             val sideName = if (kingSide) "kingside" else "queenside"
+            val sideNameHi = if (kingSide) "राजा की तरफ़" else "रानी की तरफ़"
             if (from.rank != homeRank || from.file != 4) {
-                return "Illegal move. Your king must be on its starting square to castle."
+                return if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। कैसलिंग के लिए राजा को शुरुआती खाने पर होना चाहिए।"
+                } else {
+                    "Illegal move. Your king must be on its starting square to castle."
+                }
             }
             val hasRight = when {
                 piece.color == PieceColor.WHITE && kingSide -> state.castlingRights.whiteKingSide
@@ -418,26 +389,50 @@ object ChessEngine {
                 else -> state.castlingRights.blackQueenSide
             }
             if (!hasRight) {
-                return "Illegal move. Castling $sideName is no longer allowed because the king or rook already moved."
+                return if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। $sideNameHi कैसलिंग अब संभव नहीं है क्योंकि राजा या हाथी पहले चल चुके हैं।"
+                } else {
+                    "Illegal move. Castling $sideName is no longer allowed because the king or rook already moved."
+                }
             }
             val rookSquare = Square(homeRank, if (kingSide) 7 else 0)
             val rook = state.pieceAt(rookSquare)
             if (rook == null || rook.color != piece.color || rook.type != PieceType.ROOK) {
-                return "Illegal move. There is no rook on ${rookSquare.toSpoken()} to castle with."
+                return if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। कैसलिंग के लिए ${ChessStrings.squareSpoken(rookSquare, lang)} पर हाथी नहीं है।"
+                } else {
+                    "Illegal move. There is no rook on ${rookSquare.toSpoken()} to castle with."
+                }
             }
             val emptyFiles = if (kingSide) listOf(5, 6) else listOf(1, 2, 3)
             if (emptyFiles.any { f -> state.pieceAt(homeRank, f) != null }) {
-                return "Illegal move. Squares between your king and rook are blocked."
+                return if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। राजा और हाथी के बीच के खाने खाली नहीं हैं।"
+                } else {
+                    "Illegal move. Squares between your king and rook are blocked."
+                }
             }
             if (isKingInCheck(state.board, piece.color)) {
-                return "Illegal move. You cannot castle while in check."
+                return if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। शह में रहते हुए कैसलिंग नहीं कर सकते।"
+                } else {
+                    "Illegal move. You cannot castle while in check."
+                }
             }
             val passSquare = Square(homeRank, if (kingSide) 5 else 3)
             if (isSquareAttacked(state.board, passSquare, piece.color.opposite())) {
-                return "Illegal move. Your king cannot pass through check on ${passSquare.toSpoken()}."
+                return if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। कैसलिंग में राजा ${ChessStrings.squareSpoken(passSquare, lang)} पर हमले से नहीं गुजर सकता।"
+                } else {
+                    "Illegal move. Your king cannot pass through check on ${passSquare.toSpoken()}."
+                }
             }
             if (isSquareAttacked(state.board, to, piece.color.opposite())) {
-                return "Illegal move. Your king cannot castle into check on ${to.toSpoken()}."
+                return if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। राजा ${ChessStrings.squareSpoken(to, lang)} पर शह में कैसलिंग नहीं कर सकता।"
+                } else {
+                    "Illegal move. Your king cannot castle into check on ${to.toSpoken()}."
+                }
             }
         }
 
@@ -445,42 +440,59 @@ object ChessEngine {
         val pseudoLegal = pseudoLegalMovesFrom(state, from, piece).any { it.to == to }
         if (pseudoLegal) {
             return when {
-                isKingInCheck(state.board, piece.color) ->
+                isKingInCheck(state.board, piece.color) -> if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। इस चाल से आपका राजा शह से बाहर नहीं आता।"
+                } else {
                     "Illegal move. That move does not get your king out of check."
-                piece.type == PieceType.KING ->
+                }
+                piece.type == PieceType.KING -> if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। आपका राजा शह में नहीं जा सकता।"
+                } else {
                     "Illegal move. Your king cannot move into check."
-                else ->
+                }
+                else -> if (lang == AppLanguage.HINDI) {
+                    "अवैध चाल। इस चाल से आपका राजा शह में आ जाएगा।"
+                } else {
                     "Illegal move. That move would leave your king in check."
+                }
             }
         }
 
         return when (piece.type) {
-            PieceType.PAWN -> explainIllegalPawnMove(from, to, piece.color, target)
+            PieceType.PAWN -> explainIllegalPawnMove(from, to, piece.color, target, lang)
             PieceType.ROOK -> {
                 if (dRank == 0 || dFile == 0) {
-                    "Illegal move. The rook's path is blocked."
+                    if (lang == AppLanguage.HINDI) "अवैध चाल। हाथी का रास्ता रुका हुआ है।"
+                    else "Illegal move. The rook's path is blocked."
                 } else {
-                    "Illegal move. A rook moves only in straight lines."
+                    if (lang == AppLanguage.HINDI) "अवैध चाल। हाथी केवल सीधी रेखा में चलता है।"
+                    else "Illegal move. A rook moves only in straight lines."
                 }
             }
             PieceType.BISHOP -> {
                 if (abs(dRank) == abs(dFile)) {
-                    "Illegal move. The bishop's path is blocked."
+                    if (lang == AppLanguage.HINDI) "अवैध चाल। ऊँट का रास्ता रुका हुआ है।"
+                    else "Illegal move. The bishop's path is blocked."
                 } else {
-                    "Illegal move. A bishop moves only diagonally."
+                    if (lang == AppLanguage.HINDI) "अवैध चाल। ऊँट केवल तिरछा चलता है।"
+                    else "Illegal move. A bishop moves only diagonally."
                 }
             }
             PieceType.QUEEN -> {
                 if (dRank == 0 || dFile == 0 || abs(dRank) == abs(dFile)) {
-                    "Illegal move. The queen's path is blocked."
+                    if (lang == AppLanguage.HINDI) "अवैध चाल। रानी का रास्ता रुका हुआ है।"
+                    else "Illegal move. The queen's path is blocked."
                 } else {
-                    "Illegal move. A queen moves only in straight lines or diagonals."
+                    if (lang == AppLanguage.HINDI) "अवैध चाल। रानी केवल सीधी या तिरछी रेखा में चलती है।"
+                    else "Illegal move. A queen moves only in straight lines or diagonals."
                 }
             }
             PieceType.KNIGHT ->
-                "Illegal move. A knight moves in an L shape."
+                if (lang == AppLanguage.HINDI) "अवैध चाल। घोड़ा ढाई घर एल आकार में चलता है।"
+                else "Illegal move. A knight moves in an L shape."
             PieceType.KING ->
-                "Illegal move. A king moves only one square at a time."
+                if (lang == AppLanguage.HINDI) "अवैध चाल। राजा एक बार में केवल एक खाना चलता है।"
+                else "Illegal move. A king moves only one square at a time."
         }
     }
 
@@ -488,7 +500,8 @@ object ChessEngine {
         from: Square,
         to: Square,
         color: PieceColor,
-        target: Piece?
+        target: Piece?,
+        lang: AppLanguage
     ): String {
         val dir = if (color == PieceColor.WHITE) 1 else -1
         val startRank = if (color == PieceColor.WHITE) 1 else 6
@@ -496,21 +509,30 @@ object ChessEngine {
         val dFile = to.file - from.file
 
         if (dRank * dir <= 0) {
-            return "Illegal move. A pawn cannot move backward or sideways."
+            return if (lang == AppLanguage.HINDI) "अवैध चाल। प्यादा पीछे या बगल में नहीं चल सकता।"
+            else "Illegal move. A pawn cannot move backward or sideways."
         }
         if (dFile == 0 && dRank == dir && target != null) {
-            return "Illegal move. A pawn cannot capture straight ahead."
+            return if (lang == AppLanguage.HINDI) "अवैध चाल। प्यादा सीधे आगे नहीं मार सकता।"
+            else "Illegal move. A pawn cannot capture straight ahead."
         }
         if (dFile == 0 && dRank == 2 * dir) {
             if (from.rank != startRank) {
-                return "Illegal move. A pawn can move two squares only from its starting rank."
+                return if (lang == AppLanguage.HINDI) "अवैध चाल। प्यादा केवल शुरुआती पंक्ति से दो खाने चल सकता है।"
+                else "Illegal move. A pawn can move two squares only from its starting rank."
             }
-            return "Illegal move. The pawn's path is blocked."
+            return if (lang == AppLanguage.HINDI) "अवैध चाल। प्यादे का रास्ता रुका हुआ है।"
+            else "Illegal move. The pawn's path is blocked."
         }
         if (abs(dFile) == 1 && dRank == dir && target == null) {
-            return "Illegal move. A pawn moves diagonally only to capture."
+            return if (lang == AppLanguage.HINDI) "अवैध चाल। प्यादा केवल मारने के लिए तिरछा चलता है।"
+            else "Illegal move. A pawn moves diagonally only to capture."
         }
-        return "Illegal move. A pawn cannot move from ${from.toSpoken()} to ${to.toSpoken()}."
+        return if (lang == AppLanguage.HINDI) {
+            "अवैध चाल। प्यादा ${ChessStrings.squareSpoken(from, lang)} से ${ChessStrings.squareSpoken(to, lang)} नहीं चल सकता।"
+        } else {
+            "Illegal move. A pawn cannot move from ${from.toSpoken()} to ${to.toSpoken()}."
+        }
     }
 
     fun findKingSquare(board: List<Piece?>, color: PieceColor): Square? {

@@ -265,21 +265,30 @@ object ChessPuzzleRepository {
     }
 
     /** Announces the puzzle title, goal, turn, and full piece positions for blind players. */
-    fun formatPuzzleStartAnnouncement(puzzle: ChessPuzzle, index: Int, state: ChessState): String {
-        val mateLabel = if (puzzle.mateIn == 1) "Mate in 1" else "Mate in 2"
-        val whitePieces = ChessEngine.describePiecesForColor(state, PieceColor.WHITE)
-        val blackPieces = ChessEngine.describePiecesForColor(state, PieceColor.BLACK)
-        return "Puzzle ${index + 1} of ${puzzles.size}. ${puzzle.title}. $mateLabel. " +
-            "${state.turn.capitalized()} to move. $whitePieces $blackPieces Find the winning move."
-    }
+    fun formatPuzzleStartAnnouncement(
+        puzzle: ChessPuzzle,
+        index: Int,
+        state: ChessState,
+        lang: AppLanguage = AppLanguage.ENGLISH
+    ): String = ChessStrings.puzzleStartAnnouncement(
+        puzzle = puzzle,
+        index = index,
+        total = puzzles.size,
+        state = state,
+        lang = lang
+    )
 
     /**
      * Speaks ONLY which piece to move (its color, type, and current square) — never the target square.
      */
-    fun formatHintAnnouncement(state: ChessState, puzzle: ChessPuzzle, remainingMoves: Int): String {
+    fun formatHintAnnouncement(
+        state: ChessState,
+        puzzle: ChessPuzzle,
+        remainingMoves: Int,
+        lang: AppLanguage = AppLanguage.ENGLISH
+    ): String {
         val winningMove = findWinningMove(state, puzzle, remainingMoves)
-            ?: return "No hint available."
-        val pieceName = winningMove.piece.spokenName()
-        return "Hint. Move your $pieceName on ${winningMove.from.toSpoken()}."
+            ?: return ChessStrings.noHintAvailable(lang)
+        return ChessStrings.puzzleHint(winningMove.piece, winningMove.from, lang)
     }
 }

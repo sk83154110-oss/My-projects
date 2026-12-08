@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 sealed interface AppScreen {
     data object Start : AppScreen
     data object VsComputerSetup : AppScreen
+    data object Settings : AppScreen
     data object Board : AppScreen
 }
 
@@ -41,6 +42,10 @@ data class ChessUiState(
     val mode: GameMode = GameMode.TwoPlayers,
     val setupHumanColor: PieceColor = PieceColor.WHITE,
     val setupDifficulty: AiDifficulty = AiDifficulty.MEDIUM,
+    val selectedLanguage: AppLanguage = AppLanguage.ENGLISH,
+    val selectedVoiceName: String? = null,
+    val availableVoices: List<TtsVoiceOption> = emptyList(),
+    val voiceSupportsHindi: Boolean = false,
     val gameState: ChessState = ChessEngine.initialState(),
     val selectedSquare: Square? = null,
     val legalMovesForSelection: List<ChessMove> = emptyList(),
@@ -51,8 +56,16 @@ data class ChessUiState(
     val puzzleIndex: Int = 0,
     val puzzleRemainingMoves: Int = 1,
     val puzzleSolved: Boolean = false,
-    val lastAnnouncement: String = "Accessible Chess. Choose a game mode: Two players, Play vs computer, Computer vs computer demo, or Puzzles."
+    val lastAnnouncement: String = ""
 ) {
+    /** Uses Hindi only when Hindi is selected and the chosen TTS voice supports Hindi. */
+    val effectiveLanguage: AppLanguage
+        get() = if (selectedLanguage == AppLanguage.HINDI && voiceSupportsHindi) {
+            AppLanguage.HINDI
+        } else {
+            AppLanguage.ENGLISH
+        }
+
     val canUndo: Boolean
         get() = when (mode) {
             is GameMode.Demo -> false
@@ -73,6 +86,13 @@ data class ChessUiState(
         } else {
             null
         }
+
+    /** True when the board and surrounding layout should be hidden behind the end-of-game dialog. */
+    val showEndDialog: Boolean
+        get() = screen == AppScreen.Board && (
+            (mode is GameMode.Puzzles && puzzleSolved) ||
+                (mode !is GameMode.Puzzles && gameState.status.isGameOver)
+            )
 }
 
 class ChessViewModel @JvmOverloads constructor(
@@ -90,13 +110,60 @@ class ChessViewModel @JvmOverloads constructor(
     private var engineJob: Job? = null
     private val demoPositionCounts = mutableMapOf<String, Int>()
 
+    private val lang: AppLanguage get() = _uiState.value.effectiveLanguage
+
     // ------------------------------------------------------------------------
-    // Start Screen & Navigation
+    // Settings & TTS State Sync
+    // ------------------------------------------------------------------------
+
+    fun applyInitialSettings(language: AppLanguage, voiceName: String?) {
+        _uiState.update {
+            it.copy(
+                selectedLanguage = language,
+                selectedVoiceName = voiceName
+            )
+        }
+    }
+
+    fun updateAvailableVoices(
+        voices: List<TtsVoiceOption>,
+        activeVoiceName: String?,
+        supportsHindi: Boolean
+    ) {
+        _uiState.update {
+            it.copy(
+                availableVoices = voices,
+                selectedVoiceName = activeVoiceName ?: it.selectedVoiceName,
+                voiceSupportsHindi = supportsHindi
+            )
+        }
+    }
+
+    fun onLanguageUpdated(language: AppLanguage, activeVoiceName: String?, supportsHindi: Boolean) {
+        _uiState.update {
+            it.copy(
+                selectedLanguage = language,
+                selectedVoiceName = activeVoiceName ?: it.selectedVoiceName,
+                voiceSupportsHindi = supportsHindi
+            )
+        }
+    }
+
+    fun onVoiceUpdated(voiceName: String, supportsHindi: Boolean) {
+        _uiState.update {
+            it.copy(
+                selectedVoiceName = voiceName,
+                voiceSupportsHindi = supportsHindi
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Start Screen & Navigation (No redundant TTS over TalkBack screen focus)
     // ------------------------------------------------------------------------
 
     fun openStartMenu() {
         cancelEngineJob()
-        val message = "Main menu. Choose Two players, Play vs computer, Computer vs computer demo, or Puzzles."
         _uiState.update {
             it.copy(
                 screen = AppScreen.Start,
@@ -104,16 +171,51 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 isComputerThinking = false,
-                isDemoRunning = false,
-                lastAnnouncement = message
+                isDemoRunning = false
             )
         }
-        emitFeedback(message, null)
+    }
+
+    fun openSettings() {
+        cancelEngineJob()
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.Settings,
+                isComputerThinking = false,
+                isDemoRunning = false
+            )
+        }
+    }
+
+    fun openVsComputerSetup() {
+        cancelEngineJob()
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.VsComputerSetup,
+                isComputerThinking = false,
+                isDemoRunning = false
+            )
+        }
+    }
+
+    fun selectSetupColor(color: PieceColor) {
+        // Silent state update: TalkBack already announces the button's selected state once.
+        _uiState.update { it.copy(setupHumanColor = color) }
+    }
+
+    fun selectSetupDifficulty(difficulty: AiDifficulty) {
+        // Silent state update: TalkBack already announces the button's selected state once.
+        _uiState.update { it.copy(setupDifficulty = difficulty) }
+    }
+
+    fun confirmStartVsComputer() {
+        val cur = _uiState.value
+        startVsComputerGame(cur.setupHumanColor, cur.setupDifficulty)
     }
 
     fun startTwoPlayerGame() {
         cancelEngineJob()
-        val message = "Two players. New game. White to move."
+        val message = ChessStrings.twoPlayersStart(lang)
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
@@ -131,42 +233,10 @@ class ChessViewModel @JvmOverloads constructor(
         emitFeedback(message, SoundCue.MOVE)
     }
 
-    fun openVsComputerSetup() {
-        cancelEngineJob()
-        val cur = _uiState.value
-        val message = "Play versus computer. Choose White or Black, and choose Easy, Medium, or Hard difficulty. Currently ${cur.setupHumanColor.label}, ${cur.setupDifficulty.label}."
-        _uiState.update {
-            it.copy(
-                screen = AppScreen.VsComputerSetup,
-                isComputerThinking = false,
-                isDemoRunning = false,
-                lastAnnouncement = message
-            )
-        }
-        emitFeedback(message, null)
-    }
-
-    fun selectSetupColor(color: PieceColor) {
-        val message = "Side set to ${color.label}."
-        _uiState.update { it.copy(setupHumanColor = color, lastAnnouncement = message) }
-        emitFeedback(message, null)
-    }
-
-    fun selectSetupDifficulty(difficulty: AiDifficulty) {
-        val message = "Difficulty set to ${difficulty.label}, depth ${difficulty.depth}."
-        _uiState.update { it.copy(setupDifficulty = difficulty, lastAnnouncement = message) }
-        emitFeedback(message, null)
-    }
-
-    fun confirmStartVsComputer() {
-        val cur = _uiState.value
-        startVsComputerGame(cur.setupHumanColor, cur.setupDifficulty)
-    }
-
     fun startVsComputerGame(humanColor: PieceColor, difficulty: AiDifficulty) {
         cancelEngineJob()
         val initial = ChessEngine.initialState()
-        val message = "Play versus computer, ${difficulty.label}. You play ${humanColor.label}. White to move."
+        val message = ChessStrings.vsComputerStart(humanColor, difficulty, lang)
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
@@ -196,7 +266,7 @@ class ChessViewModel @JvmOverloads constructor(
         demoPositionCounts.clear()
         demoPositionCounts[initial.positionKey()] = 1
 
-        val message = "Computer versus computer demo started. White to move."
+        val message = ChessStrings.demoStarted(lang)
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
@@ -217,13 +287,13 @@ class ChessViewModel @JvmOverloads constructor(
 
     fun stopDemo() {
         if (!_uiState.value.isDemoRunning) {
-            val message = "Demo is already stopped."
+            val message = ChessStrings.demoAlreadyStopped(lang)
             recordAnnouncement(message)
             emitFeedback(message, null)
             return
         }
         cancelEngineJob()
-        val message = "Demo stopped."
+        val message = ChessStrings.demoStopped(lang)
         _uiState.update {
             it.copy(
                 isDemoRunning = false,
@@ -239,7 +309,7 @@ class ChessViewModel @JvmOverloads constructor(
         val safeIndex = index.mod(ChessPuzzleRepository.puzzles.size)
         val puzzle = ChessPuzzleRepository.puzzles[safeIndex]
         val state = ChessEngine.fromFen(puzzle.fen)
-        val announcement = ChessPuzzleRepository.formatPuzzleStartAnnouncement(puzzle, safeIndex, state)
+        val announcement = ChessPuzzleRepository.formatPuzzleStartAnnouncement(puzzle, safeIndex, state, lang)
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
@@ -270,13 +340,13 @@ class ChessViewModel @JvmOverloads constructor(
         val cur = _uiState.value
         if (cur.mode !is GameMode.Puzzles) return
         if (cur.puzzleSolved) {
-            val message = "Puzzle already solved. Tap Next puzzle."
+            val message = ChessStrings.puzzleAlreadySolved(lang)
             recordAnnouncement(message)
             emitFeedback(message, null)
             return
         }
         if (cur.isComputerThinking) {
-            val message = "Wait for the opponent's reply."
+            val message = ChessStrings.waitForReply(lang)
             recordAnnouncement(message)
             emitFeedback(message, null)
             return
@@ -284,10 +354,11 @@ class ChessViewModel @JvmOverloads constructor(
         val hint = ChessPuzzleRepository.formatHintAnnouncement(
             state = cur.gameState,
             puzzle = cur.currentPuzzle,
-            remainingMoves = cur.puzzleRemainingMoves
+            remainingMoves = cur.puzzleRemainingMoves,
+            lang = lang
         )
         recordAnnouncement(hint)
-        emitFeedback(hint, null)
+        emitFeedback(hint, null, forceRepeat = true)
     }
 
     // ------------------------------------------------------------------------
@@ -300,9 +371,9 @@ class ChessViewModel @JvmOverloads constructor(
 
         if (current.mode is GameMode.Demo) {
             val message = if (current.isDemoRunning) {
-                "Demo is running. Tap Stop demo to pause."
+                ChessStrings.demoRunningTapHint(lang)
             } else {
-                "Demo stopped. Tap New game to watch again, or Menu to choose another mode."
+                ChessStrings.demoStoppedTapHint(lang)
             }
             recordAnnouncement(message)
             emitFeedback(message, null)
@@ -310,28 +381,28 @@ class ChessViewModel @JvmOverloads constructor(
         }
 
         if (current.isComputerThinking) {
-            val message = "Wait for the computer to move."
+            val message = ChessStrings.waitForComputer(lang)
             recordAnnouncement(message)
             emitFeedback(message, null)
             return
         }
 
         if (current.mode is GameMode.VsComputer && state.turn != current.mode.humanColor) {
-            val message = "Wait for the computer to move."
+            val message = ChessStrings.waitForComputer(lang)
             recordAnnouncement(message)
             emitFeedback(message, null)
             return
         }
 
         if (current.mode is GameMode.Puzzles && current.puzzleSolved) {
-            val message = "Puzzle already solved. Tap Next puzzle or New game."
+            val message = ChessStrings.puzzleAlreadySolved(lang)
             recordAnnouncement(message)
             emitFeedback(message, null)
             return
         }
 
         if (state.status.isGameOver) {
-            val message = "Illegal move. The game is over. Tap new game or undo."
+            val message = ChessStrings.gameAlreadyOver(lang)
             recordAnnouncement(message)
             emitFeedback(message, SoundCue.ILLEGAL)
             return
@@ -343,25 +414,20 @@ class ChessViewModel @JvmOverloads constructor(
         // Case 1: No piece selected yet.
         if (selected == null) {
             if (tappedPiece == null) {
-                val message = "${square.toSpoken()} is empty. ${state.turn.capitalized()} to move."
+                val message = ChessStrings.emptySquare(square, state.turn, lang)
                 recordAnnouncement(message)
                 emitFeedback(message, null)
                 return
             }
             if (tappedPiece.color != state.turn) {
-                val message = "Illegal move. ${square.toSpoken()} has a ${tappedPiece.spokenName()}. It is ${state.turn.label}'s turn."
+                val message = ChessStrings.wrongTurnPiece(square, tappedPiece, state.turn, lang)
                 recordAnnouncement(message)
                 emitFeedback(message, SoundCue.ILLEGAL)
                 return
             }
             val moves = ChessEngine.legalMovesFrom(state, square)
             val distinctTargets = moves.map { it.to }.distinct().size
-            val moveSummary = when (distinctTargets) {
-                0 -> "No legal moves."
-                1 -> "1 legal move."
-                else -> "$distinctTargets legal moves."
-            }
-            val message = "${tappedPiece.spokenName().replaceFirstChar { it.uppercase() }} on ${square.toSpoken()} selected. $moveSummary"
+            val message = ChessStrings.pieceSelected(tappedPiece, square, distinctTargets, lang)
             _uiState.update {
                 it.copy(
                     selectedSquare = square,
@@ -375,8 +441,7 @@ class ChessViewModel @JvmOverloads constructor(
 
         // Case 2: Tapping the selected square deselects it.
         if (square == selected) {
-            val pieceName = state.pieceAt(selected)?.spokenName()?.replaceFirstChar { it.uppercase() } ?: "Piece"
-            val message = "$pieceName on ${selected.toSpoken()} deselected."
+            val message = ChessStrings.pieceDeselected(state.pieceAt(selected), selected, lang)
             _uiState.update {
                 it.copy(
                     selectedSquare = null,
@@ -392,7 +457,7 @@ class ChessViewModel @JvmOverloads constructor(
         val matchingMoves = current.legalMovesForSelection.filter { it.to == square }
         if (matchingMoves.isNotEmpty()) {
             if (matchingMoves.size > 1 && matchingMoves.all { it.promotion != null }) {
-                val message = "Pawn promotion on ${square.toSpoken()}. Choose queen, rook, bishop, or knight."
+                val message = ChessStrings.promotionPrompt(square, lang)
                 _uiState.update {
                     it.copy(
                         pendingPromotion = PendingPromotion(selected, square, matchingMoves),
@@ -407,7 +472,7 @@ class ChessViewModel @JvmOverloads constructor(
         }
 
         // Case 4: Illegal destination — keep piece in place and announce exact reason.
-        val reason = ChessEngine.explainIllegalMove(state, selected, square)
+        val reason = ChessEngine.explainIllegalMove(state, selected, square, lang)
         recordAnnouncement(reason)
         emitFeedback(reason, SoundCue.ILLEGAL)
     }
@@ -421,7 +486,7 @@ class ChessViewModel @JvmOverloads constructor(
 
     fun onPromotionCanceled() {
         if (_uiState.value.pendingPromotion == null) return
-        val message = "Promotion canceled. ${_uiState.value.gameState.turn.capitalized()} to move."
+        val message = ChessStrings.promotionCanceled(_uiState.value.gameState.turn, lang)
         _uiState.update {
             it.copy(
                 pendingPromotion = null,
@@ -447,7 +512,7 @@ class ChessViewModel @JvmOverloads constructor(
     fun onUndo() {
         val current = _uiState.value
         if (current.mode is GameMode.Demo) {
-            val message = "Undo is not available in demo mode."
+            val message = ChessStrings.undoNotAvailableInDemo(lang)
             recordAnnouncement(message)
             emitFeedback(message, SoundCue.ILLEGAL)
             return
@@ -457,7 +522,7 @@ class ChessViewModel @JvmOverloads constructor(
 
         if (current.mode is GameMode.Puzzles) {
             if (current.history.isEmpty()) {
-                val message = "Nothing to undo."
+                val message = ChessStrings.nothingToUndo(lang)
                 recordAnnouncement(message)
                 emitFeedback(message, SoundCue.ILLEGAL)
                 return
@@ -467,7 +532,7 @@ class ChessViewModel @JvmOverloads constructor(
         }
 
         if (current.history.isEmpty()) {
-            val message = "Nothing to undo."
+            val message = ChessStrings.nothingToUndo(lang)
             recordAnnouncement(message)
             emitFeedback(message, SoundCue.ILLEGAL)
             return
@@ -477,7 +542,6 @@ class ChessViewModel @JvmOverloads constructor(
         var restored = remainingHistory.last()
         remainingHistory = remainingHistory.dropLast(1)
 
-        // In Play vs Computer, undo back to the human's turn so the computer does not immediately replay.
         if (current.mode is GameMode.VsComputer) {
             while (restored.turn != current.mode.humanColor && remainingHistory.isNotEmpty()) {
                 restored = remainingHistory.last()
@@ -485,12 +549,7 @@ class ChessViewModel @JvmOverloads constructor(
             }
         }
 
-        val statusSuffix = if (restored.status is GameStatus.Check) {
-            "${restored.turn.capitalized()} is in check."
-        } else {
-            "${restored.turn.capitalized()} to move."
-        }
-        val message = "Move undone. $statusSuffix"
+        val message = ChessStrings.moveUndone(restored, lang)
         _uiState.update {
             it.copy(
                 gameState = restored,
@@ -510,7 +569,10 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     fun onRepeatLastAnnouncement() {
-        emitFeedback(_uiState.value.lastAnnouncement, null)
+        val last = _uiState.value.lastAnnouncement
+        if (last.isNotBlank()) {
+            emitFeedback(last, null, forceRepeat = true)
+        }
     }
 
     fun onReadMyPieces() {
@@ -520,15 +582,15 @@ class ChessViewModel @JvmOverloads constructor(
             is GameMode.VsComputer -> mode.humanColor
             else -> state.turn
         }
-        val piecesText = ChessEngine.describePiecesForColor(state, color)
+        val piecesText = ChessEngine.describePiecesForColor(state, color, lang)
         val checkSuffix = if (ChessEngine.isKingInCheck(state.board, color)) {
-            " Your king is in check."
+            " ${ChessStrings.yourKingInCheck(lang)}"
         } else {
             ""
         }
         val message = "$piecesText$checkSuffix"
         recordAnnouncement(message)
-        emitFeedback(message, null)
+        emitFeedback(message, null, forceRepeat = true)
     }
 
     // ------------------------------------------------------------------------
@@ -562,10 +624,7 @@ class ChessViewModel @JvmOverloads constructor(
         }
 
         if (!isWinning) {
-            // Piece stays put on a wrong puzzle move.
-            val goal = if (remaining == 1) "is not checkmate" else "does not force checkmate in two"
-            val actor = move.piece.spokenName().replaceFirstChar { it.uppercase() }
-            val message = "Wrong move. $actor ${move.from.toSpoken()} to ${move.to.toSpoken()} $goal. Try again or tap Hint."
+            val message = ChessStrings.puzzleWrongMove(move, remaining, lang)
             _uiState.update {
                 it.copy(
                     selectedSquare = null,
@@ -578,11 +637,11 @@ class ChessViewModel @JvmOverloads constructor(
         }
 
         val nextState = ChessEngine.applyMove(state, move)
-        val baseAnnouncement = ChessEngine.formatMoveAnnouncement(move, nextState)
+        val baseAnnouncement = ChessEngine.formatMoveAnnouncement(move, nextState, lang)
         val cue = soundCueForMove(move, nextState)
 
         if (nextState.status is GameStatus.Checkmate) {
-            val message = "$baseAnnouncement Puzzle solved!"
+            val message = "$baseAnnouncement ${ChessStrings.puzzleSolvedSuffix(lang)}"
             _uiState.update {
                 it.copy(
                     gameState = nextState,
@@ -599,8 +658,7 @@ class ChessViewModel @JvmOverloads constructor(
             return
         }
 
-        // First move of a mate-in-two puzzle succeeded — play opponent's defense reply.
-        val goodMessage = "Good move! $baseAnnouncement"
+        val goodMessage = "${ChessStrings.puzzleGoodMovePrefix(lang)} $baseAnnouncement"
         _uiState.update {
             it.copy(
                 gameState = nextState,
@@ -624,7 +682,7 @@ class ChessViewModel @JvmOverloads constructor(
                 return@launch
             }
             val afterReply = ChessEngine.applyMove(nextState, reply)
-            val replyMessage = "${ChessEngine.formatMoveAnnouncement(reply, afterReply)} Find checkmate."
+            val replyMessage = "${ChessEngine.formatMoveAnnouncement(reply, afterReply, lang)} ${ChessStrings.puzzleFindCheckmateSuffix(lang)}"
             val replyCue = soundCueForMove(reply, afterReply)
             _uiState.update {
                 it.copy(
@@ -705,11 +763,11 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Commits a validated legal move (human or AI) and speaks + plays tones identically. */
+    /** Commits a validated legal move (human or AI) and speaks + plays distinct sound identically. */
     private fun commitMove(move: ChessMove): ChessState {
         val current = _uiState.value
         val nextState = ChessEngine.applyMove(current.gameState, move)
-        val announcement = ChessEngine.formatMoveAnnouncement(move, nextState)
+        val announcement = ChessEngine.formatMoveAnnouncement(move, nextState, lang)
         val cue = soundCueForMove(move, nextState)
         _uiState.update {
             it.copy(
@@ -726,11 +784,14 @@ class ChessViewModel @JvmOverloads constructor(
         return nextState
     }
 
-    private fun soundCueForMove(move: ChessMove, nextState: ChessState): SoundCue {
+    internal fun soundCueForMove(move: ChessMove, nextState: ChessState): SoundCue {
         return when (nextState.status) {
             is GameStatus.Checkmate -> SoundCue.CHECKMATE
+            is GameStatus.Stalemate -> SoundCue.STALEMATE
+            is GameStatus.DrawInsufficientMaterial,
+            is GameStatus.DrawFiftyMove -> SoundCue.DRAW
             is GameStatus.Check -> SoundCue.CHECK
-            else -> if (move.isCapture) SoundCue.CAPTURE else SoundCue.MOVE
+            is GameStatus.Active -> if (move.isCapture) SoundCue.CAPTURE else SoundCue.MOVE
         }
     }
 
@@ -743,8 +804,8 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(lastAnnouncement = message) }
     }
 
-    private fun emitFeedback(message: String, cue: SoundCue?) {
-        _audioEvents.tryEmit(AudioFeedbackEvent(speech = message, cue = cue))
+    private fun emitFeedback(message: String, cue: SoundCue?, forceRepeat: Boolean = false) {
+        _audioEvents.tryEmit(AudioFeedbackEvent(speech = message, cue = cue, forceRepeat = forceRepeat))
     }
 
     override fun onCleared() {

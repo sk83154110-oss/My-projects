@@ -34,12 +34,15 @@ import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
@@ -146,9 +149,12 @@ fun AccessibleChessApp(
     onOpenVsComputerSetup: () -> Unit,
     onStartDemo: () -> Unit,
     onStartPuzzles: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSelectSetupColor: (PieceColor) -> Unit,
     onSelectSetupDifficulty: (AiDifficulty) -> Unit,
     onConfirmStartVsComputer: () -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onSelectVoice: (String) -> Unit,
     onBackToStart: () -> Unit,
     onSquareTap: (Square) -> Unit,
     onPromotionSelected: (PieceType) -> Unit,
@@ -166,7 +172,8 @@ fun AccessibleChessApp(
             onStartTwoPlayers = onStartTwoPlayers,
             onOpenVsComputerSetup = onOpenVsComputerSetup,
             onStartDemo = onStartDemo,
-            onStartPuzzles = onStartPuzzles
+            onStartPuzzles = onStartPuzzles,
+            onOpenSettings = onOpenSettings
         )
         AppScreen.VsComputerSetup -> VsComputerSetupScreen(
             selectedColor = uiState.setupHumanColor,
@@ -174,6 +181,14 @@ fun AccessibleChessApp(
             onSelectColor = onSelectSetupColor,
             onSelectDifficulty = onSelectSetupDifficulty,
             onStart = onConfirmStartVsComputer,
+            onBack = onBackToStart
+        )
+        AppScreen.Settings -> SettingsScreen(
+            selectedLanguage = uiState.selectedLanguage,
+            selectedVoiceName = uiState.selectedVoiceName,
+            availableVoices = uiState.availableVoices,
+            onSelectLanguage = onSelectLanguage,
+            onSelectVoice = onSelectVoice,
             onBack = onBackToStart
         )
         AppScreen.Board -> ChessBoardScreen(
@@ -194,7 +209,7 @@ fun AccessibleChessApp(
 }
 
 // ============================================================================
-// Start Screen (Mode Selector)
+// Start Screen (App Name, "Choose a mode" Heading, and Buttons Only)
 // ============================================================================
 
 @Composable
@@ -202,7 +217,8 @@ private fun StartModeScreen(
     onStartTwoPlayers: () -> Unit,
     onOpenVsComputerSetup: () -> Unit,
     onStartDemo: () -> Unit,
-    onStartPuzzles: () -> Unit
+    onStartPuzzles: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -253,21 +269,13 @@ private fun StartModeScreen(
                                 fontWeight = FontWeight.Black
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "Accessible Chess",
-                                color = HighContrastPalette.TextPrimary,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            Text(
-                                text = "TalkBack chess with spoken moves, offline AI, live demo, and 24 mate puzzles.",
-                                color = HighContrastPalette.TextSecondary,
-                                fontSize = 15.sp,
-                                lineHeight = 20.sp
-                            )
-                        }
+                        Text(
+                            text = "Accessible Chess",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.semantics { heading() }
+                        )
                     }
                 }
 
@@ -281,7 +289,6 @@ private fun StartModeScreen(
 
                 ModeCardButton(
                     title = "Two players",
-                    subtitle = "Local pass-and-play chess on one device.",
                     icon = Icons.Rounded.People,
                     accentColor = HighContrastPalette.AccentGold,
                     tag = "mode_two_players",
@@ -290,7 +297,6 @@ private fun StartModeScreen(
 
                 ModeCardButton(
                     title = "Play vs computer",
-                    subtitle = "Choose White or Black and Easy, Medium, or Hard offline AI.",
                     icon = Icons.Rounded.SmartToy,
                     accentColor = HighContrastPalette.AccentCyan,
                     tag = "mode_vs_computer",
@@ -299,7 +305,6 @@ private fun StartModeScreen(
 
                 ModeCardButton(
                     title = "Computer vs computer demo",
-                    subtitle = "Watch and listen as the engine plays both sides step by step.",
                     icon = Icons.Rounded.AutoAwesome,
                     accentColor = HighContrastPalette.AccentGreen,
                     tag = "mode_demo",
@@ -308,11 +313,18 @@ private fun StartModeScreen(
 
                 ModeCardButton(
                     title = "Puzzles",
-                    subtitle = "Solve 24 offline mate-in-one and mate-in-two checkmate puzzles.",
                     icon = Icons.Rounded.Extension,
                     accentColor = HighContrastPalette.AccentGold,
                     tag = "mode_puzzles",
                     onClick = onStartPuzzles
+                )
+
+                ModeCardButton(
+                    title = "Settings",
+                    icon = Icons.Rounded.Settings,
+                    accentColor = HighContrastPalette.AccentCyan,
+                    tag = "mode_settings",
+                    onClick = onOpenSettings
                 )
             }
         }
@@ -322,12 +334,12 @@ private fun StartModeScreen(
 @Composable
 private fun ModeCardButton(
     title: String,
-    subtitle: String,
     icon: ImageVector,
     accentColor: Color,
     tag: String,
     onClick: () -> Unit
 ) {
+    // No redundant contentDescription on Button: TalkBack speaks the child Text exactly once.
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -339,11 +351,8 @@ private fun ModeCardButton(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 76.dp)
+            .heightIn(min = 68.dp)
             .testTag(tag)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "$title. $subtitle"
-            }
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -366,23 +375,13 @@ private fun ModeCardButton(
                     modifier = Modifier.size(24.dp)
                 )
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = title,
-                    color = HighContrastPalette.TextPrimary,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = subtitle,
-                    color = HighContrastPalette.TextSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp
-                )
-            }
+            Text(
+                text = title,
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -459,7 +458,7 @@ private fun VsComputerSetupScreen(
                 }
 
                 Text(
-                    text = "1. Choose your side",
+                    text = "Choose your side",
                     color = HighContrastPalette.AccentGold,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -472,7 +471,6 @@ private fun VsComputerSetupScreen(
                 ) {
                     SelectableOptionButton(
                         label = "White",
-                        detail = "Moves first",
                         isSelected = selectedColor == PieceColor.WHITE,
                         tag = "setup_side_white",
                         onClick = { onSelectColor(PieceColor.WHITE) },
@@ -480,7 +478,6 @@ private fun VsComputerSetupScreen(
                     )
                     SelectableOptionButton(
                         label = "Black",
-                        detail = "Computer moves first",
                         isSelected = selectedColor == PieceColor.BLACK,
                         tag = "setup_side_black",
                         onClick = { onSelectColor(PieceColor.BLACK) },
@@ -489,7 +486,7 @@ private fun VsComputerSetupScreen(
                 }
 
                 Text(
-                    text = "2. Choose difficulty",
+                    text = "Choose difficulty",
                     color = HighContrastPalette.AccentGold,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -500,7 +497,6 @@ private fun VsComputerSetupScreen(
                     for (difficulty in AiDifficulty.entries) {
                         SelectableOptionButton(
                             label = difficulty.label,
-                            detail = difficulty.description,
                             isSelected = selectedDifficulty == difficulty,
                             tag = "setup_difficulty_${difficulty.label.lowercase()}",
                             onClick = { onSelectDifficulty(difficulty) },
@@ -540,10 +536,144 @@ private fun VsComputerSetupScreen(
     }
 }
 
+// ============================================================================
+// Settings Screen (Announcement Language + Installed TTS Voice Selector)
+// ============================================================================
+
+@Composable
+private fun SettingsScreen(
+    selectedLanguage: AppLanguage,
+    selectedVoiceName: String?,
+    availableVoices: List<TtsVoiceOption>,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onSelectVoice: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onBack,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.Border),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 52.dp)
+                            .testTag("settings_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Back",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Settings",
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+
+                Text(
+                    text = "Announcement language",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    for (language in AppLanguage.entries) {
+                        SelectableOptionButton(
+                            label = language.displayLabel,
+                            isSelected = selectedLanguage == language,
+                            tag = "settings_lang_${language.code}",
+                            onClick = { onSelectLanguage(language) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "TTS voice",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                if (availableVoices.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = HighContrastPalette.Surface,
+                        border = BorderStroke(2.dp, HighContrastPalette.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "System default",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (voice in availableVoices) {
+                            SelectableOptionButton(
+                                label = voice.label,
+                                isSelected = voice.name == selectedVoiceName,
+                                tag = "settings_voice_${voice.name}",
+                                onClick = { onSelectVoice(voice.name) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SelectableOptionButton(
     label: String,
-    detail: String,
     isSelected: Boolean,
     tag: String,
     onClick: () -> Unit,
@@ -552,6 +682,7 @@ private fun SelectableOptionButton(
     val borderColor = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
     val containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
 
+    // Let child Text provide the label and semantics { selected } convey selection state once.
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
@@ -562,34 +693,36 @@ private fun SelectableOptionButton(
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         modifier = modifier
-            .heightIn(min = 64.dp)
+            .heightIn(min = 58.dp)
             .testTag(tag)
-            .semantics(mergeDescendants = true) {
-                selected = isSelected
-                contentDescription = "$label, $detail"
-            }
+            .semantics { selected = isSelected }
     ) {
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = if (isSelected) "$label (Selected)" else label,
+                text = label,
                 color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold
+                fontSize = 17.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f)
             )
-            Text(
-                text = detail,
-                color = HighContrastPalette.TextSecondary,
-                fontSize = 14.sp
-            )
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = HighContrastPalette.AccentGold,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
     }
 }
 
 // ============================================================================
-// Main Board Screen (Two Players, Play vs Computer, Demo, Puzzles)
+// Main Board Screen & Centered End-of-Game / Puzzle Solved Dialog
 // ============================================================================
 
 @Composable
@@ -608,6 +741,27 @@ private fun ChessBoardScreen(
     onNextPuzzle: () -> Unit
 ) {
     BackHandler(onBack = onBackToStart)
+
+    // Hide the whole board and surrounding layout when a game ends or a puzzle is solved.
+    if (uiState.showEndDialog) {
+        val isPuzzleSolved = uiState.mode is GameMode.Puzzles && uiState.puzzleSolved
+        val resultText = if (isPuzzleSolved) {
+            "Puzzle solved!"
+        } else {
+            formatEndGameDialogResult(uiState.mode, uiState.gameState.status)
+        }
+        val actionLabel = if (isPuzzleSolved) "Next puzzle" else "Go to home"
+        val actionIcon = if (isPuzzleSolved) Icons.AutoMirrored.Rounded.NavigateNext else Icons.Rounded.Home
+        val onAction = if (isPuzzleSolved) onNextPuzzle else onBackToStart
+
+        EndResultCenteredDialog(
+            resultText = resultText,
+            actionLabel = actionLabel,
+            actionIcon = actionIcon,
+            onAction = onAction
+        )
+        return
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -734,6 +888,82 @@ private fun ChessBoardScreen(
 }
 
 @Composable
+private fun EndResultCenteredDialog(
+    resultText: String,
+    actionLabel: String,
+    actionIcon: ImageVector,
+    onAction: () -> Unit
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = HighContrastPalette.Surface,
+                border = BorderStroke(3.dp, HighContrastPalette.AccentGold),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 440.dp)
+                    .testTag("end_result_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    Text(
+                        text = resultText,
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .testTag("end_result_text")
+                            .semantics { heading() }
+                    )
+
+                    Button(
+                        onClick = onAction,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighContrastPalette.AccentGold,
+                            contentColor = HighContrastPalette.Background
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .testTag("end_result_action_button")
+                    ) {
+                        Icon(
+                            imageVector = actionIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = actionLabel,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TopModeBar(
     uiState: ChessUiState,
     onBackToStart: () -> Unit,
@@ -741,7 +971,7 @@ private fun TopModeBar(
 ) {
     val modeLabel = when (val mode = uiState.mode) {
         is GameMode.TwoPlayers -> "Two players"
-        is GameMode.VsComputer -> "Vs Computer (${mode.difficulty.label}) · You: ${mode.humanColor.capitalized()}"
+        is GameMode.VsComputer -> "Vs Computer (${mode.difficulty.label}) · ${mode.humanColor.capitalized()}"
         is GameMode.Demo -> if (uiState.isDemoRunning) "Computer vs Computer Demo" else "Demo (Stopped)"
         is GameMode.Puzzles -> {
             val puzzle = uiState.currentPuzzle
@@ -858,21 +1088,17 @@ private fun StatusHeaderCard(
 ) {
     val state = uiState.gameState
     val statusHeadline = when {
-        uiState.mode is GameMode.Puzzles && uiState.puzzleSolved ->
-            "Puzzle solved — ${uiState.currentPuzzle.title}"
-        uiState.isComputerThinking ->
-            "Computer thinking — ${state.turn.capitalized()}"
+        uiState.isComputerThinking -> "Computer thinking"
         else -> when (val status = state.status) {
             is GameStatus.Active -> "${state.turn.capitalized()} to move"
             is GameStatus.Check -> "${state.turn.capitalized()} to move — CHECK"
             is GameStatus.Checkmate -> "Checkmate — ${status.winner.capitalized()} wins"
-            is GameStatus.Stalemate -> "Draw — Stalemate"
-            is GameStatus.DrawInsufficientMaterial -> "Draw — Insufficient material"
-            is GameStatus.DrawFiftyMove -> "Draw — Fifty-move rule"
+            is GameStatus.Stalemate -> "Stalemate"
+            is GameStatus.DrawInsufficientMaterial,
+            is GameStatus.DrawFiftyMove -> "Draw"
         }
     }
     val borderColor = when {
-        uiState.mode is GameMode.Puzzles && uiState.puzzleSolved -> HighContrastPalette.AccentGreen
         state.status is GameStatus.Check || state.status is GameStatus.Checkmate -> HighContrastPalette.AccentDanger
         state.status.isGameOver -> HighContrastPalette.AccentCyan
         else -> HighContrastPalette.Border
@@ -881,59 +1107,42 @@ private fun StatusHeaderCard(
     Surface(
         modifier = modifier
             .testTag("status_header_card")
-            .semantics(mergeDescendants = true) {
-                heading()
-                contentDescription = "$statusHeadline. ${uiState.lastAnnouncement}"
-            },
+            .semantics(mergeDescendants = true) { heading() },
         shape = RoundedCornerShape(16.dp),
         color = HighContrastPalette.Surface,
         border = BorderStroke(2.dp, borderColor)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val isWhiteTurn = state.turn == PieceColor.WHITE
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isWhiteTurn) HighContrastPalette.WhiteDiscFill
-                            else HighContrastPalette.BlackDiscFill
-                        )
-                        .border(
-                            width = 2.dp,
-                            color = if (isWhiteTurn) HighContrastPalette.WhiteDiscStroke
-                            else HighContrastPalette.BlackDiscStroke,
-                            shape = CircleShape
-                        )
-                        .clearAndSetSemantics {}
-                )
-                Text(
-                    text = statusHeadline,
-                    color = HighContrastPalette.TextPrimary,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clearAndSetSemantics {}
-                )
-            }
+            val isWhiteTurn = state.turn == PieceColor.WHITE
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isWhiteTurn) HighContrastPalette.WhiteDiscFill
+                        else HighContrastPalette.BlackDiscFill
+                    )
+                    .border(
+                        width = 2.dp,
+                        color = if (isWhiteTurn) HighContrastPalette.WhiteDiscStroke
+                        else HighContrastPalette.BlackDiscStroke,
+                        shape = CircleShape
+                    )
+                    .clearAndSetSemantics {}
+            )
             Text(
-                text = uiState.lastAnnouncement,
-                color = HighContrastPalette.TextSecondary,
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clearAndSetSemantics {}
+                text = statusHeadline,
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1008,6 +1217,7 @@ private fun ChessBoardGrid(
                                 isLastMove = isLastMove,
                                 isKingInCheck = isKingInCheck,
                                 targetMoves = targetMoves,
+                                language = uiState.effectiveLanguage,
                                 traversalOrder = swipeIndex,
                                 onTap = { onSquareTap(square) },
                                 modifier = Modifier
@@ -1054,12 +1264,13 @@ private fun ChessSquareCell(
     isLastMove: Boolean,
     isKingInCheck: Boolean,
     targetMoves: List<ChessMove>?,
+    language: AppLanguage,
     traversalOrder: Float,
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val description = remember(
-        square, piece, isSelected, isLegalTarget, isCaptureTarget, isLastMove, isKingInCheck, targetMoves
+        square, piece, isSelected, isLegalTarget, isCaptureTarget, isLastMove, isKingInCheck, targetMoves, language
     ) {
         buildSquareContentDescription(
             square = square,
@@ -1069,16 +1280,9 @@ private fun ChessSquareCell(
             isCaptureTarget = isCaptureTarget,
             isLastMove = isLastMove,
             isKingInCheck = isKingInCheck,
-            targetMoves = targetMoves
+            targetMoves = targetMoves,
+            language = language
         )
-    }
-
-    val actionLabel = when {
-        isSelected -> "deselect piece"
-        isCaptureTarget -> "capture piece"
-        isLegalTarget -> "move here"
-        piece != null -> "select piece"
-        else -> "select square"
     }
 
     val baseColor = if (square.isLightSquare) HighContrastPalette.LightSquare else HighContrastPalette.DarkSquare
@@ -1109,7 +1313,7 @@ private fun ChessSquareCell(
             .background(overlayColor)
             .then(if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor) else Modifier)
             .testTag("square_${square.toAlgebraic()}")
-            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onTap)
+            .clickable(role = Role.Button, onClick = onTap)
             .semantics(mergeDescendants = true) {
                 contentDescription = description
                 traversalIndex = traversalOrder
@@ -1316,11 +1520,6 @@ private fun PromotionDialog(
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.semantics { heading() }
                 )
-                Text(
-                    text = "Choose a piece for ${color.label}.",
-                    color = HighContrastPalette.TextSecondary,
-                    fontSize = 15.sp
-                )
 
                 for (type in ChessEngine.PROMOTION_CHOICES) {
                     val label = type.label.replaceFirstChar { it.uppercase() }
@@ -1336,9 +1535,6 @@ private fun PromotionDialog(
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
                             .testTag("promote_${type.label}")
-                            .semantics {
-                                contentDescription = "Promote to ${color.label} ${type.label}"
-                            }
                     ) {
                         PieceDisc(
                             piece = Piece(color, type),
@@ -1377,6 +1573,22 @@ private fun PromotionDialog(
     }
 }
 
+/** Formats the clear centered end-of-game dialog text per mode and game outcome. */
+internal fun formatEndGameDialogResult(mode: GameMode, status: GameStatus): String = when (status) {
+    is GameStatus.Checkmate -> when (mode) {
+        is GameMode.VsComputer -> if (status.winner == mode.humanColor) {
+            "Checkmate! You win!"
+        } else {
+            "Checkmate! Computer wins"
+        }
+        else -> "Checkmate! ${status.winner.capitalized()} wins"
+    }
+    is GameStatus.Stalemate -> "Stalemate"
+    is GameStatus.DrawInsufficientMaterial,
+    is GameStatus.DrawFiftyMove -> "Draw"
+    else -> ""
+}
+
 /**
  * Builds TalkBack square description like:
  * "e 4, white knight, selected, legal move target, last move"
@@ -1389,8 +1601,26 @@ internal fun buildSquareContentDescription(
     isCaptureTarget: Boolean,
     isLastMove: Boolean,
     isKingInCheck: Boolean,
-    targetMoves: List<ChessMove>?
+    targetMoves: List<ChessMove>?,
+    language: AppLanguage = AppLanguage.ENGLISH
 ): String {
+    if (language == AppLanguage.HINDI) {
+        val parts = mutableListOf<String>()
+        parts.add(ChessStrings.squareSpoken(square, AppLanguage.HINDI))
+        parts.add(if (piece != null) ChessStrings.pieceName(piece, AppLanguage.HINDI) else "खाली")
+        if (isSelected) parts.add("चुना हुआ")
+        if (isLegalTarget) {
+            parts.add("वैध चाल")
+            if (isCaptureTarget) parts.add("मारें")
+            if (targetMoves?.any { it.isCastleKingSide } == true) parts.add("राजा की तरफ़ कैसलिंग")
+            if (targetMoves?.any { it.isCastleQueenSide } == true) parts.add("रानी की तरफ़ कैसलिंग")
+            if (targetMoves?.any { it.promotion != null } == true) parts.add("प्रमोशन")
+        }
+        if (isLastMove) parts.add("पिछली चाल")
+        if (isKingInCheck) parts.add("शह में")
+        return parts.joinToString(", ")
+    }
+
     val parts = mutableListOf<String>()
     parts.add(square.toSpoken())
     parts.add(piece?.spokenName() ?: "empty")
