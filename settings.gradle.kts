@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "TalkBack Chess"
+rootProject.name = "Accessible Chess"
 
 include(":app")

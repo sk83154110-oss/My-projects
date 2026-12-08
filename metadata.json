@@ -1,6 +1,6 @@
 {
-  "name": "TalkBack Chess",
-  "description": "Accessible two-player local chess game designed for blind and low-vision players with TalkBack support, TextToSpeech, ToneGenerator audio cues, and high-contrast visuals.",
+  "name": "Accessible Chess",
+  "description": "Offline accessible chess app for blind and low-vision players with TalkBack support, English speech, audio tones, built-in minimax AI, demo mode, and 24 mate puzzles.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

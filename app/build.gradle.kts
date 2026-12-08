@@ -9,11 +9,11 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.accessible.chess"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.talkbackchess.vkmqrx"
+    applicationId = "com.accessible.chess"
     minSdk = 24
     targetSdk = 36
     versionCode = 1

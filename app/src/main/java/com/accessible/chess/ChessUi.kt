@@ -1,0 +1,1408 @@
+package com.accessible.chess
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.NavigateNext
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+// ============================================================================
+// High-Contrast Palette
+// ============================================================================
+
+internal object HighContrastPalette {
+    val Background = Color(0xFF0B0F17)
+    val Surface = Color(0xFF141B29)
+    val SurfaceElevated = Color(0xFF1E293B)
+    val Border = Color(0xFF384763)
+    val TextPrimary = Color(0xFFFFFFFF)
+    val TextSecondary = Color(0xFFD6E0F0)
+
+    val LightSquare = Color(0xFFE9DEC9)
+    val DarkSquare = Color(0xFF475A72)
+
+    val WhiteDiscFill = Color(0xFFFFFFFF)
+    val WhiteDiscStroke = Color(0xFF0B0F17)
+    val WhiteGlyphColor = Color(0xFF000000)
+
+    val BlackDiscFill = Color(0xFF0B0F17)
+    val BlackDiscStroke = Color(0xFFF8FAFC)
+    val BlackGlyphColor = Color(0xFFFFFFFF)
+
+    val SelectedFill = Color(0x66FFD60A)
+    val SelectedBorder = Color(0xFFFFD60A)
+
+    val LegalMoveDot = Color(0xFF00E5FF)
+    val LegalMoveBorder = Color(0xFF00E5FF)
+
+    val CaptureBorder = Color(0xFFFF4D4F)
+    val CaptureFill = Color(0x4DFF4D4F)
+
+    val LastMoveFill = Color(0x55F59E0B)
+    val LastMoveBorder = Color(0xFFF59E0B)
+
+    val CheckFill = Color(0xCCE5002B)
+    val CheckBorder = Color(0xFFFFFFFF)
+
+    val AccentGold = Color(0xFFFFD60A)
+    val AccentCyan = Color(0xFF38BDF8)
+    val AccentDanger = Color(0xFFFF4D4F)
+    val AccentGreen = Color(0xFF22C55E)
+}
+
+internal val AccessibleChessColorScheme = darkColorScheme(
+    primary = HighContrastPalette.AccentGold,
+    onPrimary = Color(0xFF0B0F17),
+    secondary = HighContrastPalette.AccentCyan,
+    onSecondary = Color(0xFF0B0F17),
+    background = HighContrastPalette.Background,
+    onBackground = HighContrastPalette.TextPrimary,
+    surface = HighContrastPalette.Surface,
+    onSurface = HighContrastPalette.TextPrimary,
+    surfaceVariant = HighContrastPalette.SurfaceElevated,
+    onSurfaceVariant = HighContrastPalette.TextSecondary,
+    error = HighContrastPalette.AccentDanger,
+    onError = Color(0xFFFFFFFF)
+)
+
+// ============================================================================
+// Root App Router
+// ============================================================================
+
+@Composable
+fun AccessibleChessApp(
+    uiState: ChessUiState,
+    onStartTwoPlayers: () -> Unit,
+    onOpenVsComputerSetup: () -> Unit,
+    onStartDemo: () -> Unit,
+    onStartPuzzles: () -> Unit,
+    onSelectSetupColor: (PieceColor) -> Unit,
+    onSelectSetupDifficulty: (AiDifficulty) -> Unit,
+    onConfirmStartVsComputer: () -> Unit,
+    onBackToStart: () -> Unit,
+    onSquareTap: (Square) -> Unit,
+    onPromotionSelected: (PieceType) -> Unit,
+    onPromotionCanceled: () -> Unit,
+    onNewGame: () -> Unit,
+    onUndo: () -> Unit,
+    onRepeat: () -> Unit,
+    onReadMyPieces: () -> Unit,
+    onStopDemo: () -> Unit,
+    onHint: () -> Unit,
+    onNextPuzzle: () -> Unit
+) {
+    when (uiState.screen) {
+        AppScreen.Start -> StartModeScreen(
+            onStartTwoPlayers = onStartTwoPlayers,
+            onOpenVsComputerSetup = onOpenVsComputerSetup,
+            onStartDemo = onStartDemo,
+            onStartPuzzles = onStartPuzzles
+        )
+        AppScreen.VsComputerSetup -> VsComputerSetupScreen(
+            selectedColor = uiState.setupHumanColor,
+            selectedDifficulty = uiState.setupDifficulty,
+            onSelectColor = onSelectSetupColor,
+            onSelectDifficulty = onSelectSetupDifficulty,
+            onStart = onConfirmStartVsComputer,
+            onBack = onBackToStart
+        )
+        AppScreen.Board -> ChessBoardScreen(
+            uiState = uiState,
+            onBackToStart = onBackToStart,
+            onSquareTap = onSquareTap,
+            onPromotionSelected = onPromotionSelected,
+            onPromotionCanceled = onPromotionCanceled,
+            onNewGame = onNewGame,
+            onUndo = onUndo,
+            onRepeat = onRepeat,
+            onReadMyPieces = onReadMyPieces,
+            onStopDemo = onStopDemo,
+            onHint = onHint,
+            onNextPuzzle = onNextPuzzle
+        )
+    }
+}
+
+// ============================================================================
+// Start Screen (Mode Selector)
+// ============================================================================
+
+@Composable
+private fun StartModeScreen(
+    onStartTwoPlayers: () -> Unit,
+    onOpenVsComputerSetup: () -> Unit,
+    onStartDemo: () -> Unit,
+    onStartPuzzles: () -> Unit
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = HighContrastPalette.Surface,
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(CircleShape)
+                                .background(HighContrastPalette.WhiteDiscFill)
+                                .border(3.dp, HighContrastPalette.AccentGold, CircleShape)
+                                .clearAndSetSemantics {},
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = PieceType.KNIGHT.glyph,
+                                color = HighContrastPalette.WhiteGlyphColor,
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Accessible Chess",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                text = "TalkBack chess with spoken moves, offline AI, live demo, and 24 mate puzzles.",
+                                color = HighContrastPalette.TextSecondary,
+                                fontSize = 15.sp,
+                                lineHeight = 20.sp
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Choose a mode",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                ModeCardButton(
+                    title = "Two players",
+                    subtitle = "Local pass-and-play chess on one device.",
+                    icon = Icons.Rounded.People,
+                    accentColor = HighContrastPalette.AccentGold,
+                    tag = "mode_two_players",
+                    onClick = onStartTwoPlayers
+                )
+
+                ModeCardButton(
+                    title = "Play vs computer",
+                    subtitle = "Choose White or Black and Easy, Medium, or Hard offline AI.",
+                    icon = Icons.Rounded.SmartToy,
+                    accentColor = HighContrastPalette.AccentCyan,
+                    tag = "mode_vs_computer",
+                    onClick = onOpenVsComputerSetup
+                )
+
+                ModeCardButton(
+                    title = "Computer vs computer demo",
+                    subtitle = "Watch and listen as the engine plays both sides step by step.",
+                    icon = Icons.Rounded.AutoAwesome,
+                    accentColor = HighContrastPalette.AccentGreen,
+                    tag = "mode_demo",
+                    onClick = onStartDemo
+                )
+
+                ModeCardButton(
+                    title = "Puzzles",
+                    subtitle = "Solve 24 offline mate-in-one and mate-in-two checkmate puzzles.",
+                    icon = Icons.Rounded.Extension,
+                    accentColor = HighContrastPalette.AccentGold,
+                    tag = "mode_puzzles",
+                    onClick = onStartPuzzles
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeCardButton(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(2.dp, accentColor),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = HighContrastPalette.SurfaceElevated,
+            contentColor = HighContrastPalette.TextPrimary
+        ),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 76.dp)
+            .testTag(tag)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$title. $subtitle"
+            }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(HighContrastPalette.Surface)
+                    .border(2.dp, accentColor, CircleShape)
+                    .clearAndSetSemantics {},
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = subtitle,
+                    color = HighContrastPalette.TextSecondary,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp
+                )
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Play vs Computer Setup Screen
+// ============================================================================
+
+@Composable
+private fun VsComputerSetupScreen(
+    selectedColor: PieceColor,
+    selectedDifficulty: AiDifficulty,
+    onSelectColor: (PieceColor) -> Unit,
+    onSelectDifficulty: (AiDifficulty) -> Unit,
+    onStart: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onBack,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.Border),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 52.dp)
+                            .testTag("setup_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Back",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Play vs computer",
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+
+                Text(
+                    text = "1. Choose your side",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SelectableOptionButton(
+                        label = "White",
+                        detail = "Moves first",
+                        isSelected = selectedColor == PieceColor.WHITE,
+                        tag = "setup_side_white",
+                        onClick = { onSelectColor(PieceColor.WHITE) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SelectableOptionButton(
+                        label = "Black",
+                        detail = "Computer moves first",
+                        isSelected = selectedColor == PieceColor.BLACK,
+                        tag = "setup_side_black",
+                        onClick = { onSelectColor(PieceColor.BLACK) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text(
+                    text = "2. Choose difficulty",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (difficulty in AiDifficulty.entries) {
+                        SelectableOptionButton(
+                            label = difficulty.label,
+                            detail = difficulty.description,
+                            isSelected = selectedDifficulty == difficulty,
+                            tag = "setup_difficulty_${difficulty.label.lowercase()}",
+                            onClick = { onSelectDifficulty(difficulty) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Button(
+                    onClick = onStart,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.AccentGold,
+                        contentColor = HighContrastPalette.Background
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 62.dp)
+                        .testTag("setup_start_game")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Start game",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectableOptionButton(
+    label: String,
+    detail: String,
+    isSelected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val borderColor = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
+    val containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
+
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = HighContrastPalette.TextPrimary
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .testTag(tag)
+            .semantics(mergeDescendants = true) {
+                selected = isSelected
+                contentDescription = "$label, $detail"
+            }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = if (isSelected) "$label (Selected)" else label,
+                color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = detail,
+                color = HighContrastPalette.TextSecondary,
+                fontSize = 14.sp
+            )
+        }
+    }
+}
+
+// ============================================================================
+// Main Board Screen (Two Players, Play vs Computer, Demo, Puzzles)
+// ============================================================================
+
+@Composable
+private fun ChessBoardScreen(
+    uiState: ChessUiState,
+    onBackToStart: () -> Unit,
+    onSquareTap: (Square) -> Unit,
+    onPromotionSelected: (PieceType) -> Unit,
+    onPromotionCanceled: () -> Unit,
+    onNewGame: () -> Unit,
+    onUndo: () -> Unit,
+    onRepeat: () -> Unit,
+    onReadMyPieces: () -> Unit,
+    onStopDemo: () -> Unit,
+    onHint: () -> Unit,
+    onNextPuzzle: () -> Unit
+) {
+    BackHandler(onBack = onBackToStart)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            val availableWidth = maxWidth
+            val availableHeight = maxHeight
+            val isWideLayout = availableWidth > availableHeight && availableWidth >= 600.dp
+
+            if (isWideLayout) {
+                val boardSize = minOf(availableHeight, availableWidth * 0.56f)
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ChessBoardGrid(
+                            uiState = uiState,
+                            boardSize = boardSize,
+                            onSquareTap = onSquareTap
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TopModeBar(uiState = uiState, onBackToStart = onBackToStart)
+                        StatusHeaderCard(uiState = uiState)
+                        ModeSpecificControls(
+                            uiState = uiState,
+                            onStopDemo = onStopDemo,
+                            onHint = onHint,
+                            onNextPuzzle = onNextPuzzle
+                        )
+                        ControlsGrid(
+                            canUndo = uiState.canUndo,
+                            onNewGame = onNewGame,
+                            onUndo = onUndo,
+                            onRepeat = onRepeat,
+                            onReadMyPieces = onReadMyPieces
+                        )
+                    }
+                }
+            } else {
+                val boardSize = minOf(availableWidth, 560.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TopModeBar(
+                        uiState = uiState,
+                        onBackToStart = onBackToStart,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp)
+                    )
+
+                    StatusHeaderCard(
+                        uiState = uiState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp)
+                    )
+
+                    ChessBoardGrid(
+                        uiState = uiState,
+                        boardSize = boardSize,
+                        onSquareTap = onSquareTap
+                    )
+
+                    ModeSpecificControls(
+                        uiState = uiState,
+                        onStopDemo = onStopDemo,
+                        onHint = onHint,
+                        onNextPuzzle = onNextPuzzle,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp)
+                    )
+
+                    ControlsGrid(
+                        canUndo = uiState.canUndo,
+                        onNewGame = onNewGame,
+                        onUndo = onUndo,
+                        onRepeat = onRepeat,
+                        onReadMyPieces = onReadMyPieces,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    val pending = uiState.pendingPromotion
+    if (pending != null) {
+        PromotionDialog(
+            color = uiState.gameState.turn,
+            targetSquare = pending.to,
+            onSelect = onPromotionSelected,
+            onDismiss = onPromotionCanceled
+        )
+    }
+}
+
+@Composable
+private fun TopModeBar(
+    uiState: ChessUiState,
+    onBackToStart: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val modeLabel = when (val mode = uiState.mode) {
+        is GameMode.TwoPlayers -> "Two players"
+        is GameMode.VsComputer -> "Vs Computer (${mode.difficulty.label}) · You: ${mode.humanColor.capitalized()}"
+        is GameMode.Demo -> if (uiState.isDemoRunning) "Computer vs Computer Demo" else "Demo (Stopped)"
+        is GameMode.Puzzles -> {
+            val puzzle = uiState.currentPuzzle
+            "Puzzle ${uiState.puzzleIndex + 1}/${ChessPuzzleRepository.puzzles.size} · Mate in ${puzzle.mateIn}"
+        }
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        OutlinedButton(
+            onClick = onBackToStart,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(2.dp, HighContrastPalette.Border),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("control_menu")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = null,
+                tint = HighContrastPalette.TextPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Menu",
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = HighContrastPalette.Surface,
+            border = BorderStroke(1.5.dp, HighContrastPalette.Border),
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = modeLabel,
+                color = HighContrastPalette.AccentGold,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModeSpecificControls(
+    uiState: ChessUiState,
+    onStopDemo: () -> Unit,
+    onHint: () -> Unit,
+    onNextPuzzle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when (uiState.mode) {
+        is GameMode.Demo -> {
+            ControlActionButton(
+                label = "Stop demo",
+                icon = Icons.Rounded.Stop,
+                onClick = onStopDemo,
+                enabled = uiState.isDemoRunning,
+                containerColor = HighContrastPalette.AccentDanger,
+                contentColor = HighContrastPalette.TextPrimary,
+                borderColor = HighContrastPalette.AccentDanger,
+                tag = "control_stop_demo",
+                modifier = modifier.fillMaxWidth()
+            )
+        }
+        is GameMode.Puzzles -> {
+            Row(
+                modifier = modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ControlActionButton(
+                    label = "Hint",
+                    icon = Icons.Rounded.Lightbulb,
+                    onClick = onHint,
+                    enabled = !uiState.puzzleSolved && !uiState.isComputerThinking,
+                    containerColor = HighContrastPalette.SurfaceElevated,
+                    contentColor = HighContrastPalette.TextPrimary,
+                    borderColor = HighContrastPalette.AccentGold,
+                    tag = "control_hint",
+                    modifier = Modifier.weight(1f)
+                )
+                ControlActionButton(
+                    label = "Next puzzle",
+                    icon = Icons.AutoMirrored.Rounded.NavigateNext,
+                    onClick = onNextPuzzle,
+                    containerColor = HighContrastPalette.AccentGreen,
+                    contentColor = HighContrastPalette.Background,
+                    borderColor = HighContrastPalette.AccentGreen,
+                    tag = "control_next_puzzle",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun StatusHeaderCard(
+    uiState: ChessUiState,
+    modifier: Modifier = Modifier
+) {
+    val state = uiState.gameState
+    val statusHeadline = when {
+        uiState.mode is GameMode.Puzzles && uiState.puzzleSolved ->
+            "Puzzle solved — ${uiState.currentPuzzle.title}"
+        uiState.isComputerThinking ->
+            "Computer thinking — ${state.turn.capitalized()}"
+        else -> when (val status = state.status) {
+            is GameStatus.Active -> "${state.turn.capitalized()} to move"
+            is GameStatus.Check -> "${state.turn.capitalized()} to move — CHECK"
+            is GameStatus.Checkmate -> "Checkmate — ${status.winner.capitalized()} wins"
+            is GameStatus.Stalemate -> "Draw — Stalemate"
+            is GameStatus.DrawInsufficientMaterial -> "Draw — Insufficient material"
+            is GameStatus.DrawFiftyMove -> "Draw — Fifty-move rule"
+        }
+    }
+    val borderColor = when {
+        uiState.mode is GameMode.Puzzles && uiState.puzzleSolved -> HighContrastPalette.AccentGreen
+        state.status is GameStatus.Check || state.status is GameStatus.Checkmate -> HighContrastPalette.AccentDanger
+        state.status.isGameOver -> HighContrastPalette.AccentCyan
+        else -> HighContrastPalette.Border
+    }
+
+    Surface(
+        modifier = modifier
+            .testTag("status_header_card")
+            .semantics(mergeDescendants = true) {
+                heading()
+                contentDescription = "$statusHeadline. ${uiState.lastAnnouncement}"
+            },
+        shape = RoundedCornerShape(16.dp),
+        color = HighContrastPalette.Surface,
+        border = BorderStroke(2.dp, borderColor)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val isWhiteTurn = state.turn == PieceColor.WHITE
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isWhiteTurn) HighContrastPalette.WhiteDiscFill
+                            else HighContrastPalette.BlackDiscFill
+                        )
+                        .border(
+                            width = 2.dp,
+                            color = if (isWhiteTurn) HighContrastPalette.WhiteDiscStroke
+                            else HighContrastPalette.BlackDiscStroke,
+                            shape = CircleShape
+                        )
+                        .clearAndSetSemantics {}
+                )
+                Text(
+                    text = statusHeadline,
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clearAndSetSemantics {}
+                )
+            }
+            Text(
+                text = uiState.lastAnnouncement,
+                color = HighContrastPalette.TextSecondary,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clearAndSetSemantics {}
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChessBoardGrid(
+    uiState: ChessUiState,
+    boardSize: Dp,
+    onSquareTap: (Square) -> Unit
+) {
+    val state = uiState.gameState
+    val legalTargets = remember(uiState.legalMovesForSelection) { uiState.legalTargets }
+    val checkedKingSq = uiState.checkedKingSquare
+    val lastMove = state.lastMove
+    val coordLabelWidth = 14.dp
+    val innerBoardSize = (boardSize - coordLabelWidth - 6.dp).coerceAtLeast(240.dp)
+
+    Surface(
+        modifier = Modifier
+            .width(boardSize)
+            .testTag("chess_board"),
+        shape = RoundedCornerShape(14.dp),
+        color = HighContrastPalette.Surface,
+        border = BorderStroke(2.dp, HighContrastPalette.Border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp)
+                .semantics { isTraversalGroup = true }
+        ) {
+            // Ranks 8 down to 1, files a to h — exact deterministic TalkBack swipe order.
+            for (rank in 7 downTo 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${rank + 1}",
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .width(coordLabelWidth)
+                            .clearAndSetSemantics {}
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .width(innerBoardSize)
+                            .height(innerBoardSize / 8f)
+                    ) {
+                        for (file in 0..7) {
+                            val square = Square(rank, file)
+                            val piece = state.pieceAt(square)
+                            val isSelected = uiState.selectedSquare == square
+                            val targetMoves = legalTargets[square]
+                            val isLegalTarget = targetMoves != null
+                            val isCaptureTarget = targetMoves?.any { it.isCapture } == true
+                            val isLastMove = lastMove != null && (lastMove.from == square || lastMove.to == square)
+                            val isKingInCheck = checkedKingSq == square
+                            val swipeIndex = ((7 - rank) * 8 + file).toFloat()
+
+                            ChessSquareCell(
+                                square = square,
+                                piece = piece,
+                                isSelected = isSelected,
+                                isLegalTarget = isLegalTarget,
+                                isCaptureTarget = isCaptureTarget,
+                                isLastMove = isLastMove,
+                                isKingInCheck = isKingInCheck,
+                                targetMoves = targetMoves,
+                                traversalOrder = swipeIndex,
+                                onTap = { onSquareTap(square) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+                    .clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Spacer(modifier = Modifier.width(coordLabelWidth))
+                Row(modifier = Modifier.width(innerBoardSize)) {
+                    for (file in 0..7) {
+                        Text(
+                            text = ('a'.code + file).toChar().toString(),
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChessSquareCell(
+    square: Square,
+    piece: Piece?,
+    isSelected: Boolean,
+    isLegalTarget: Boolean,
+    isCaptureTarget: Boolean,
+    isLastMove: Boolean,
+    isKingInCheck: Boolean,
+    targetMoves: List<ChessMove>?,
+    traversalOrder: Float,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val description = remember(
+        square, piece, isSelected, isLegalTarget, isCaptureTarget, isLastMove, isKingInCheck, targetMoves
+    ) {
+        buildSquareContentDescription(
+            square = square,
+            piece = piece,
+            isSelected = isSelected,
+            isLegalTarget = isLegalTarget,
+            isCaptureTarget = isCaptureTarget,
+            isLastMove = isLastMove,
+            isKingInCheck = isKingInCheck,
+            targetMoves = targetMoves
+        )
+    }
+
+    val actionLabel = when {
+        isSelected -> "deselect piece"
+        isCaptureTarget -> "capture piece"
+        isLegalTarget -> "move here"
+        piece != null -> "select piece"
+        else -> "select square"
+    }
+
+    val baseColor = if (square.isLightSquare) HighContrastPalette.LightSquare else HighContrastPalette.DarkSquare
+    val overlayColor = when {
+        isKingInCheck -> HighContrastPalette.CheckFill
+        isSelected -> HighContrastPalette.SelectedFill
+        isCaptureTarget -> HighContrastPalette.CaptureFill
+        isLastMove -> HighContrastPalette.LastMoveFill
+        else -> Color.Transparent
+    }
+    val borderColor = when {
+        isKingInCheck -> HighContrastPalette.CheckBorder
+        isSelected -> HighContrastPalette.SelectedBorder
+        isCaptureTarget -> HighContrastPalette.CaptureBorder
+        isLegalTarget -> HighContrastPalette.LegalMoveBorder
+        isLastMove -> HighContrastPalette.LastMoveBorder
+        else -> Color.Transparent
+    }
+    val borderWidth = when {
+        isKingInCheck || isSelected || isCaptureTarget -> 3.dp
+        isLegalTarget || isLastMove -> 2.dp
+        else -> 0.dp
+    }
+
+    Box(
+        modifier = modifier
+            .background(baseColor)
+            .background(overlayColor)
+            .then(if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor) else Modifier)
+            .testTag("square_${square.toAlgebraic()}")
+            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onTap)
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                traversalIndex = traversalOrder
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (piece != null) {
+            PieceDisc(
+                piece = piece,
+                isCaptureHighlighted = isCaptureTarget,
+                modifier = Modifier
+                    .fillMaxSize(0.84f)
+                    .clearAndSetSemantics {}
+            )
+        } else if (isLegalTarget) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize(0.36f)
+                    .clip(CircleShape)
+                    .background(HighContrastPalette.LegalMoveDot)
+                    .border(2.dp, HighContrastPalette.Background, CircleShape)
+                    .clearAndSetSemantics {}
+            )
+        }
+    }
+}
+
+@Composable
+private fun PieceDisc(
+    piece: Piece,
+    isCaptureHighlighted: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isWhite = piece.color == PieceColor.WHITE
+    val discFill = if (isWhite) HighContrastPalette.WhiteDiscFill else HighContrastPalette.BlackDiscFill
+    val discStroke = when {
+        isCaptureHighlighted -> HighContrastPalette.CaptureBorder
+        isWhite -> HighContrastPalette.WhiteDiscStroke
+        else -> HighContrastPalette.BlackDiscStroke
+    }
+    val glyphColor = if (isWhite) HighContrastPalette.WhiteGlyphColor else HighContrastPalette.BlackGlyphColor
+
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(discFill)
+            .border(width = 2.dp, color = discStroke, shape = CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val glyphSizeSp = ((maxWidth.value * 0.68f) / fontScale).coerceIn(14f, 48f).sp
+        Text(
+            text = piece.type.glyph,
+            color = glyphColor,
+            fontSize = glyphSizeSp,
+            fontWeight = FontWeight.Black,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ControlsGrid(
+    canUndo: Boolean,
+    onNewGame: () -> Unit,
+    onUndo: () -> Unit,
+    onRepeat: () -> Unit,
+    onReadMyPieces: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ControlActionButton(
+                label = "New game",
+                icon = Icons.Rounded.RestartAlt,
+                onClick = onNewGame,
+                containerColor = HighContrastPalette.SurfaceElevated,
+                contentColor = HighContrastPalette.TextPrimary,
+                borderColor = HighContrastPalette.AccentGold,
+                tag = "control_new_game",
+                modifier = Modifier.weight(1f)
+            )
+            ControlActionButton(
+                label = "Undo",
+                icon = Icons.AutoMirrored.Rounded.Undo,
+                onClick = onUndo,
+                enabled = canUndo,
+                containerColor = HighContrastPalette.SurfaceElevated,
+                contentColor = HighContrastPalette.TextPrimary,
+                borderColor = if (canUndo) HighContrastPalette.AccentCyan else HighContrastPalette.Border,
+                tag = "control_undo",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ControlActionButton(
+                label = "Repeat last announcement",
+                icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                onClick = onRepeat,
+                containerColor = HighContrastPalette.SurfaceElevated,
+                contentColor = HighContrastPalette.TextPrimary,
+                borderColor = HighContrastPalette.AccentCyan,
+                tag = "control_repeat_announcement",
+                modifier = Modifier.weight(1f)
+            )
+            ControlActionButton(
+                label = "Read my pieces",
+                icon = Icons.Rounded.RecordVoiceOver,
+                onClick = onReadMyPieces,
+                containerColor = HighContrastPalette.AccentGold,
+                contentColor = HighContrastPalette.Background,
+                borderColor = HighContrastPalette.AccentGold,
+                tag = "control_read_my_pieces",
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControlActionButton(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    containerColor: Color,
+    contentColor: Color,
+    borderColor: Color,
+    tag: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(2.dp, if (enabled) borderColor else HighContrastPalette.Border),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            disabledContainerColor = HighContrastPalette.Surface,
+            disabledContentColor = Color(0xFF7B879D)
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .testTag(tag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 18.sp,
+            textAlign = TextAlign.Start
+        )
+    }
+}
+
+@Composable
+private fun PromotionDialog(
+    color: PieceColor,
+    targetSquare: Square,
+    onSelect: (PieceType) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
+    ) {
+        BackHandler(onBack = onDismiss)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = HighContrastPalette.Surface,
+            border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("promotion_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Promote pawn on ${targetSquare.toSpoken()}",
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    text = "Choose a piece for ${color.label}.",
+                    color = HighContrastPalette.TextSecondary,
+                    fontSize = 15.sp
+                )
+
+                for (type in ChessEngine.PROMOTION_CHOICES) {
+                    val label = type.label.replaceFirstChar { it.uppercase() }
+                    Button(
+                        onClick = { onSelect(type) },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighContrastPalette.SurfaceElevated,
+                            contentColor = HighContrastPalette.TextPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .testTag("promote_${type.label}")
+                            .semantics {
+                                contentDescription = "Promote to ${color.label} ${type.label}"
+                            }
+                    ) {
+                        PieceDisc(
+                            piece = Piece(color, type),
+                            isCaptureHighlighted = false,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clearAndSetSemantics {}
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = label,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("promote_cancel")
+                ) {
+                    Text(
+                        text = "Cancel",
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Builds TalkBack square description like:
+ * "e 4, white knight, selected, legal move target, last move"
+ */
+internal fun buildSquareContentDescription(
+    square: Square,
+    piece: Piece?,
+    isSelected: Boolean,
+    isLegalTarget: Boolean,
+    isCaptureTarget: Boolean,
+    isLastMove: Boolean,
+    isKingInCheck: Boolean,
+    targetMoves: List<ChessMove>?
+): String {
+    val parts = mutableListOf<String>()
+    parts.add(square.toSpoken())
+    parts.add(piece?.spokenName() ?: "empty")
+    if (isSelected) parts.add("selected")
+    if (isLegalTarget) {
+        parts.add("legal move target")
+        if (isCaptureTarget) parts.add("capture")
+        if (targetMoves?.any { it.isCastleKingSide } == true) parts.add("castle kingside")
+        if (targetMoves?.any { it.isCastleQueenSide } == true) parts.add("castle queenside")
+        if (targetMoves?.any { it.promotion != null } == true) parts.add("promotion")
+    }
+    if (isLastMove) parts.add("last move")
+    if (isKingInCheck) parts.add("in check")
+    return parts.joinToString(", ")
+}
