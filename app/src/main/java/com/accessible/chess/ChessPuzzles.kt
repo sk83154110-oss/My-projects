@@ -1,6 +1,9 @@
 package com.accessible.chess
 
-/** Built-in offline checkmate puzzle definition. */
+import kotlin.math.abs
+import kotlin.random.Random
+
+/** Built-in or procedurally varied offline checkmate puzzle definition. */
 data class ChessPuzzle(
     val id: Int,
     val title: String,
@@ -12,10 +15,13 @@ data class ChessPuzzle(
 )
 
 /**
- * 24 built-in offline mate-in-one (12) and mate-in-two (12) chess puzzles,
- * plus exact verification and hint helpers.
+ * Built-in mate-in-one and mate-in-two puzzle bank plus random 10-puzzle session generator.
+ * Each session combines freshly generated random mate positions and randomly mirrored/color-flipped
+ * tactical puzzles so no two sessions repeat the same order or board pattern.
  */
 object ChessPuzzleRepository {
+
+    const val SESSION_SIZE = 10
 
     val puzzles: List<ChessPuzzle> = listOf(
         // -------------------- 12 Mate-in-One Puzzles --------------------
@@ -216,6 +222,374 @@ object ChessPuzzleRepository {
         )
     )
 
+    /**
+     * Generates a fresh session of [count] (default 10) puzzles in random order with random positions.
+     * Combines newly procedurally generated mate positions and randomly symmetry-transformed puzzles
+     * (mirrored files and/or swapped sides) while avoiding repeating [previousFens].
+     */
+    fun generateRandomSession(
+        count: Int = SESSION_SIZE,
+        previousFens: Set<String> = emptySet(),
+        random: Random = Random.Default
+    ): List<ChessPuzzle> {
+        val selected = mutableListOf<ChessPuzzle>()
+        val usedFens = mutableSetOf<String>()
+        var nextId = 1000
+
+        // Step 1: Generate 4-5 completely fresh random procedural mate-in-1 / mate-in-2 positions.
+        val proceduralTarget = (count / 2).coerceIn(1, count)
+        var attempts = 0
+        while (selected.size < proceduralTarget && attempts < 140) {
+            attempts++
+            val generated = generateProceduralMatePuzzle(nextId, random)
+            if (generated != null && generated.fen !in usedFens && generated.fen !in previousFens) {
+                selected.add(generated)
+                usedFens.add(generated.fen)
+                nextId++
+            }
+        }
+
+        // Step 2: Fill remaining slots from shuffled templates with random horizontal & color symmetries.
+        val shuffledTemplates = puzzles.shuffled(random)
+        for (template in shuffledTemplates) {
+            if (selected.size >= count) break
+            val variant = randomizeTemplateSymmetry(template, nextId, random)
+            if (variant.fen !in usedFens && variant.fen !in previousFens) {
+                selected.add(variant)
+                usedFens.add(variant.fen)
+                nextId++
+            }
+        }
+
+        // Fallback if previousFens excluded too many templates.
+        if (selected.size < count) {
+            for (template in puzzles.shuffled(random)) {
+                if (selected.size >= count) break
+                val variant = randomizeTemplateSymmetry(template, nextId, random)
+                if (variant.fen !in usedFens) {
+                    selected.add(variant)
+                    usedFens.add(variant.fen)
+                    nextId++
+                }
+            }
+        }
+
+        // Shuffle final session order so procedural and curated puzzles are interleaved freshly.
+        return selected.shuffled(random).mapIndexed { index, puzzle ->
+            puzzle.copy(id = index + 1)
+        }
+    }
+
+    /**
+     * Applies random valid chess symmetries (file mirror and/or rank+color swap) to puzzles
+     * without castling rights, preserving exact mate legality while creating fresh board positions.
+     */
+    private fun randomizeTemplateSymmetry(
+        template: ChessPuzzle,
+        newId: Int,
+        random: Random
+    ): ChessPuzzle {
+        val parts = template.fen.split(" ")
+        val hasCastling = parts.getOrNull(2)?.let { it != "-" } == true
+        if (hasCastling) return template.copy(id = newId)
+
+        val flipFiles = random.nextBoolean()
+        val swapSides = random.nextBoolean()
+        if (!flipFiles && !swapSides) return template.copy(id = newId)
+
+        val originalState = ChessEngine.fromFen(template.fen)
+        val transformedPieces = mutableMapOf<Square, Piece>()
+        for (rank in 0..7) {
+            for (file in 0..7) {
+                val piece = originalState.pieceAt(Square(rank, file)) ?: continue
+                val newRank = if (swapSides) 7 - rank else rank
+                val newFile = if (flipFiles) 7 - file else file
+                val newColor = if (swapSides) piece.color.opposite() else piece.color
+                transformedPieces[Square(newRank, newFile)] = Piece(newColor, piece.type)
+            }
+        }
+
+        val newTurn = if (swapSides) originalState.turn.opposite() else originalState.turn
+        val origFrom = Square.fromAlgebraic(template.keyFrom)
+        val origTo = Square.fromAlgebraic(template.keyTo)
+        val newFrom = Square(
+            rank = if (swapSides) 7 - origFrom.rank else origFrom.rank,
+            file = if (flipFiles) 7 - origFrom.file else origFrom.file
+        )
+        val newTo = Square(
+            rank = if (swapSides) 7 - origTo.rank else origTo.rank,
+            file = if (flipFiles) 7 - origTo.file else origTo.file
+        )
+
+        val newState = ChessEngine.createState(pieces = transformedPieces, turn = newTurn)
+        if (newState.status.isGameOver || ChessEngine.isKingInCheck(newState.board, newTurn.opposite())) {
+            return template.copy(id = newId)
+        }
+        val keyMove = ChessEngine.allLegalMoves(newState).firstOrNull {
+            it.from == newFrom && it.to == newTo &&
+                (template.keyPromotion == null || it.promotion == template.keyPromotion)
+        } ?: return template.copy(id = newId)
+
+        val valid = if (template.mateIn == 1) {
+            isMateInOneMove(newState, keyMove)
+        } else {
+            !ChessEngine.allLegalMoves(newState).any { isMateInOneMove(newState, it) } &&
+                isForcedMateInTwoMove(newState, keyMove)
+        }
+        if (!valid) return template.copy(id = newId)
+
+        val cleanTitle = template.title.removePrefix("Black ")
+        return ChessPuzzle(
+            id = newId,
+            title = cleanTitle,
+            mateIn = template.mateIn,
+            fen = toFen(newState),
+            keyFrom = newFrom.toAlgebraic(),
+            keyTo = newTo.toAlgebraic(),
+            keyPromotion = template.keyPromotion
+        )
+    }
+
+    /**
+     * Procedurally generates a fresh, mathematically verified mate-in-1 or mate-in-2 position
+     * with randomized attacker color, defender king placement, and piece coordinates.
+     */
+    private fun generateProceduralMatePuzzle(id: Int, random: Random): ChessPuzzle? {
+        return when (random.nextInt(4)) {
+            0 -> generateRandomEdgeQueenMateInOne(id, random)
+            1 -> generateRandomLadderMateInOne(id, random)
+            2 -> generateRandomCornerMateInOne(id, random)
+            else -> generateRandomQueenKingMateInTwo(id, random)
+        }
+    }
+
+    /** Random King + Queen mate-in-1 along any of the 4 board edges, with random side to move. */
+    private fun generateRandomEdgeQueenMateInOne(id: Int, random: Random): ChessPuzzle? {
+        val attacker = if (random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+        val defender = attacker.opposite()
+        val edge = random.nextInt(4) // 0=top, 1=bottom, 2=left, 3=right
+        val offset = random.nextInt(1, 7)
+
+        val (defKing, attKing) = when (edge) {
+            0 -> Square(7, offset) to Square(5, offset)
+            1 -> Square(0, offset) to Square(2, offset)
+            2 -> Square(offset, 0) to Square(offset, 2)
+            else -> Square(offset, 7) to Square(offset, 5)
+        }
+
+        // Pick a random queen start square not adjacent to the defender king and not currently giving check.
+        val candidates = (0..63).map { Square(it / 8, it % 8) }.shuffled(random)
+        for (queenSq in candidates) {
+            if (queenSq == defKing || queenSq == attKing) continue
+            if (abs(queenSq.rank - defKing.rank) <= 1 && abs(queenSq.file - defKing.file) <= 1) continue
+            val pieces = mapOf(
+                defKing to Piece(defender, PieceType.KING),
+                attKing to Piece(attacker, PieceType.KING),
+                queenSq to Piece(attacker, PieceType.QUEEN)
+            )
+            val state = ChessEngine.createState(pieces = pieces, turn = attacker)
+            if (state.status.isGameOver || ChessEngine.isKingInCheck(state.board, defender)) continue
+            val mateMove = ChessEngine.allLegalMoves(state).firstOrNull { isMateInOneMove(state, it) }
+                ?: continue
+            return ChessPuzzle(
+                id = id,
+                title = "Queen Edge Mate",
+                mateIn = 1,
+                fen = toFen(state),
+                keyFrom = mateMove.from.toAlgebraic(),
+                keyTo = mateMove.to.toAlgebraic()
+            )
+        }
+        return null
+    }
+
+    /** Random Two-Rook Ladder mate-in-1 along any board edge with randomized rook files/ranks. */
+    private fun generateRandomLadderMateInOne(id: Int, random: Random): ChessPuzzle? {
+        val attacker = if (random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+        val defender = attacker.opposite()
+        val horizontal = random.nextBoolean()
+        val highSide = random.nextBoolean()
+
+        val defKing: Square
+        val guardRook: Square
+        val matingRook: Square
+        val attKing: Square
+
+        if (horizontal) {
+            val edgeRank = if (highSide) 7 else 0
+            val guardRank = if (highSide) 6 else 1
+            val matingRank = if (highSide) random.nextInt(2, 5) else random.nextInt(3, 6)
+            val defFile = random.nextInt(1, 7)
+            val guardFile = (0..7).filter { abs(it - defFile) >= 2 }.random(random)
+            val matingFile = (0..7).filter { it != guardFile && abs(it - defFile) >= 2 }.random(random)
+            val attKingRank = if (highSide) random.nextInt(0, 3) else random.nextInt(5, 8)
+            val attKingFile = (0..7).filter { it != guardFile && it != matingFile }.random(random)
+
+            defKing = Square(edgeRank, defFile)
+            guardRook = Square(guardRank, guardFile)
+            matingRook = Square(matingRank, matingFile)
+            attKing = Square(attKingRank, attKingFile)
+        } else {
+            val edgeFile = if (highSide) 7 else 0
+            val guardFile = if (highSide) 6 else 1
+            val matingFile = if (highSide) random.nextInt(2, 5) else random.nextInt(3, 6)
+            val defRank = random.nextInt(1, 7)
+            val guardRank = (0..7).filter { abs(it - defRank) >= 2 }.random(random)
+            val matingRank = (0..7).filter { it != guardRank && abs(it - defRank) >= 2 }.random(random)
+            val attKingFile = if (highSide) random.nextInt(0, 3) else random.nextInt(5, 8)
+            val attKingRank = (0..7).filter { it != guardRank && it != matingRank }.random(random)
+
+            defKing = Square(defRank, edgeFile)
+            guardRook = Square(guardRank, guardFile)
+            matingRook = Square(matingRank, matingFile)
+            attKing = Square(attKingRank, attKingFile)
+        }
+
+        val squares = setOf(defKing, guardRook, matingRook, attKing)
+        if (squares.size < 4) return null
+        if (abs(defKing.rank - attKing.rank) <= 1 && abs(defKing.file - attKing.file) <= 1) return null
+
+        val pieces = mapOf(
+            defKing to Piece(defender, PieceType.KING),
+            attKing to Piece(attacker, PieceType.KING),
+            guardRook to Piece(attacker, PieceType.ROOK),
+            matingRook to Piece(attacker, PieceType.ROOK)
+        )
+        val state = ChessEngine.createState(pieces = pieces, turn = attacker)
+        if (state.status.isGameOver || ChessEngine.isKingInCheck(state.board, defender)) return null
+        val mateMove = ChessEngine.allLegalMoves(state).firstOrNull { isMateInOneMove(state, it) }
+            ?: return null
+
+        return ChessPuzzle(
+            id = id,
+            title = "Ladder Mate",
+            mateIn = 1,
+            fen = toFen(state),
+            keyFrom = mateMove.from.toAlgebraic(),
+            keyTo = mateMove.to.toAlgebraic()
+        )
+    }
+
+    /** Random Rook + Knight corner mate-in-1 in any of the 4 board corners. */
+    private fun generateRandomCornerMateInOne(id: Int, random: Random): ChessPuzzle? {
+        val attacker = if (random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+        val defender = attacker.opposite()
+        val top = random.nextBoolean()
+        val right = random.nextBoolean()
+
+        val defRank = if (top) 7 else 0
+        val defFile = if (right) 7 else 0
+        val knightRank = if (top) 5 else 2
+        val knightFile = if (right) 5 else 2
+        val rookRank = if (top) 6 else 1
+        val rookFile = if (right) random.nextInt(0, 4) else random.nextInt(4, 8)
+        val attKingRank = if (top) random.nextInt(0, 3) else random.nextInt(5, 8)
+        val attKingFile = if (right) random.nextInt(0, 5) else random.nextInt(3, 8)
+
+        val defKing = Square(defRank, defFile)
+        val knightSq = Square(knightRank, knightFile)
+        val rookSq = Square(rookRank, rookFile)
+        val attKing = Square(attKingRank, attKingFile)
+        if (setOf(defKing, knightSq, rookSq, attKing).size < 4) return null
+
+        val pieces = mapOf(
+            defKing to Piece(defender, PieceType.KING),
+            attKing to Piece(attacker, PieceType.KING),
+            knightSq to Piece(attacker, PieceType.KNIGHT),
+            rookSq to Piece(attacker, PieceType.ROOK)
+        )
+        val state = ChessEngine.createState(pieces = pieces, turn = attacker)
+        if (state.status.isGameOver || ChessEngine.isKingInCheck(state.board, defender)) return null
+        val mateMove = ChessEngine.allLegalMoves(state).firstOrNull { isMateInOneMove(state, it) }
+            ?: return null
+
+        return ChessPuzzle(
+            id = id,
+            title = "Corner Arabian Mate",
+            mateIn = 1,
+            fen = toFen(state),
+            keyFrom = mateMove.from.toAlgebraic(),
+            keyTo = mateMove.to.toAlgebraic()
+        )
+    }
+
+    /** Random corner Queen + King mate-in-2 (strictly no mate-in-1 shortcut). */
+    private fun generateRandomQueenKingMateInTwo(id: Int, random: Random): ChessPuzzle? {
+        val attacker = if (random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+        val defender = attacker.opposite()
+        val top = random.nextBoolean()
+        val right = random.nextBoolean()
+
+        val defKing = Square(if (top) 7 else 0, if (right) 7 else 0)
+        val attKing = Square(if (top) 5 else 2, if (right) 5 else 2)
+
+        val candidates = (0..63).map { Square(it / 8, it % 8) }.shuffled(random)
+        for (queenSq in candidates) {
+            if (queenSq == defKing || queenSq == attKing) continue
+            if (abs(queenSq.rank - defKing.rank) <= 1 && abs(queenSq.file - defKing.file) <= 1) continue
+            val pieces = mapOf(
+                defKing to Piece(defender, PieceType.KING),
+                attKing to Piece(attacker, PieceType.KING),
+                queenSq to Piece(attacker, PieceType.QUEEN)
+            )
+            val state = ChessEngine.createState(pieces = pieces, turn = attacker)
+            if (state.status.isGameOver || ChessEngine.isKingInCheck(state.board, defender)) continue
+            val legal = ChessEngine.allLegalMoves(state)
+            if (legal.any { isMateInOneMove(state, it) }) continue
+            val winningMove = legal.firstOrNull { isForcedMateInTwoMove(state, it) } ?: continue
+            return ChessPuzzle(
+                id = id,
+                title = "Corner Queen Trap",
+                mateIn = 2,
+                fen = toFen(state),
+                keyFrom = winningMove.from.toAlgebraic(),
+                keyTo = winningMove.to.toAlgebraic()
+            )
+        }
+        return null
+    }
+
+    /** Serializes a [ChessState] back to standard FEN notation. */
+    fun toFen(state: ChessState): String {
+        val placement = buildString {
+            for (rank in 7 downTo 0) {
+                var emptyCount = 0
+                for (file in 0..7) {
+                    val piece = state.pieceAt(Square(rank, file))
+                    if (piece == null) {
+                        emptyCount++
+                    } else {
+                        if (emptyCount > 0) {
+                            append(emptyCount)
+                            emptyCount = 0
+                        }
+                        val ch = when (piece.type) {
+                            PieceType.KING -> 'k'
+                            PieceType.QUEEN -> 'q'
+                            PieceType.ROOK -> 'r'
+                            PieceType.BISHOP -> 'b'
+                            PieceType.KNIGHT -> 'n'
+                            PieceType.PAWN -> 'p'
+                        }
+                        append(if (piece.color == PieceColor.WHITE) ch.uppercaseChar() else ch)
+                    }
+                }
+                if (emptyCount > 0) append(emptyCount)
+                if (rank > 0) append('/')
+            }
+        }
+        val turnChar = if (state.turn == PieceColor.WHITE) "w" else "b"
+        val castling = buildString {
+            if (state.castlingRights.whiteKingSide) append('K')
+            if (state.castlingRights.whiteQueenSide) append('Q')
+            if (state.castlingRights.blackKingSide) append('k')
+            if (state.castlingRights.blackQueenSide) append('q')
+            if (isEmpty()) append('-')
+        }
+        val ep = state.enPassantTarget?.toAlgebraic() ?: "-"
+        return "$placement $turnChar $castling $ep ${state.halfMoveClock} ${state.fullMoveNumber}"
+    }
+
     /** Checks if [move] delivers immediate checkmate. */
     fun isMateInOneMove(state: ChessState, move: ChessMove): Boolean {
         val next = ChessEngine.applyMove(state, move)
@@ -243,7 +617,6 @@ object ChessPuzzleRepository {
         if (remainingMoves == 1) {
             return legal.firstOrNull { isMateInOneMove(state, it) }
         }
-        // Prefer the canonical key move first when starting a mate-in-2 puzzle.
         val keyFromSq = Square.fromAlgebraic(puzzle.keyFrom)
         val keyToSq = Square.fromAlgebraic(puzzle.keyTo)
         val canonical = legal.firstOrNull {
@@ -260,7 +633,6 @@ object ChessPuzzleRepository {
     fun chooseDefenseReply(stateAfterMove1: ChessState): ChessMove? {
         val replies = ChessEngine.allLegalMoves(stateAfterMove1)
         if (replies.isEmpty()) return null
-        // Prefer captures first (most natural forced defense).
         return replies.firstOrNull { it.isCapture } ?: replies.first()
     }
 
@@ -268,12 +640,13 @@ object ChessPuzzleRepository {
     fun formatPuzzleStartAnnouncement(
         puzzle: ChessPuzzle,
         index: Int,
+        total: Int,
         state: ChessState,
         lang: AppLanguage = AppLanguage.ENGLISH
     ): String = ChessStrings.puzzleStartAnnouncement(
         puzzle = puzzle,
         index = index,
-        total = puzzles.size,
+        total = total,
         state = state,
         lang = lang
     )

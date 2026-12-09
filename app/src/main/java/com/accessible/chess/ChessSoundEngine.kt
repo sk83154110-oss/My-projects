@@ -1,113 +1,494 @@
 package com.accessible.chess
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.net.Uri
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Distinct chess audio cues — every event has its own unique synthesized sound. */
-enum class SoundCue {
-    MOVE,
-    CAPTURE,
-    CHECK,
-    CHECKMATE,
-    STALEMATE,
-    DRAW,
-    ILLEGAL
+/** Customizable game sound events exposed in Settings -> Sounds. */
+enum class SoundEvent(val key: String, val label: String) {
+    PIECE_MOVE("piece_move", "Piece move"),
+    PIECE_CAPTURE("piece_capture", "Piece capture"),
+    CASTLING("castling", "Castling"),
+    PAWN_PROMOTION("pawn_promotion", "Pawn promotion"),
+    CHECK("check", "Check"),
+    CHECKMATE("checkmate", "Checkmate"),
+    WIN("win", "Win"),
+    LOSE("lose", "Lose"),
+    DRAW("draw", "Draw")
+}
+
+/** Internal playback cue: either one of the 9 customizable events, or illegal/stalemate. */
+sealed interface SoundCue {
+    data class Event(val event: SoundEvent) : SoundCue
+    data object Stalemate : SoundCue
+    data object Illegal : SoundCue
+}
+
+/** Represents a user's selected sound for one SoundEvent. */
+sealed interface SoundChoice {
+    data class BuiltIn(val index: Int) : SoundChoice {
+        val displayLabel: String get() = "Sound ${index + 1}"
+    }
+
+    data class CustomFile(val uri: String, val displayName: String) : SoundChoice {
+        val displayLabel: String get() = displayName.ifBlank { "Custom audio file" }
+    }
+
+    companion object {
+        const val BUILT_IN_COUNT = 5
+        val DEFAULT: SoundChoice = BuiltIn(0)
+    }
 }
 
 /**
- * Offline PCM audio synthesizer generating realistic wooden chess board sounds
- * and distinct tonal cues for move, capture, check, checkmate, stalemate, draw, and illegal move.
- * All Android audio calls are safely wrapped in try/catch.
+ * Offline PCM audio synthesizer providing 5 distinct built-in sound sets per game event:
+ * - Sound 1 (index 0): Classic realistic wooden board set (existing app sounds).
+ * - Sound 2 (index 1): Heavy tournament ebony & resonance wood set.
+ * - Sound 3 (index 2): Clean classic digital / electronic chess clock tone set.
+ * - Sound 4 (index 3): Warm wooden marimba & bamboo percussion set.
+ * - Sound 5 (index 4): Soft felt placement & bright crystal chime set.
  */
 object ChessSoundSynthesizer {
     const val SAMPLE_RATE = 22_050
 
-    fun synthesize(cue: SoundCue): ShortArray = when (cue) {
-        SoundCue.MOVE -> buildWoodMove()
-        SoundCue.CAPTURE -> buildWoodCapture()
-        SoundCue.CHECK -> buildCheckAlert()
-        SoundCue.CHECKMATE -> buildCheckmateFanfare()
-        SoundCue.STALEMATE -> buildStalemateCadence()
-        SoundCue.DRAW -> buildDrawChime()
-        SoundCue.ILLEGAL -> buildIllegalBuzz()
+    fun synthesizeEvent(event: SoundEvent, variantIndex: Int): ShortArray {
+        val idx = variantIndex.coerceIn(0, SoundChoice.BUILT_IN_COUNT - 1)
+        return when (event) {
+            SoundEvent.PIECE_MOVE -> when (idx) {
+                0 -> buildWoodMove()
+                1 -> buildHeavyWoodMove()
+                2 -> buildDigitalMove()
+                3 -> buildMarimbaMove()
+                else -> buildSoftFeltMove()
+            }
+            SoundEvent.PIECE_CAPTURE -> when (idx) {
+                0 -> buildWoodCapture()
+                1 -> buildHeavyWoodCapture()
+                2 -> buildDigitalCapture()
+                3 -> buildMarimbaCapture()
+                else -> buildCrystalCapture()
+            }
+            SoundEvent.CASTLING -> when (idx) {
+                0 -> buildWoodCastling()
+                1 -> buildHeavyWoodCastling()
+                2 -> buildDigitalCastling()
+                3 -> buildMarimbaCastling()
+                else -> buildCrystalCastling()
+            }
+            SoundEvent.PAWN_PROMOTION -> when (idx) {
+                0 -> buildWoodPromotion()
+                1 -> buildHeavyWoodPromotion()
+                2 -> buildDigitalPromotion()
+                3 -> buildMarimbaPromotion()
+                else -> buildCrystalPromotion()
+            }
+            SoundEvent.CHECK -> when (idx) {
+                0 -> buildCheckAlert()
+                1 -> buildHeavyCheckAlert()
+                2 -> buildDigitalCheck()
+                3 -> buildMarimbaCheck()
+                else -> buildCrystalCheck()
+            }
+            SoundEvent.CHECKMATE -> when (idx) {
+                0 -> buildCheckmateFanfare()
+                1 -> buildHeavyCheckmateFanfare()
+                2 -> buildDigitalCheckmate()
+                3 -> buildMarimbaCheckmate()
+                else -> buildCrystalCheckmate()
+            }
+            SoundEvent.WIN -> when (idx) {
+                0 -> buildWinFanfare()
+                1 -> buildHeavyWinFanfare()
+                2 -> buildDigitalWin()
+                3 -> buildMarimbaWin()
+                else -> buildCrystalWin()
+            }
+            SoundEvent.LOSE -> when (idx) {
+                0 -> buildLoseCadence()
+                1 -> buildHeavyLoseCadence()
+                2 -> buildDigitalLose()
+                3 -> buildMarimbaLose()
+                else -> buildCrystalLose()
+            }
+            SoundEvent.DRAW -> when (idx) {
+                0 -> buildDrawChime()
+                1 -> buildHeavyDrawChime()
+                2 -> buildDigitalDraw()
+                3 -> buildMarimbaDraw()
+                else -> buildCrystalDraw()
+            }
+        }
     }
 
-    /** Realistic weighted wooden piece placed on a wooden chess board. */
+    fun synthesizeStalemate(): ShortArray = buildStalemateCadence()
+
+    fun synthesizeIllegal(): ShortArray = buildIllegalBuzz()
+
+    // ------------------------------------------------------------------------
+    // Piece Move (5 distinct sets)
+    // ------------------------------------------------------------------------
+
     private fun buildWoodMove(): ShortArray {
-        val totalSamples = (SAMPLE_RATE * 0.11).toInt()
-        val buf = DoubleArray(totalSamples)
-        val rng = Random(42)
-
-        // Subtle brief wood slide right before the piece seats (0..18ms).
-        val slideEnd = (SAMPLE_RATE * 0.018).toInt()
-        var prevNoise = 0.0
-        for (i in 0 until slideEnd) {
-            val env = sin(PI * i / slideEnd) * 0.08
-            val white = rng.nextDouble(-1.0, 1.0)
-            prevNoise = 0.7 * prevNoise + 0.3 * white
-            buf[i] += prevNoise * env
-        }
-
-        // Sharp wooden board thock starting at 16ms.
+        val buf = DoubleArray((SAMPLE_RATE * 0.11).toInt())
+        addWoodSlide(buf, endSec = 0.018, gain = 0.08, seed = 42)
         addWoodThock(buf, startSec = 0.016, bodyFreq = 185.0, overtoneFreq = 390.0, clickGain = 0.45, bodyGain = 0.72, decay = 42.0, seed = 101)
         return toPcm16(buf)
     }
 
-    /** Distinct wooden capture: crisp piece-on-piece clack followed by a heavier board thud. */
+    private fun buildHeavyWoodMove(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.14).toInt())
+        addWoodSlide(buf, endSec = 0.022, gain = 0.10, seed = 43)
+        addWoodThock(buf, startSec = 0.020, bodyFreq = 132.0, overtoneFreq = 278.0, clickGain = 0.55, bodyGain = 0.86, decay = 30.0, seed = 102)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalMove(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.10).toInt())
+        addPureTone(buf, startSec = 0.004, durationSec = 0.085, freq = 620.0, gain = 0.48, decay = 28.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaMove(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.14).toInt())
+        addMarimbaHit(buf, startSec = 0.004, durationSec = 0.13, freq = 349.23, gain = 0.62, decay = 22.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildSoftFeltMove(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.13).toInt())
+        addWoodThock(buf, startSec = 0.006, bodyFreq = 235.0, overtoneFreq = 470.0, clickGain = 0.18, bodyGain = 0.58, decay = 48.0, seed = 105)
+        addBellTone(buf, startSec = 0.015, durationSec = 0.10, freq = 1046.5, gain = 0.20, decay = 24.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Piece Capture (5 distinct sets)
+    // ------------------------------------------------------------------------
+
     private fun buildWoodCapture(): ShortArray {
-        val totalSamples = (SAMPLE_RATE * 0.20).toInt()
-        val buf = DoubleArray(totalSamples)
-        // First: bright clack of pieces colliding.
+        val buf = DoubleArray((SAMPLE_RATE * 0.20).toInt())
         addWoodThock(buf, startSec = 0.005, bodyFreq = 460.0, overtoneFreq = 980.0, clickGain = 0.55, bodyGain = 0.55, decay = 65.0, seed = 202)
-        // Second: solid lower thud as the capturing piece lands.
         addWoodThock(buf, startSec = 0.058, bodyFreq = 150.0, overtoneFreq = 310.0, clickGain = 0.50, bodyGain = 0.85, decay = 34.0, seed = 303)
         return toPcm16(buf)
     }
 
-    /** Urgent check sound: firm wooden thock + crisp two-pulse high alert chime. */
+    private fun buildHeavyWoodCapture(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.24).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 540.0, overtoneFreq = 1120.0, clickGain = 0.65, bodyGain = 0.55, decay = 58.0, seed = 203)
+        addWoodThock(buf, startSec = 0.072, bodyFreq = 118.0, overtoneFreq = 250.0, clickGain = 0.58, bodyGain = 0.92, decay = 26.0, seed = 304)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalCapture(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.19).toInt())
+        addPureTone(buf, startSec = 0.004, durationSec = 0.07, freq = 780.0, gain = 0.45, decay = 26.0)
+        addPureTone(buf, startSec = 0.082, durationSec = 0.10, freq = 480.0, gain = 0.52, decay = 20.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaCapture(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.23).toInt())
+        addMarimbaHit(buf, startSec = 0.004, durationSec = 0.11, freq = 523.25, gain = 0.55, decay = 24.0)
+        addMarimbaHit(buf, startSec = 0.068, durationSec = 0.15, freq = 261.63, gain = 0.68, decay = 18.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalCapture(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.24).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 320.0, overtoneFreq = 680.0, clickGain = 0.35, bodyGain = 0.48, decay = 50.0, seed = 208)
+        addBellTone(buf, startSec = 0.045, durationSec = 0.18, freq = 1318.5, gain = 0.36, decay = 16.0)
+        addBellTone(buf, startSec = 0.095, durationSec = 0.14, freq = 880.0, gain = 0.34, decay = 18.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Castling (double piece placement, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildWoodCastling(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.28).toInt())
+        addWoodThock(buf, startSec = 0.008, bodyFreq = 180.0, overtoneFreq = 370.0, clickGain = 0.42, bodyGain = 0.70, decay = 42.0, seed = 310)
+        addWoodSlide(buf, startSec = 0.105, endSec = 0.145, gain = 0.10, seed = 311)
+        addWoodThock(buf, startSec = 0.142, bodyFreq = 225.0, overtoneFreq = 455.0, clickGain = 0.48, bodyGain = 0.74, decay = 40.0, seed = 312)
+        return toPcm16(buf)
+    }
+
+    private fun buildHeavyWoodCastling(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.32).toInt())
+        addWoodThock(buf, startSec = 0.008, bodyFreq = 135.0, overtoneFreq = 280.0, clickGain = 0.52, bodyGain = 0.82, decay = 32.0, seed = 313)
+        addWoodThock(buf, startSec = 0.155, bodyFreq = 165.0, overtoneFreq = 345.0, clickGain = 0.54, bodyGain = 0.84, decay = 30.0, seed = 314)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalCastling(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.25).toInt())
+        addPureTone(buf, startSec = 0.005, durationSec = 0.09, freq = 523.25, gain = 0.44, decay = 22.0)
+        addPureTone(buf, startSec = 0.115, durationSec = 0.12, freq = 783.99, gain = 0.48, decay = 18.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaCastling(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.30).toInt())
+        addMarimbaHit(buf, startSec = 0.006, durationSec = 0.13, freq = 329.63, gain = 0.58, decay = 20.0)
+        addMarimbaHit(buf, startSec = 0.125, durationSec = 0.16, freq = 493.88, gain = 0.62, decay = 18.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalCastling(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.32).toInt())
+        addBellTone(buf, startSec = 0.006, durationSec = 0.14, freq = 783.99, gain = 0.36, decay = 16.0)
+        addBellTone(buf, startSec = 0.120, durationSec = 0.19, freq = 1174.66, gain = 0.40, decay = 14.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Pawn Promotion (ascending flourish, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildWoodPromotion(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.46).toInt())
+        addWoodThock(buf, startSec = 0.006, bodyFreq = 195.0, overtoneFreq = 400.0, clickGain = 0.42, bodyGain = 0.65, decay = 42.0, seed = 350)
+        addBellTone(buf, startSec = 0.075, durationSec = 0.15, freq = 587.33, gain = 0.36, decay = 12.0)
+        addBellTone(buf, startSec = 0.175, durationSec = 0.16, freq = 739.99, gain = 0.38, decay = 11.0)
+        addBellTone(buf, startSec = 0.275, durationSec = 0.18, freq = 1174.66, gain = 0.44, decay = 9.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildHeavyWoodPromotion(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.50).toInt())
+        addWoodThock(buf, startSec = 0.006, bodyFreq = 140.0, overtoneFreq = 290.0, clickGain = 0.48, bodyGain = 0.78, decay = 32.0, seed = 351)
+        addBellTone(buf, startSec = 0.08, durationSec = 0.18, freq = 440.0, gain = 0.38, decay = 10.0)
+        addBellTone(buf, startSec = 0.19, durationSec = 0.18, freq = 659.25, gain = 0.40, decay = 10.0)
+        addBellTone(buf, startSec = 0.30, durationSec = 0.20, freq = 880.0, gain = 0.44, decay = 8.5)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalPromotion(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.40).toInt())
+        addPureTone(buf, startSec = 0.005, durationSec = 0.11, freq = 523.25, gain = 0.42, decay = 18.0)
+        addPureTone(buf, startSec = 0.115, durationSec = 0.11, freq = 659.25, gain = 0.44, decay = 18.0)
+        addPureTone(buf, startSec = 0.225, durationSec = 0.16, freq = 1046.5, gain = 0.48, decay = 13.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaPromotion(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.46).toInt())
+        addMarimbaHit(buf, startSec = 0.005, durationSec = 0.14, freq = 440.0, gain = 0.55, decay = 18.0)
+        addMarimbaHit(buf, startSec = 0.11, durationSec = 0.14, freq = 554.37, gain = 0.58, decay = 17.0)
+        addMarimbaHit(buf, startSec = 0.22, durationSec = 0.22, freq = 880.0, gain = 0.64, decay = 13.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalPromotion(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.50).toInt())
+        addBellTone(buf, startSec = 0.005, durationSec = 0.16, freq = 880.0, gain = 0.34, decay = 13.0)
+        addBellTone(buf, startSec = 0.12, durationSec = 0.17, freq = 1108.73, gain = 0.36, decay = 12.0)
+        addBellTone(buf, startSec = 0.24, durationSec = 0.25, freq = 1760.0, gain = 0.40, decay = 9.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Check (5 distinct sets)
+    // ------------------------------------------------------------------------
+
     private fun buildCheckAlert(): ShortArray {
-        val totalSamples = (SAMPLE_RATE * 0.32).toInt()
-        val buf = DoubleArray(totalSamples)
+        val buf = DoubleArray((SAMPLE_RATE * 0.32).toInt())
         addWoodThock(buf, startSec = 0.004, bodyFreq = 200.0, overtoneFreq = 430.0, clickGain = 0.40, bodyGain = 0.55, decay = 48.0, seed = 404)
         addBellTone(buf, startSec = 0.065, durationSec = 0.11, freq = 880.0, gain = 0.42, decay = 18.0)
         addBellTone(buf, startSec = 0.165, durationSec = 0.14, freq = 1174.66, gain = 0.46, decay = 16.0)
         return toPcm16(buf)
     }
 
-    /** Triumphant checkmate fanfare: grounded wooden thock + rising C major chord arpeggio. */
+    private fun buildHeavyCheckAlert(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.36).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 140.0, overtoneFreq = 310.0, clickGain = 0.50, bodyGain = 0.72, decay = 36.0, seed = 405)
+        addBellTone(buf, startSec = 0.07, durationSec = 0.12, freq = 698.46, gain = 0.44, decay = 16.0)
+        addBellTone(buf, startSec = 0.185, durationSec = 0.16, freq = 932.33, gain = 0.48, decay = 14.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalCheck(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.28).toInt())
+        addPureTone(buf, startSec = 0.004, durationSec = 0.10, freq = 987.77, gain = 0.46, decay = 18.0)
+        addPureTone(buf, startSec = 0.13, durationSec = 0.13, freq = 1318.51, gain = 0.48, decay = 16.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaCheck(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.34).toInt())
+        addMarimbaHit(buf, startSec = 0.005, durationSec = 0.14, freq = 587.33, gain = 0.60, decay = 18.0)
+        addMarimbaHit(buf, startSec = 0.135, durationSec = 0.19, freq = 783.99, gain = 0.64, decay = 15.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalCheck(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.36).toInt())
+        addBellTone(buf, startSec = 0.005, durationSec = 0.15, freq = 1396.91, gain = 0.38, decay = 15.0)
+        addBellTone(buf, startSec = 0.14, durationSec = 0.20, freq = 1760.0, gain = 0.42, decay = 12.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Checkmate (5 distinct sets)
+    // ------------------------------------------------------------------------
+
     private fun buildCheckmateFanfare(): ShortArray {
-        val totalSamples = (SAMPLE_RATE * 0.78).toInt()
-        val buf = DoubleArray(totalSamples)
+        val buf = DoubleArray((SAMPLE_RATE * 0.78).toInt())
         addWoodThock(buf, startSec = 0.005, bodyFreq = 165.0, overtoneFreq = 330.0, clickGain = 0.40, bodyGain = 0.65, decay = 38.0, seed = 505)
-        addBellTone(buf, startSec = 0.07, durationSec = 0.24, freq = 523.25, gain = 0.36, decay = 9.0)  // C5
-        addBellTone(buf, startSec = 0.18, durationSec = 0.26, freq = 659.25, gain = 0.38, decay = 8.5)  // E5
-        addBellTone(buf, startSec = 0.29, durationSec = 0.30, freq = 783.99, gain = 0.40, decay = 8.0)  // G5
-        addBellTone(buf, startSec = 0.40, durationSec = 0.37, freq = 1046.50, gain = 0.48, decay = 6.5) // C6
+        addBellTone(buf, startSec = 0.07, durationSec = 0.24, freq = 523.25, gain = 0.36, decay = 9.0)
+        addBellTone(buf, startSec = 0.18, durationSec = 0.26, freq = 659.25, gain = 0.38, decay = 8.5)
+        addBellTone(buf, startSec = 0.29, durationSec = 0.30, freq = 783.99, gain = 0.40, decay = 8.0)
+        addBellTone(buf, startSec = 0.40, durationSec = 0.37, freq = 1046.50, gain = 0.48, decay = 6.5)
         return toPcm16(buf)
     }
 
-    /** Distinct stalemate sound: suspended descending two-note cadence (A4 -> G4). */
-    private fun buildStalemateCadence(): ShortArray {
-        val totalSamples = (SAMPLE_RATE * 0.52).toInt()
-        val buf = DoubleArray(totalSamples)
-        addWoodThock(buf, startSec = 0.004, bodyFreq = 180.0, overtoneFreq = 360.0, clickGain = 0.30, bodyGain = 0.45, decay = 44.0, seed = 606)
-        addBellTone(buf, startSec = 0.07, durationSec = 0.20, freq = 440.0, gain = 0.40, decay = 10.0)  // A4
-        addBellTone(buf, startSec = 0.24, durationSec = 0.27, freq = 392.0, gain = 0.40, decay = 8.0)   // G4
+    private fun buildHeavyCheckmateFanfare(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.84).toInt())
+        addWoodThock(buf, startSec = 0.005, bodyFreq = 120.0, overtoneFreq = 250.0, clickGain = 0.52, bodyGain = 0.84, decay = 28.0, seed = 506)
+        addBellTone(buf, startSec = 0.08, durationSec = 0.25, freq = 392.0, gain = 0.38, decay = 8.0)
+        addBellTone(buf, startSec = 0.21, durationSec = 0.26, freq = 493.88, gain = 0.40, decay = 8.0)
+        addBellTone(buf, startSec = 0.34, durationSec = 0.28, freq = 587.33, gain = 0.42, decay = 7.5)
+        addBellTone(buf, startSec = 0.46, durationSec = 0.36, freq = 783.99, gain = 0.48, decay = 6.0)
         return toPcm16(buf)
     }
 
-    /** Distinct draw sound: balanced calm fifth-interval double chime (D5 + A4). */
+    private fun buildDigitalCheckmate(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.66).toInt())
+        addPureTone(buf, startSec = 0.005, durationSec = 0.14, freq = 523.25, gain = 0.42, decay = 13.0)
+        addPureTone(buf, startSec = 0.15, durationSec = 0.14, freq = 659.25, gain = 0.44, decay = 13.0)
+        addPureTone(buf, startSec = 0.30, durationSec = 0.14, freq = 783.99, gain = 0.46, decay = 13.0)
+        addPureTone(buf, startSec = 0.45, durationSec = 0.20, freq = 1046.5, gain = 0.50, decay = 9.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaCheckmate(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.74).toInt())
+        addMarimbaHit(buf, startSec = 0.005, durationSec = 0.20, freq = 392.0, gain = 0.56, decay = 14.0)
+        addMarimbaHit(buf, startSec = 0.14, durationSec = 0.20, freq = 523.25, gain = 0.58, decay = 14.0)
+        addMarimbaHit(buf, startSec = 0.28, durationSec = 0.22, freq = 659.25, gain = 0.60, decay = 12.0)
+        addMarimbaHit(buf, startSec = 0.42, durationSec = 0.30, freq = 783.99, gain = 0.66, decay = 10.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalCheckmate(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.80).toInt())
+        addBellTone(buf, startSec = 0.005, durationSec = 0.28, freq = 659.25, gain = 0.34, decay = 8.0)
+        addBellTone(buf, startSec = 0.15, durationSec = 0.30, freq = 987.77, gain = 0.38, decay = 7.5)
+        addBellTone(buf, startSec = 0.30, durationSec = 0.46, freq = 1318.51, gain = 0.44, decay = 6.0)
+        addBellTone(buf, startSec = 0.30, durationSec = 0.46, freq = 1975.53, gain = 0.26, decay = 7.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Win (bright triumphant chord, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildWinFanfare(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.76).toInt())
+        addBellTone(buf, startSec = 0.01, durationSec = 0.20, freq = 587.33, gain = 0.36, decay = 9.0)  // D5
+        addBellTone(buf, startSec = 0.15, durationSec = 0.22, freq = 739.99, gain = 0.38, decay = 8.5)  // F#5
+        addBellTone(buf, startSec = 0.29, durationSec = 0.24, freq = 880.00, gain = 0.40, decay = 8.0)  // A5
+        addBellTone(buf, startSec = 0.42, durationSec = 0.33, freq = 1174.66, gain = 0.48, decay = 6.5) // D6
+        return toPcm16(buf)
+    }
+
+    private fun buildHeavyWinFanfare(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.82).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 155.0, overtoneFreq = 310.0, clickGain = 0.42, bodyGain = 0.68, decay = 34.0, seed = 551)
+        addBellTone(buf, startSec = 0.08, durationSec = 0.28, freq = 440.0, gain = 0.36, decay = 8.0)
+        addBellTone(buf, startSec = 0.22, durationSec = 0.30, freq = 554.37, gain = 0.38, decay = 7.5)
+        addBellTone(buf, startSec = 0.36, durationSec = 0.44, freq = 659.25, gain = 0.38, decay = 6.0)
+        addBellTone(buf, startSec = 0.36, durationSec = 0.44, freq = 880.00, gain = 0.42, decay = 6.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalWin(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.64).toInt())
+        addPureTone(buf, startSec = 0.005, durationSec = 0.12, freq = 659.25, gain = 0.42, decay = 14.0)
+        addPureTone(buf, startSec = 0.13, durationSec = 0.12, freq = 783.99, gain = 0.44, decay = 14.0)
+        addPureTone(buf, startSec = 0.26, durationSec = 0.14, freq = 987.77, gain = 0.46, decay = 13.0)
+        addPureTone(buf, startSec = 0.41, durationSec = 0.22, freq = 1318.51, gain = 0.50, decay = 9.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaWin(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.72).toInt())
+        addMarimbaHit(buf, startSec = 0.006, durationSec = 0.18, freq = 523.25, gain = 0.56, decay = 15.0)
+        addMarimbaHit(buf, startSec = 0.14, durationSec = 0.18, freq = 659.25, gain = 0.58, decay = 14.0)
+        addMarimbaHit(buf, startSec = 0.28, durationSec = 0.20, freq = 783.99, gain = 0.62, decay = 13.0)
+        addMarimbaHit(buf, startSec = 0.42, durationSec = 0.29, freq = 1046.50, gain = 0.68, decay = 10.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalWin(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.78).toInt())
+        addBellTone(buf, startSec = 0.005, durationSec = 0.26, freq = 1046.50, gain = 0.34, decay = 8.5)
+        addBellTone(buf, startSec = 0.15, durationSec = 0.28, freq = 1318.51, gain = 0.36, decay = 8.0)
+        addBellTone(buf, startSec = 0.30, durationSec = 0.46, freq = 1567.98, gain = 0.40, decay = 6.5)
+        addBellTone(buf, startSec = 0.30, durationSec = 0.46, freq = 2093.00, gain = 0.28, decay = 7.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Lose (descending minor cadence, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildLoseCadence(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.68).toInt())
+        addBellTone(buf, startSec = 0.01, durationSec = 0.22, freq = 440.0, gain = 0.38, decay = 9.0)  // A4
+        addBellTone(buf, startSec = 0.21, durationSec = 0.22, freq = 349.23, gain = 0.38, decay = 9.0) // F4
+        addBellTone(buf, startSec = 0.41, durationSec = 0.26, freq = 293.66, gain = 0.42, decay = 7.5) // D4
+        return toPcm16(buf)
+    }
+
+    private fun buildHeavyLoseCadence(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.72).toInt())
+        addWoodThock(buf, startSec = 0.005, bodyFreq = 125.0, overtoneFreq = 240.0, clickGain = 0.40, bodyGain = 0.70, decay = 30.0, seed = 591)
+        addBellTone(buf, startSec = 0.08, durationSec = 0.24, freq = 329.63, gain = 0.40, decay = 8.5)
+        addBellTone(buf, startSec = 0.30, durationSec = 0.38, freq = 220.00, gain = 0.44, decay = 6.5)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalLose(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.56).toInt())
+        addPureTone(buf, startSec = 0.005, durationSec = 0.16, freq = 493.88, gain = 0.44, decay = 12.0)
+        addPureTone(buf, startSec = 0.18, durationSec = 0.16, freq = 392.00, gain = 0.44, decay = 12.0)
+        addPureTone(buf, startSec = 0.36, durationSec = 0.19, freq = 293.66, gain = 0.46, decay = 10.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaLose(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.64).toInt())
+        addMarimbaHit(buf, startSec = 0.006, durationSec = 0.20, freq = 392.00, gain = 0.58, decay = 14.0)
+        addMarimbaHit(buf, startSec = 0.19, durationSec = 0.20, freq = 311.13, gain = 0.58, decay = 13.0)
+        addMarimbaHit(buf, startSec = 0.38, durationSec = 0.25, freq = 261.63, gain = 0.62, decay = 11.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalLose(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.70).toInt())
+        addBellTone(buf, startSec = 0.005, durationSec = 0.24, freq = 659.25, gain = 0.34, decay = 9.0)
+        addBellTone(buf, startSec = 0.22, durationSec = 0.24, freq = 523.25, gain = 0.34, decay = 9.0)
+        addBellTone(buf, startSec = 0.42, durationSec = 0.27, freq = 440.00, gain = 0.38, decay = 7.5)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Draw (calm balanced harmonic chime, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
     private fun buildDrawChime(): ShortArray {
-        val totalSamples = (SAMPLE_RATE * 0.54).toInt()
-        val buf = DoubleArray(totalSamples)
+        val buf = DoubleArray((SAMPLE_RATE * 0.54).toInt())
         addWoodThock(buf, startSec = 0.004, bodyFreq = 190.0, overtoneFreq = 370.0, clickGain = 0.28, bodyGain = 0.42, decay = 45.0, seed = 707)
-        // Two even harmonic fifth pulses.
         addBellTone(buf, startSec = 0.06, durationSec = 0.22, freq = 587.33, gain = 0.28, decay = 11.0)
         addBellTone(buf, startSec = 0.06, durationSec = 0.22, freq = 440.00, gain = 0.24, decay = 11.0)
         addBellTone(buf, startSec = 0.26, durationSec = 0.26, freq = 587.33, gain = 0.26, decay = 9.0)
@@ -115,13 +496,77 @@ object ChessSoundSynthesizer {
         return toPcm16(buf)
     }
 
-    /** Distinct illegal move sound: two low muted dull thuds. */
+    private fun buildHeavyDrawChime(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.58).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 145.0, overtoneFreq = 290.0, clickGain = 0.34, bodyGain = 0.56, decay = 36.0, seed = 708)
+        addBellTone(buf, startSec = 0.07, durationSec = 0.24, freq = 440.0, gain = 0.32, decay = 9.5)
+        addBellTone(buf, startSec = 0.28, durationSec = 0.28, freq = 440.0, gain = 0.32, decay = 8.5)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalDraw(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.44).toInt())
+        addPureTone(buf, startSec = 0.005, durationSec = 0.16, freq = 523.25, gain = 0.42, decay = 13.0)
+        addPureTone(buf, startSec = 0.21, durationSec = 0.20, freq = 523.25, gain = 0.42, decay = 11.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaDraw(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.52).toInt())
+        addMarimbaHit(buf, startSec = 0.005, durationSec = 0.22, freq = 440.0, gain = 0.54, decay = 14.0)
+        addMarimbaHit(buf, startSec = 0.23, durationSec = 0.26, freq = 440.0, gain = 0.54, decay = 12.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalDraw(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.56).toInt())
+        addBellTone(buf, startSec = 0.005, durationSec = 0.26, freq = 783.99, gain = 0.30, decay = 9.5)
+        addBellTone(buf, startSec = 0.005, durationSec = 0.26, freq = 1174.66, gain = 0.24, decay = 9.5)
+        addBellTone(buf, startSec = 0.26, durationSec = 0.29, freq = 783.99, gain = 0.28, decay = 8.5)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Stalemate & Illegal (distinct non-event cues)
+    // ------------------------------------------------------------------------
+
+    private fun buildStalemateCadence(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.52).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 180.0, overtoneFreq = 360.0, clickGain = 0.30, bodyGain = 0.45, decay = 44.0, seed = 606)
+        addBellTone(buf, startSec = 0.07, durationSec = 0.20, freq = 440.0, gain = 0.40, decay = 10.0)
+        addBellTone(buf, startSec = 0.24, durationSec = 0.27, freq = 392.0, gain = 0.40, decay = 8.0)
+        return toPcm16(buf)
+    }
+
     private fun buildIllegalBuzz(): ShortArray {
-        val totalSamples = (SAMPLE_RATE * 0.24).toInt()
-        val buf = DoubleArray(totalSamples)
+        val buf = DoubleArray((SAMPLE_RATE * 0.24).toInt())
         addLowBuzz(buf, startSec = 0.005, durationSec = 0.09, freq = 145.0, gain = 0.52)
         addLowBuzz(buf, startSec = 0.115, durationSec = 0.11, freq = 115.0, gain = 0.56)
         return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Acoustic Synthesis Primitives
+    // ------------------------------------------------------------------------
+
+    private fun addWoodSlide(
+        buf: DoubleArray,
+        startSec: Double = 0.0,
+        endSec: Double,
+        gain: Double,
+        seed: Int
+    ) {
+        val startIdx = (startSec * SAMPLE_RATE).toInt().coerceAtLeast(0)
+        val endIdx = (endSec * SAMPLE_RATE).toInt().coerceAtMost(buf.size)
+        val len = (endIdx - startIdx).coerceAtLeast(1)
+        val rng = Random(seed)
+        var prevNoise = 0.0
+        for (i in startIdx until endIdx) {
+            val env = sin(PI * (i - startIdx) / len) * gain
+            val white = rng.nextDouble(-1.0, 1.0)
+            prevNoise = 0.7 * prevNoise + 0.3 * white
+            buf[i] += prevNoise * env
+        }
     }
 
     private fun addWoodThock(
@@ -140,17 +585,54 @@ object ChessSoundSynthesizer {
         for (i in startIdx until buf.size) {
             val t = (i - startIdx).toDouble() / SAMPLE_RATE
             if (t > 0.12) break
-            // Crisp short surface knock transient (~6ms).
             val rawNoise = rng.nextDouble(-1.0, 1.0)
             lp = 0.55 * lp + 0.45 * rawNoise
             val click = (rawNoise - lp * 0.4) * exp(-t * 320.0) * clickGain
-            // Hollow wooden board cavity resonance with slight pitch drop on impact.
             val pitchDrop = 1.0 + 0.18 * exp(-t * 140.0)
             val body = (
                 0.72 * sin(2.0 * PI * bodyFreq * pitchDrop * t) +
                     0.28 * sin(2.0 * PI * overtoneFreq * t)
                 ) * exp(-t * decay) * bodyGain
             buf[i] += click + body
+        }
+    }
+
+    private fun addMarimbaHit(
+        buf: DoubleArray,
+        startSec: Double,
+        durationSec: Double,
+        freq: Double,
+        gain: Double,
+        decay: Double
+    ) {
+        val startIdx = (startSec * SAMPLE_RATE).toInt().coerceAtLeast(0)
+        val endIdx = ((startSec + durationSec) * SAMPLE_RATE).toInt().coerceAtMost(buf.size)
+        for (i in startIdx until endIdx) {
+            val t = (i - startIdx).toDouble() / SAMPLE_RATE
+            val attack = (t / 0.003).coerceAtMost(1.0)
+            val fundamental = sin(2.0 * PI * freq * t) * exp(-t * decay)
+            // Marimba bars naturally emphasize the 4th harmonic briefly on impact.
+            val barOvertone = 0.25 * sin(2.0 * PI * freq * 4.0 * t) * exp(-t * decay * 3.0)
+            buf[i] += (fundamental + barOvertone) * attack * gain
+        }
+    }
+
+    private fun addPureTone(
+        buf: DoubleArray,
+        startSec: Double,
+        durationSec: Double,
+        freq: Double,
+        gain: Double,
+        decay: Double
+    ) {
+        val startIdx = (startSec * SAMPLE_RATE).toInt().coerceAtLeast(0)
+        val endIdx = ((startSec + durationSec) * SAMPLE_RATE).toInt().coerceAtMost(buf.size)
+        for (i in startIdx until endIdx) {
+            val t = (i - startIdx).toDouble() / SAMPLE_RATE
+            val attack = (t / 0.004).coerceAtMost(1.0)
+            val env = attack * exp(-t * decay)
+            val wave = 0.86 * sin(2.0 * PI * freq * t) + 0.14 * sin(2.0 * PI * freq * 2.0 * t)
+            buf[i] += wave * env * gain
         }
     }
 
@@ -203,26 +685,114 @@ object ChessSoundSynthesizer {
     }
 }
 
-/** Plays pre-synthesized PCM sound cues off the main thread via Android AudioTrack. */
-class ChessSoundPlayer {
+/**
+ * Plays synthesized built-in sound sets (via AudioTrack) and user-selected local audio files
+ * (via MediaPlayer) off the main thread. All audio calls are wrapped in try/catch.
+ */
+class ChessSoundPlayer(context: Context) {
+    private val appContext = context.applicationContext
     private val executor = Executors.newSingleThreadExecutor()
-    private val clips: Map<SoundCue, ShortArray> = SoundCue.entries.associateWith {
-        ChessSoundSynthesizer.synthesize(it)
-    }
+    private val eventCache = ConcurrentHashMap<Pair<SoundEvent, Int>, ShortArray>()
+    private val stalemateClip: ShortArray by lazy { ChessSoundSynthesizer.synthesizeStalemate() }
+    private val illegalClip: ShortArray by lazy { ChessSoundSynthesizer.synthesizeIllegal() }
+
+    @Volatile
+    private var activeMediaPlayer: MediaPlayer? = null
 
     @Volatile
     private var released = false
 
-    fun play(cue: SoundCue) {
+    fun playCue(cue: SoundCue, eventChoices: Map<SoundEvent, SoundChoice>) {
         if (released) return
-        val pcm = clips[cue] ?: return
+        when (cue) {
+            is SoundCue.Event -> {
+                val choice = eventChoices[cue.event] ?: SoundChoice.DEFAULT
+                playEventChoice(cue.event, choice)
+            }
+            SoundCue.Stalemate -> enqueuePcm(stalemateClip)
+            SoundCue.Illegal -> enqueuePcm(illegalClip)
+        }
+    }
+
+    fun playEventChoice(event: SoundEvent, choice: SoundChoice) {
+        if (released) return
+        when (choice) {
+            is SoundChoice.BuiltIn -> {
+                val pcm = eventCache.getOrPut(event to choice.index) {
+                    ChessSoundSynthesizer.synthesizeEvent(event, choice.index)
+                }
+                enqueuePcm(pcm)
+            }
+            is SoundChoice.CustomFile -> {
+                try {
+                    executor.execute {
+                        if (released) return@execute
+                        val played = playCustomUriBlocking(choice.uri)
+                        if (!played) {
+                            // Fall back to default built-in sound if the custom file was moved or removed.
+                            val fallback = eventCache.getOrPut(event to 0) {
+                                ChessSoundSynthesizer.synthesizeEvent(event, 0)
+                            }
+                            playPcmBlocking(fallback)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    private fun enqueuePcm(pcm: ShortArray) {
         try {
             executor.execute {
                 if (released) return@execute
                 playPcmBlocking(pcm)
             }
         } catch (_: Throwable) {
-            // Never interrupt gameplay if audio executor is unavailable.
+        }
+    }
+
+    private fun playCustomUriBlocking(uriString: String): Boolean {
+        stopActiveMediaPlayer()
+        var player: MediaPlayer? = null
+        return try {
+            val uri = Uri.parse(uriString)
+            player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                setDataSource(appContext, uri)
+                prepare()
+            }
+            activeMediaPlayer = player
+            val durationMs = player.duration.coerceIn(100, 4000).toLong()
+            player.start()
+            Thread.sleep(durationMs + 40L)
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            try {
+                if (activeMediaPlayer === player) {
+                    activeMediaPlayer = null
+                }
+                player?.stop()
+                player?.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun stopActiveMediaPlayer() {
+        try {
+            activeMediaPlayer?.stop()
+            activeMediaPlayer?.release()
+        } catch (_: Throwable) {
+        } finally {
+            activeMediaPlayer = null
         }
     }
 
@@ -271,6 +841,7 @@ class ChessSoundPlayer {
 
     fun release() {
         released = true
+        stopActiveMediaPlayer()
         try {
             executor.shutdownNow()
         } catch (_: Throwable) {

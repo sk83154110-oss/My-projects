@@ -1,6 +1,7 @@
 package com.accessible.chess
 
 import android.content.Context
+import android.content.Intent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import java.util.Locale
@@ -12,108 +13,179 @@ data class AudioFeedbackEvent(
 )
 
 /**
- * Coordinates Android TextToSpeech (with installed voice selection + English/Hindi support)
- * and synthesized wooden chess board audio cues.
- * Deduplicates rapid identical speech and uses QUEUE_FLUSH to prevent double announcements.
+ * Coordinates Android TextToSpeech (with automatic engine & voice discovery, English/Hindi
+ * support, and per-event customizable sounds) while preventing double announcements.
  */
 class ChessAudioController(
     context: Context,
     initialLanguage: AppLanguage,
+    initialEnginePackage: String?,
     initialVoiceName: String?,
-    private val onVoicesLoaded: (voices: List<TtsVoiceOption>, activeVoiceName: String?, supportsHindi: Boolean) -> Unit
-) : TextToSpeech.OnInitListener {
+    initialSoundChoices: Map<SoundEvent, SoundChoice>,
+    private val onTtsStateChanged: (
+        engines: List<TtsEngineOption>,
+        activeEnginePackage: String?,
+        voices: List<TtsVoiceOption>,
+        activeVoiceName: String?,
+        supportsHindi: Boolean
+    ) -> Unit
+) {
+    private val appContext = context.applicationContext
+    private val soundPlayer = ChessSoundPlayer(appContext)
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var initGeneration = 0
     private var pendingSpeech: String? = null
-    private val soundPlayer = ChessSoundPlayer()
 
+    private var installedEngines: List<TtsEngineOption> = emptyList()
     private var installedVoices: List<Voice> = emptyList()
+
     private var selectedLanguage: AppLanguage = initialLanguage
+    private var selectedEnginePackage: String? = initialEnginePackage
     private var selectedVoiceName: String? = initialVoiceName
     private var hindiSupported: Boolean = false
+
+    @Volatile
+    private var soundChoices: Map<SoundEvent, SoundChoice> = initialSoundChoices
 
     private var lastSpokenText: String? = null
     private var lastSpokenAtMs: Long = 0L
 
     init {
+        installedEngines = queryInstalledEnginesFromPackageManager()
+        initializeEngine(selectedEnginePackage)
+    }
+
+    /** Re-initializes TextToSpeech bound to [targetEnginePackage] (or system default if null). */
+    private fun initializeEngine(targetEnginePackage: String?) {
+        shutdownCurrentTts()
+        val generation = ++initGeneration
+        ttsReady = false
+
+        val listener = TextToSpeech.OnInitListener { status ->
+            if (generation != initGeneration) return@OnInitListener
+            handleEngineInit(status)
+        }
+
         try {
-            tts = TextToSpeech(context.applicationContext, this)
+            tts = if (!targetEnginePackage.isNullOrBlank()) {
+                TextToSpeech(appContext, listener, targetEnginePackage)
+            } else {
+                TextToSpeech(appContext, listener)
+            }
         } catch (_: Throwable) {
-            tts = null
+            try {
+                tts = TextToSpeech(appContext, listener)
+            } catch (_: Throwable) {
+                tts = null
+                notifyState()
+            }
         }
     }
 
-    override fun onInit(status: Int) {
+    private fun handleEngineInit(status: Int) {
         try {
-            if (status == TextToSpeech.SUCCESS) {
-                val engine = tts ?: return
+            val engine = tts
+            if (status == TextToSpeech.SUCCESS && engine != null) {
                 engine.setSpeechRate(1.0f)
+                loadInstalledEngines(engine)
+
+                // Resolve active engine package name cleanly.
+                if (selectedEnginePackage.isNullOrBlank() ||
+                    installedEngines.none { it.packageName == selectedEnginePackage }
+                ) {
+                    selectedEnginePackage = engine.defaultEngine?.takeIf { it.isNotBlank() }
+                        ?: installedEngines.firstOrNull()?.packageName
+                }
+
                 loadInstalledVoices(engine)
                 applyVoiceAndLanguage(engine)
                 ttsReady = true
-                notifyVoicesUpdated()
+                notifyState()
 
                 pendingSpeech?.let { text ->
                     pendingSpeech = null
                     speak(text, forceRepeat = true)
                 }
             } else {
-                notifyVoicesUpdated()
+                // If a saved engine was uninstalled or failed to bind, fall back to system default.
+                if (!selectedEnginePackage.isNullOrBlank()) {
+                    selectedEnginePackage = null
+                    initializeEngine(null)
+                } else {
+                    notifyState()
+                }
             }
         } catch (_: Throwable) {
             ttsReady = false
-            notifyVoicesUpdated()
+            notifyState()
         }
     }
 
-    fun dispatch(event: AudioFeedbackEvent) {
-        if (event.cue != null) {
-            soundPlayer.play(event.cue)
+    /**
+     * Automatically refreshes installed TTS engines and voices of the active engine.
+     * Invoked from system BroadcastReceivers (package install/remove, TTS data installed)
+     * and Activity.onResume() with no manual refresh button needed.
+     */
+    fun refreshEnginesAndVoices() {
+        val currentEngine = tts
+        val pmEngines = queryInstalledEnginesFromPackageManager()
+        val engineList = if (currentEngine != null && ttsReady) {
+            loadInstalledEngines(currentEngine)
+            installedEngines
+        } else {
+            installedEngines = pmEngines
+            pmEngines
         }
-        if (event.speech.isNotBlank()) {
-            speak(event.speech, forceRepeat = event.forceRepeat)
-        }
-    }
 
-    fun playTone(cue: SoundCue) {
-        soundPlayer.play(cue)
-    }
+        val currentPkg = selectedEnginePackage
+        val selectedStillInstalled = currentPkg == null || engineList.any { it.packageName == currentPkg }
 
-    fun speak(text: String, forceRepeat: Boolean = false) {
-        if (text.isBlank()) return
-        val now = System.currentTimeMillis()
-        // Prevent duplicate back-to-back speech of the exact same utterance.
-        if (!forceRepeat && text == lastSpokenText && (now - lastSpokenAtMs) < 700L) {
+        if (!selectedStillInstalled) {
+            // Selected engine was uninstalled — switch automatically to the system default engine.
+            selectedEnginePackage = null
+            selectedVoiceName = null
+            initializeEngine(null)
             return
         }
-        lastSpokenText = text
-        lastSpokenAtMs = now
-        try {
-            if (ttsReady) {
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "chess_${System.nanoTime()}")
-            } else {
-                pendingSpeech = text
-            }
-        } catch (_: Throwable) {
+
+        if (currentEngine != null && ttsReady) {
+            // Re-query voices from the active engine in case voices were added or removed.
+            loadInstalledVoices(currentEngine)
+            applyVoiceAndLanguage(currentEngine)
+            notifyState()
+        } else {
+            initializeEngine(selectedEnginePackage)
         }
     }
 
-    /** Selects an installed voice by name and plays a short voice sample. */
-    fun selectVoiceAndPlaySample(voiceName: String): Boolean {
+    /** Switches to another installed TTS engine and reloads its voices. */
+    fun selectEngine(packageName: String) {
+        if (packageName == selectedEnginePackage && ttsReady) {
+            refreshEnginesAndVoices()
+            return
+        }
+        selectedEnginePackage = packageName
+        // Reset voice so the new engine picks an appropriate default voice for the active language.
+        selectedVoiceName = null
+        installedVoices = emptyList()
+        notifyState()
+        initializeEngine(packageName)
+    }
+
+    /** Selects a voice belonging to the active engine (silent so TalkBack does not double-speak). */
+    fun selectVoice(voiceName: String): Boolean {
         selectedVoiceName = voiceName
         val engine = tts
         if (engine != null && ttsReady) {
             applyVoiceAndLanguage(engine)
         }
-        notifyVoicesUpdated()
-        val chosenVoice = installedVoices.firstOrNull { it.name == voiceName }
-        val isHindiVoice = chosenVoice?.locale?.language.equals("hi", ignoreCase = true)
-        speak(ChessStrings.voiceSample(hindiVoice = isHindiVoice), forceRepeat = true)
+        notifyState()
         return hindiSupported
     }
 
-    /** Updates announcement language and switches to a Hindi voice automatically if needed and installed. */
+    /** Updates announcement language and matches an appropriate voice if installed. */
     fun selectLanguage(language: AppLanguage): Boolean {
         selectedLanguage = language
         val engine = tts
@@ -137,17 +209,88 @@ class ChessAudioController(
             }
             applyVoiceAndLanguage(engine)
         }
-        notifyVoicesUpdated()
-        val effective = if (language == AppLanguage.HINDI && hindiSupported) AppLanguage.HINDI else AppLanguage.ENGLISH
-        val sample = ChessStrings.languageChangedSample(
-            effectiveLang = effective,
-            requestedHindiUnsupported = language == AppLanguage.HINDI && !hindiSupported
-        )
-        speak(sample, forceRepeat = true)
+        notifyState()
         return hindiSupported
     }
 
+    /** Speaks a short sample using the currently selected engine, voice, and language. */
+    fun playSample() {
+        val sample = ChessStrings.voiceSample(selectedLanguage, hindiSupported)
+        speak(sample, forceRepeat = true)
+    }
+
+    fun updateSoundChoices(choices: Map<SoundEvent, SoundChoice>) {
+        soundChoices = choices
+    }
+
+    fun previewSoundChoice(event: SoundEvent, choice: SoundChoice) {
+        soundPlayer.playEventChoice(event, choice)
+    }
+
+    fun dispatch(event: AudioFeedbackEvent) {
+        if (event.cue != null) {
+            soundPlayer.playCue(event.cue, soundChoices)
+        }
+        if (event.speech.isNotBlank()) {
+            speak(event.speech, forceRepeat = event.forceRepeat)
+        }
+    }
+
+    fun speak(text: String, forceRepeat: Boolean = false) {
+        if (text.isBlank()) return
+        val now = System.currentTimeMillis()
+        // Prevent duplicate back-to-back speech of the exact same utterance.
+        if (!forceRepeat && text == lastSpokenText && (now - lastSpokenAtMs) < 700L) {
+            return
+        }
+        lastSpokenText = text
+        lastSpokenAtMs = now
+        try {
+            if (ttsReady) {
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "chess_${System.nanoTime()}")
+            } else {
+                pendingSpeech = text
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun currentActiveEnginePackage(): String? = selectedEnginePackage
     fun currentActiveVoiceName(): String? = selectedVoiceName
+
+    private fun queryInstalledEnginesFromPackageManager(): List<TtsEngineOption> {
+        return try {
+            val pm = appContext.packageManager
+            val intent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+            @Suppress("DEPRECATION")
+            val resolved = pm.queryIntentServices(intent, 0)
+            resolved.mapNotNull { info ->
+                val pkg = info.serviceInfo?.packageName ?: return@mapNotNull null
+                val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+                TtsEngineOption(packageName = pkg, label = label)
+            }.distinctBy { it.packageName }.sortedBy { it.label.lowercase(Locale.ROOT) }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun loadInstalledEngines(engine: TextToSpeech) {
+        val fromTts = try {
+            engine.engines.orEmpty().mapNotNull { info ->
+                val pkg = info.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val label = info.label?.takeIf { it.isNotBlank() } ?: pkg
+                TtsEngineOption(packageName = pkg, label = label)
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+
+        val combined = (fromTts + queryInstalledEnginesFromPackageManager())
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase(Locale.ROOT) }
+
+        installedEngines = combined
+    }
 
     private fun loadInstalledVoices(engine: TextToSpeech) {
         val raw = try {
@@ -184,8 +327,18 @@ class ChessAudioController(
             }
         }
 
-        // Fall back to explicit locale if no specific voice is selected or found.
+        // If no saved voice matched, pick a voice for the requested language if installed.
         if (selectedLanguage == AppLanguage.HINDI) {
+            val hindiVoice = installedVoices.firstOrNull { it.locale?.language.equals("hi", ignoreCase = true) }
+            if (hindiVoice != null) {
+                try {
+                    engine.voice = hindiVoice
+                    selectedVoiceName = hindiVoice.name
+                    hindiSupported = true
+                    return
+                } catch (_: Throwable) {
+                }
+            }
             val hiLocale = Locale.forLanguageTag("hi-IN")
             val res = engine.setLanguage(hiLocale)
             hindiSupported = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
@@ -193,12 +346,23 @@ class ChessAudioController(
                 engine.setLanguage(Locale.US)
             }
         } else {
+            val englishVoice = installedVoices.firstOrNull { it.locale?.language.equals("en", ignoreCase = true) }
+            if (englishVoice != null) {
+                try {
+                    engine.voice = englishVoice
+                    selectedVoiceName = englishVoice.name
+                    hindiSupported = false
+                    return
+                } catch (_: Throwable) {
+                }
+            }
             val res = engine.setLanguage(Locale.US)
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 engine.setLanguage(Locale.ENGLISH)
             }
             hindiSupported = false
         }
+
         selectedVoiceName = try {
             engine.voice?.name
         } catch (_: Throwable) {
@@ -206,9 +370,9 @@ class ChessAudioController(
         }
     }
 
-    private fun notifyVoicesUpdated() {
+    private fun notifyState() {
         val countsByLocale = mutableMapOf<String, Int>()
-        val options = installedVoices.map { voice ->
+        val voiceOptions = installedVoices.map { voice ->
             val locale = voice.locale ?: Locale.US
             val localeTitle = locale.getDisplayName(Locale.ENGLISH).ifBlank { locale.toLanguageTag() }
             val idx = (countsByLocale[localeTitle] ?: 0) + 1
@@ -221,11 +385,16 @@ class ChessAudioController(
                 supportsHindi = supportsHi
             )
         }
-        onVoicesLoaded(options, selectedVoiceName, hindiSupported)
+        onTtsStateChanged(
+            installedEngines,
+            selectedEnginePackage,
+            voiceOptions,
+            selectedVoiceName,
+            hindiSupported
+        )
     }
 
-    fun release() {
-        soundPlayer.release()
+    private fun shutdownCurrentTts() {
         try {
             tts?.stop()
             tts?.shutdown()
@@ -233,5 +402,11 @@ class ChessAudioController(
         }
         tts = null
         ttsReady = false
+    }
+
+    fun release() {
+        initGeneration++
+        soundPlayer.release()
+        shutdownCurrentTts()
     }
 }

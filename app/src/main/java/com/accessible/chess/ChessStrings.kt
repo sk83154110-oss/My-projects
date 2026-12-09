@@ -2,10 +2,10 @@ package com.accessible.chess
 
 import android.content.Context
 
-/** Supported announcement languages. */
+/** Supported announcement languages (Hindi written in Devanagari script). */
 enum class AppLanguage(val code: String, val displayLabel: String) {
     ENGLISH("en", "English"),
-    HINDI("hi", "हिन्दी (Hindi)");
+    HINDI("hi", "हिन्दी");
 
     companion object {
         fun fromCode(code: String?): AppLanguage =
@@ -13,7 +13,13 @@ enum class AppLanguage(val code: String, val displayLabel: String) {
     }
 }
 
-/** Represents one installed TTS voice available on the device. */
+/** Represents one installed Android TextToSpeech engine. */
+data class TtsEngineOption(
+    val packageName: String,
+    val label: String
+)
+
+/** Represents one installed TTS voice belonging to the currently selected engine. */
 data class TtsVoiceOption(
     val name: String,
     val label: String,
@@ -21,7 +27,7 @@ data class TtsVoiceOption(
     val supportsHindi: Boolean
 )
 
-/** Persists user TTS voice and announcement language choices across app restarts. */
+/** Persists language, TTS engine, TTS voice, and per-event sound choices across app restarts. */
 class SettingsStorage(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -31,16 +37,60 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
     }
 
+    fun loadEnginePackage(): String? = prefs.getString(KEY_ENGINE_PACKAGE, null)?.takeIf { it.isNotBlank() }
+
+    fun saveEnginePackage(packageName: String?) {
+        prefs.edit().putString(KEY_ENGINE_PACKAGE, packageName.orEmpty()).apply()
+    }
+
     fun loadVoiceName(): String? = prefs.getString(KEY_VOICE_NAME, null)?.takeIf { it.isNotBlank() }
 
     fun saveVoiceName(voiceName: String?) {
         prefs.edit().putString(KEY_VOICE_NAME, voiceName.orEmpty()).apply()
     }
 
+    fun loadSoundChoices(): Map<SoundEvent, SoundChoice> {
+        return SoundEvent.entries.associateWith { event -> loadSoundChoice(event) }
+    }
+
+    fun loadSoundChoice(event: SoundEvent): SoundChoice {
+        val type = prefs.getString("sound_type_${event.key}", TYPE_BUILTIN)
+        if (type == TYPE_CUSTOM) {
+            val uri = prefs.getString("sound_uri_${event.key}", null)
+            val name = prefs.getString("sound_name_${event.key}", "Custom audio file").orEmpty()
+            if (!uri.isNullOrBlank()) {
+                return SoundChoice.CustomFile(uri = uri, displayName = name)
+            }
+        }
+        val index = prefs.getInt("sound_idx_${event.key}", 0).coerceIn(0, SoundChoice.BUILT_IN_COUNT - 1)
+        return SoundChoice.BuiltIn(index)
+    }
+
+    fun saveSoundChoice(event: SoundEvent, choice: SoundChoice) {
+        prefs.edit().apply {
+            when (choice) {
+                is SoundChoice.BuiltIn -> {
+                    putString("sound_type_${event.key}", TYPE_BUILTIN)
+                    putInt("sound_idx_${event.key}", choice.index.coerceIn(0, SoundChoice.BUILT_IN_COUNT - 1))
+                    remove("sound_uri_${event.key}")
+                    remove("sound_name_${event.key}")
+                }
+                is SoundChoice.CustomFile -> {
+                    putString("sound_type_${event.key}", TYPE_CUSTOM)
+                    putString("sound_uri_${event.key}", choice.uri)
+                    putString("sound_name_${event.key}", choice.displayName)
+                }
+            }
+        }.apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
+        private const val KEY_ENGINE_PACKAGE = "tts_engine_package"
         private const val KEY_VOICE_NAME = "tts_voice_name"
+        private const val TYPE_BUILTIN = "builtin"
+        private const val TYPE_CUSTOM = "custom"
     }
 }
 
@@ -113,14 +163,41 @@ object ChessStrings {
             "कंप्यूटर के साथ खेल, ${difficultyName(difficulty, lang)} स्तर। आप ${colorName(humanColor, lang)} खेल रहे हैं। सफ़ेद की चाल।"
     }
 
-    fun demoStarted(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Computer versus computer demo started. White to move."
-        AppLanguage.HINDI -> "कंप्यूटर बनाम कंप्यूटर डेमो शुरू हुआ। सफ़ेद की चाल।"
+    fun demoStarted(level: Int, userSide: PieceColor, lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH ->
+            "Computer versus computer demo, level $level. You chose ${userSide.label}. White to move."
+        AppLanguage.HINDI ->
+            "कंप्यूटर बनाम कंप्यूटर डेमो, स्तर $level। आपने ${colorName(userSide, lang)} चुना। सफ़ेद की चाल।"
+    }
+
+    fun patternDemoStarted(pattern: DemoPattern, userSide: PieceColor, turn: PieceColor, lang: AppLanguage): String = when (pattern) {
+        DemoPattern.CHECKMATE -> when (lang) {
+            AppLanguage.ENGLISH -> "Checkmate demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
+            AppLanguage.HINDI -> "शह और मात डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
+        }
+        DemoPattern.STALEMATE -> when (lang) {
+            AppLanguage.ENGLISH -> "Stalemate demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
+            AppLanguage.HINDI -> "स्टेलमेट डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
+        }
+        DemoPattern.DRAW -> when (lang) {
+            AppLanguage.ENGLISH -> "Draw demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
+            AppLanguage.HINDI -> "ड्रॉ डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
+        }
+    }
+
+    fun demoPaused(turn: PieceColor, lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH -> "Demo paused. ${turn.capitalized()} to move. You can move any piece or tap Resume demo."
+        AppLanguage.HINDI -> "डेमो रुक गया। ${turnToMove(turn, lang)} आप कोई भी मोहरा चल सकते हैं या डेमो फिर शुरू करें।"
+    }
+
+    fun demoResumed(turn: PieceColor, lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH -> "Demo resumed. ${turn.capitalized()} to move."
+        AppLanguage.HINDI -> "डेमो फिर से शुरू हुआ। ${turnToMove(turn, lang)}"
     }
 
     fun demoStopped(lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH -> "Demo stopped."
-        AppLanguage.HINDI -> "डेमो रुक गया।"
+        AppLanguage.HINDI -> "डेमो समाप्त हुआ।"
     }
 
     fun demoAlreadyStopped(lang: AppLanguage): String = when (lang) {
@@ -129,13 +206,20 @@ object ChessStrings {
     }
 
     fun demoRunningTapHint(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Demo is running. Tap Stop demo to stop."
-        AppLanguage.HINDI -> "डेमो चल रहा है। रोकने के लिए स्टॉप डेमो दबाएं।"
+        AppLanguage.ENGLISH -> "Demo is running. Tap Pause demo to move a piece."
+        AppLanguage.HINDI -> "डेमो चल रहा है। मोहरा चलने के लिए पॉज़ डेमो दबाएं।"
     }
 
     fun demoStoppedTapHint(lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH -> "Demo stopped. Tap New game or Menu."
         AppLanguage.HINDI -> "डेमो रुका है। नया खेल या मेनू चुनें।"
+    }
+
+    fun storagePermissionDenied(lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH ->
+            "Storage permission denied. You can choose a built-in sound or allow audio access in phone settings."
+        AppLanguage.HINDI ->
+            "स्टोरेज अनुमति अस्वीकार की गई। आप पहले से मौजूद ध्वनि चुन सकते हैं या फ़ोन सेटिंग्स में अनुमति दे सकते हैं।"
     }
 
     fun waitForComputer(lang: AppLanguage): String = when (lang) {
@@ -281,16 +365,13 @@ object ChessStrings {
         AppLanguage.HINDI -> "कोई संकेत उपलब्ध नहीं है।"
     }
 
-    fun voiceSample(hindiVoice: Boolean): String = if (hindiVoice) {
-        "नमस्ते, यह हिंदी आवाज़ का नमूना है।"
-    } else {
-        "Hello, this is a sample of the selected voice."
-    }
-
-    fun languageChangedSample(effectiveLang: AppLanguage, requestedHindiUnsupported: Boolean): String = when {
-        effectiveLang == AppLanguage.HINDI -> "घोषणा भाषा हिन्दी चुनी गई है।"
-        requestedHindiUnsupported -> "Hindi selected, but the current voice does not support Hindi. Select a Hindi voice below."
-        else -> "Announcement language set to English."
+    /** Sample utterance played by the "Play sample" button in Settings. */
+    fun voiceSample(language: AppLanguage, supportsHindi: Boolean): String {
+        return if (language == AppLanguage.HINDI && supportsHindi) {
+            "नमस्ते, सफ़ेद घोड़ा ई 4 से एफ़ 6। यह चुनी गई आवाज़ का नमूना है।"
+        } else {
+            "Hello, white knight e 4 to f 6. This is a sample of your selected voice."
+        }
     }
 
     fun formatMoveAnnouncement(move: ChessMove, nextState: ChessState, lang: AppLanguage): String = when (lang) {

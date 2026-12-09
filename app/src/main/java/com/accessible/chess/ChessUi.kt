@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -147,14 +148,26 @@ fun AccessibleChessApp(
     uiState: ChessUiState,
     onStartTwoPlayers: () -> Unit,
     onOpenVsComputerSetup: () -> Unit,
-    onStartDemo: () -> Unit,
+    onOpenDemoSetup: () -> Unit,
     onStartPuzzles: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectSetupColor: (PieceColor) -> Unit,
     onSelectSetupDifficulty: (AiDifficulty) -> Unit,
     onConfirmStartVsComputer: () -> Unit,
+    onSelectDemoSide: (PieceColor) -> Unit,
+    onSelectDemoLevel: (Int) -> Unit,
+    onConfirmStartDemo: () -> Unit,
+    onStartPatternDemo: (DemoPattern) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
+    onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
+    onPlaySample: () -> Unit,
+    onOpenSoundPicker: (SoundEvent) -> Unit,
+    onSelectBuiltInSound: (SoundEvent, Int) -> Unit,
+    onChooseSoundFromFiles: (SoundEvent) -> Unit,
+    onPlaySoundExample: (SoundEvent) -> Unit,
+    onSaveSoundChoice: () -> Unit,
+    onBackFromSoundPicker: () -> Unit,
     onBackToStart: () -> Unit,
     onSquareTap: (Square) -> Unit,
     onPromotionSelected: (PieceType) -> Unit,
@@ -163,15 +176,17 @@ fun AccessibleChessApp(
     onUndo: () -> Unit,
     onRepeat: () -> Unit,
     onReadMyPieces: () -> Unit,
+    onPauseDemo: () -> Unit,
+    onResumeDemo: () -> Unit,
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
     onNextPuzzle: () -> Unit
 ) {
-    when (uiState.screen) {
+    when (val screen = uiState.screen) {
         AppScreen.Start -> StartModeScreen(
             onStartTwoPlayers = onStartTwoPlayers,
             onOpenVsComputerSetup = onOpenVsComputerSetup,
-            onStartDemo = onStartDemo,
+            onOpenDemoSetup = onOpenDemoSetup,
             onStartPuzzles = onStartPuzzles,
             onOpenSettings = onOpenSettings
         )
@@ -183,13 +198,40 @@ fun AccessibleChessApp(
             onStart = onConfirmStartVsComputer,
             onBack = onBackToStart
         )
+        AppScreen.DemoSetup -> DemoSetupScreen(
+            selectedSide = uiState.setupDemoSide,
+            selectedLevel = uiState.setupDemoLevel,
+            onSelectSide = onSelectDemoSide,
+            onSelectLevel = onSelectDemoLevel,
+            onStartDemo = onConfirmStartDemo,
+            onStartPatternDemo = onStartPatternDemo,
+            onBack = onBackToStart
+        )
         AppScreen.Settings -> SettingsScreen(
             selectedLanguage = uiState.selectedLanguage,
+            selectedEnginePackage = uiState.selectedEnginePackage,
+            availableEngines = uiState.availableEngines,
             selectedVoiceName = uiState.selectedVoiceName,
             availableVoices = uiState.availableVoices,
+            soundChoices = uiState.soundChoices,
             onSelectLanguage = onSelectLanguage,
+            onSelectEngine = onSelectEngine,
             onSelectVoice = onSelectVoice,
+            onPlaySample = onPlaySample,
+            onOpenSoundPicker = onOpenSoundPicker,
             onBack = onBackToStart
+        )
+        is AppScreen.SoundPicker -> SoundPickerScreen(
+            event = screen.event,
+            selectedChoice = uiState.draftSoundChoice
+                ?: uiState.soundChoices[screen.event]
+                ?: SoundChoice.DEFAULT,
+            permissionMessage = uiState.audioPermissionMessage,
+            onSelectBuiltIn = { idx -> onSelectBuiltInSound(screen.event, idx) },
+            onChooseFromFiles = { onChooseSoundFromFiles(screen.event) },
+            onPlayExample = { onPlaySoundExample(screen.event) },
+            onSave = onSaveSoundChoice,
+            onBack = onBackFromSoundPicker
         )
         AppScreen.Board -> ChessBoardScreen(
             uiState = uiState,
@@ -201,6 +243,8 @@ fun AccessibleChessApp(
             onUndo = onUndo,
             onRepeat = onRepeat,
             onReadMyPieces = onReadMyPieces,
+            onPauseDemo = onPauseDemo,
+            onResumeDemo = onResumeDemo,
             onStopDemo = onStopDemo,
             onHint = onHint,
             onNextPuzzle = onNextPuzzle
@@ -216,7 +260,7 @@ fun AccessibleChessApp(
 private fun StartModeScreen(
     onStartTwoPlayers: () -> Unit,
     onOpenVsComputerSetup: () -> Unit,
-    onStartDemo: () -> Unit,
+    onOpenDemoSetup: () -> Unit,
     onStartPuzzles: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -240,6 +284,37 @@ private fun StartModeScreen(
                     .widthIn(max = 560.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // Top-right Settings button on the start screen.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenSettings,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 50.dp)
+                            .testTag("mode_settings")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentCyan,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Settings",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = HighContrastPalette.Surface,
@@ -308,7 +383,7 @@ private fun StartModeScreen(
                     icon = Icons.Rounded.AutoAwesome,
                     accentColor = HighContrastPalette.AccentGreen,
                     tag = "mode_demo",
-                    onClick = onStartDemo
+                    onClick = onOpenDemoSetup
                 )
 
                 ModeCardButton(
@@ -317,14 +392,6 @@ private fun StartModeScreen(
                     accentColor = HighContrastPalette.AccentGold,
                     tag = "mode_puzzles",
                     onClick = onStartPuzzles
-                )
-
-                ModeCardButton(
-                    title = "Settings",
-                    icon = Icons.Rounded.Settings,
-                    accentColor = HighContrastPalette.AccentCyan,
-                    tag = "mode_settings",
-                    onClick = onOpenSettings
                 )
             }
         }
@@ -536,143 +603,8 @@ private fun VsComputerSetupScreen(
     }
 }
 
-// ============================================================================
-// Settings Screen (Announcement Language + Installed TTS Voice Selector)
-// ============================================================================
-
 @Composable
-private fun SettingsScreen(
-    selectedLanguage: AppLanguage,
-    selectedVoiceName: String?,
-    availableVoices: List<TtsVoiceOption>,
-    onSelectLanguage: (AppLanguage) -> Unit,
-    onSelectVoice: (String) -> Unit,
-    onBack: () -> Unit
-) {
-    BackHandler(onBack = onBack)
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = HighContrastPalette.Background,
-        contentWindowInsets = WindowInsets.safeDrawing
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onBack,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(2.dp, HighContrastPalette.Border),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 52.dp)
-                            .testTag("settings_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null,
-                            tint = HighContrastPalette.TextPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Back",
-                            color = HighContrastPalette.TextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Text(
-                        text = "Settings",
-                        color = HighContrastPalette.TextPrimary,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                }
-
-                Text(
-                    text = "Announcement language",
-                    color = HighContrastPalette.AccentGold,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() }
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    for (language in AppLanguage.entries) {
-                        SelectableOptionButton(
-                            label = language.displayLabel,
-                            isSelected = selectedLanguage == language,
-                            tag = "settings_lang_${language.code}",
-                            onClick = { onSelectLanguage(language) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                Text(
-                    text = "TTS voice",
-                    color = HighContrastPalette.AccentGold,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() }
-                )
-
-                if (availableVoices.isEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = HighContrastPalette.Surface,
-                        border = BorderStroke(2.dp, HighContrastPalette.Border),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "System default",
-                            color = HighContrastPalette.TextPrimary,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        for (voice in availableVoices) {
-                            SelectableOptionButton(
-                                label = voice.label,
-                                isSelected = voice.name == selectedVoiceName,
-                                tag = "settings_voice_${voice.name}",
-                                onClick = { onSelectVoice(voice.name) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SelectableOptionButton(
+internal fun SelectableOptionButton(
     label: String,
     isSelected: Boolean,
     tag: String,
@@ -736,6 +668,8 @@ private fun ChessBoardScreen(
     onUndo: () -> Unit,
     onRepeat: () -> Unit,
     onReadMyPieces: () -> Unit,
+    onPauseDemo: () -> Unit,
+    onResumeDemo: () -> Unit,
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
     onNextPuzzle: () -> Unit
@@ -808,6 +742,8 @@ private fun ChessBoardScreen(
                         StatusHeaderCard(uiState = uiState)
                         ModeSpecificControls(
                             uiState = uiState,
+                            onPauseDemo = onPauseDemo,
+                            onResumeDemo = onResumeDemo,
                             onStopDemo = onStopDemo,
                             onHint = onHint,
                             onNextPuzzle = onNextPuzzle
@@ -853,6 +789,8 @@ private fun ChessBoardScreen(
 
                     ModeSpecificControls(
                         uiState = uiState,
+                        onPauseDemo = onPauseDemo,
+                        onResumeDemo = onResumeDemo,
                         onStopDemo = onStopDemo,
                         onHint = onHint,
                         onNextPuzzle = onNextPuzzle,
@@ -972,10 +910,18 @@ private fun TopModeBar(
     val modeLabel = when (val mode = uiState.mode) {
         is GameMode.TwoPlayers -> "Two players"
         is GameMode.VsComputer -> "Vs Computer (${mode.difficulty.label}) · ${mode.humanColor.capitalized()}"
-        is GameMode.Demo -> if (uiState.isDemoRunning) "Computer vs Computer Demo" else "Demo (Stopped)"
+        is GameMode.Demo -> {
+            val base = mode.pattern?.barLabel ?: "Demo · Level ${mode.level}"
+            val side = mode.userSide.capitalized()
+            when {
+                uiState.isDemoRunning -> "$base · $side"
+                uiState.isDemoPaused -> "$base · $side (Paused)"
+                else -> "$base · $side (Stopped)"
+            }
+        }
         is GameMode.Puzzles -> {
             val puzzle = uiState.currentPuzzle
-            "Puzzle ${uiState.puzzleIndex + 1}/${ChessPuzzleRepository.puzzles.size} · Mate in ${puzzle.mateIn}"
+            "Puzzle ${uiState.puzzleIndex + 1}/${uiState.sessionPuzzles.size} · Mate in ${puzzle.mateIn}"
         }
     }
 
@@ -1030,6 +976,8 @@ private fun TopModeBar(
 @Composable
 private fun ModeSpecificControls(
     uiState: ChessUiState,
+    onPauseDemo: () -> Unit,
+    onResumeDemo: () -> Unit,
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
     onNextPuzzle: () -> Unit,
@@ -1037,17 +985,47 @@ private fun ModeSpecificControls(
 ) {
     when (uiState.mode) {
         is GameMode.Demo -> {
-            ControlActionButton(
-                label = "Stop demo",
-                icon = Icons.Rounded.Stop,
-                onClick = onStopDemo,
-                enabled = uiState.isDemoRunning,
-                containerColor = HighContrastPalette.AccentDanger,
-                contentColor = HighContrastPalette.TextPrimary,
-                borderColor = HighContrastPalette.AccentDanger,
-                tag = "control_stop_demo",
-                modifier = modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (uiState.isDemoPaused) {
+                    ControlActionButton(
+                        label = "Resume demo",
+                        icon = Icons.Rounded.PlayArrow,
+                        onClick = onResumeDemo,
+                        enabled = !uiState.gameState.status.isGameOver,
+                        containerColor = HighContrastPalette.AccentGreen,
+                        contentColor = HighContrastPalette.Background,
+                        borderColor = HighContrastPalette.AccentGreen,
+                        tag = "control_resume_demo",
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    ControlActionButton(
+                        label = "Pause demo",
+                        icon = Icons.Rounded.Pause,
+                        onClick = onPauseDemo,
+                        enabled = uiState.isDemoRunning,
+                        containerColor = HighContrastPalette.AccentGold,
+                        contentColor = HighContrastPalette.Background,
+                        borderColor = HighContrastPalette.AccentGold,
+                        tag = "control_pause_demo",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                ControlActionButton(
+                    label = "Stop demo",
+                    icon = Icons.Rounded.Stop,
+                    onClick = onStopDemo,
+                    enabled = uiState.isDemoRunning || uiState.isDemoPaused,
+                    containerColor = HighContrastPalette.AccentDanger,
+                    contentColor = HighContrastPalette.TextPrimary,
+                    borderColor = HighContrastPalette.AccentDanger,
+                    tag = "control_stop_demo",
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
         is GameMode.Puzzles -> {
             Row(
@@ -1089,6 +1067,7 @@ private fun StatusHeaderCard(
     val state = uiState.gameState
     val statusHeadline = when {
         uiState.isComputerThinking -> "Computer thinking"
+        uiState.mode is GameMode.Demo && uiState.isDemoPaused -> "Paused — ${state.turn.capitalized()} to move"
         else -> when (val status = state.status) {
             is GameStatus.Active -> "${state.turn.capitalized()} to move"
             is GameStatus.Check -> "${state.turn.capitalized()} to move — CHECK"
