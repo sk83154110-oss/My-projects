@@ -1,6 +1,8 @@
 package com.accessible.chess
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Supported announcement languages (Hindi written in Devanagari script). */
 enum class AppLanguage(val code: String, val displayLabel: String) {
@@ -27,7 +29,7 @@ data class TtsVoiceOption(
     val supportsHindi: Boolean
 )
 
-/** Persists language, TTS engine, TTS voice, and per-event sound choices across app restarts. */
+/** Persists language, TTS engine, TTS voice, custom sound lists, and per-event sound choices. */
 class SettingsStorage(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -49,6 +51,42 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString(KEY_VOICE_NAME, voiceName.orEmpty()).apply()
     }
 
+    fun loadCustomSounds(): Map<SoundEvent, List<CustomSoundEntry>> {
+        return SoundEvent.entries.associateWith { event -> loadCustomSoundsForEvent(event) }
+    }
+
+    fun loadCustomSoundsForEvent(event: SoundEvent): List<CustomSoundEntry> {
+        val raw = prefs.getString("custom_sounds_${event.key}", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val uri = obj.optString("uri").takeIf { it.isNotBlank() } ?: continue
+                    val name = obj.optString("name", "Custom audio file").ifBlank { "Custom audio file" }
+                    add(CustomSoundEntry(id = id, uri = uri, displayName = name))
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveCustomSoundsForEvent(event: SoundEvent, entries: List<CustomSoundEntry>) {
+        val arr = JSONArray()
+        for (entry in entries) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", entry.id)
+                    put("uri", entry.uri)
+                    put("name", entry.displayName)
+                }
+            )
+        }
+        prefs.edit().putString("custom_sounds_${event.key}", arr.toString()).apply()
+    }
+
     fun loadSoundChoices(): Map<SoundEvent, SoundChoice> {
         return SoundEvent.entries.associateWith { event -> loadSoundChoice(event) }
     }
@@ -57,9 +95,10 @@ class SettingsStorage(context: Context) {
         val type = prefs.getString("sound_type_${event.key}", TYPE_BUILTIN)
         if (type == TYPE_CUSTOM) {
             val uri = prefs.getString("sound_uri_${event.key}", null)
+            val id = prefs.getString("sound_id_${event.key}", null)?.takeIf { it.isNotBlank() } ?: uri
             val name = prefs.getString("sound_name_${event.key}", "Custom audio file").orEmpty()
-            if (!uri.isNullOrBlank()) {
-                return SoundChoice.CustomFile(uri = uri, displayName = name)
+            if (!uri.isNullOrBlank() && !id.isNullOrBlank()) {
+                return SoundChoice.CustomFile(id = id, uri = uri, displayName = name)
             }
         }
         val index = prefs.getInt("sound_idx_${event.key}", 0).coerceIn(0, SoundChoice.BUILT_IN_COUNT - 1)
@@ -72,11 +111,13 @@ class SettingsStorage(context: Context) {
                 is SoundChoice.BuiltIn -> {
                     putString("sound_type_${event.key}", TYPE_BUILTIN)
                     putInt("sound_idx_${event.key}", choice.index.coerceIn(0, SoundChoice.BUILT_IN_COUNT - 1))
+                    remove("sound_id_${event.key}")
                     remove("sound_uri_${event.key}")
                     remove("sound_name_${event.key}")
                 }
                 is SoundChoice.CustomFile -> {
                     putString("sound_type_${event.key}", TYPE_CUSTOM)
+                    putString("sound_id_${event.key}", choice.id)
                     putString("sound_uri_${event.key}", choice.uri)
                     putString("sound_name_${event.key}", choice.displayName)
                 }
@@ -183,6 +224,24 @@ object ChessStrings {
             AppLanguage.ENGLISH -> "Draw demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
             AppLanguage.HINDI -> "ड्रॉ डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
         }
+        DemoPattern.EN_PASSANT -> when (lang) {
+            AppLanguage.ENGLISH ->
+                "En passant demo started. Watch the enemy pawn move two squares beside the pawn to set up en passant. ${turn.capitalized()} to move."
+            AppLanguage.HINDI ->
+                "एन पासां डेमो शुरू हुआ। देखें कैसे विपक्षी प्यादा दो खाने आगे आकर बगल में रुकता है और एन पासां बनता है। ${turnToMove(turn, lang)}"
+        }
+    }
+
+    fun enPassantDemoSetupSuffix(capturingColor: PieceColor, lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH ->
+            "The pawn moved two squares and landed beside ${capturingColor.label}'s pawn. En passant capture is now legal on the very next move."
+        AppLanguage.HINDI ->
+            "प्यादा दो खाने आगे चलकर ${colorName(capturingColor, lang)} प्यादे के ठीक बगल में रुका। अब अगली ही चाल में एन पासां से मारना वैध है।"
+    }
+
+    fun enPassantDemoCaptureSuffix(lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH -> "That was an en passant capture!"
+        AppLanguage.HINDI -> "यह एन पासां चाल से मारना था!"
     }
 
     fun demoPaused(turn: PieceColor, lang: AppLanguage): String = when (lang) {
@@ -213,13 +272,6 @@ object ChessStrings {
     fun demoStoppedTapHint(lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH -> "Demo stopped. Tap New game or Menu."
         AppLanguage.HINDI -> "डेमो रुका है। नया खेल या मेनू चुनें।"
-    }
-
-    fun storagePermissionDenied(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH ->
-            "Storage permission denied. You can choose a built-in sound or allow audio access in phone settings."
-        AppLanguage.HINDI ->
-            "स्टोरेज अनुमति अस्वीकार की गई। आप पहले से मौजूद ध्वनि चुन सकते हैं या फ़ोन सेटिंग्स में अनुमति दे सकते हैं।"
     }
 
     fun waitForComputer(lang: AppLanguage): String = when (lang) {

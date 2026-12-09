@@ -171,7 +171,8 @@ class ChessUpgradeTest {
 
     @Test
     fun unscriptedLiveAiEndingDemosReachTargetEndingsViaDifferentGames() {
-        for (pattern in DemoPattern.entries) {
+        val endingPatterns = listOf(DemoPattern.CHECKMATE, DemoPattern.STALEMATE, DemoPattern.DRAW)
+        for (pattern in endingPatterns) {
             val transcripts = mutableSetOf<String>()
             // Simulate 3 independent live AI games per ending pattern (varying sides and RNG seeds).
             for (run in 0 until 3) {
@@ -213,6 +214,7 @@ class ChessUpgradeTest {
                         "$pattern run $run should reach Draw, got ${state.status} in $plies plies",
                         state.status is GameStatus.DrawInsufficientMaterial || state.status is GameStatus.DrawFiftyMove
                     )
+                    DemoPattern.EN_PASSANT -> Unit
                 }
                 transcripts.add(movesPlayed.joinToString(","))
             }
@@ -272,22 +274,37 @@ class ChessUpgradeTest {
     }
 
     @Test
-    fun storagePermissionDeclineIsHandledGracefullyInEnglishAndHindi() {
+    fun permanentCustomSoundsCanBeAddedRemovedRenumberedAndFallbackToSound1() {
         val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
         vm.openSettings()
-        vm.openSoundPicker(SoundEvent.PIECE_MOVE)
+        vm.openSoundPicker(SoundEvent.EN_PASSANT)
 
-        vm.onAudioPermissionDenied()
-        assertTrue(vm.uiState.value.audioPermissionMessage.orEmpty().contains("Storage permission denied"))
+        val (choice6, list1) = vm.addCustomSound(SoundEvent.EN_PASSANT, "content://audio/one.mp3", "one.mp3")
+        val (choice7, list2) = vm.addCustomSound(SoundEvent.EN_PASSANT, "content://audio/two.mp3", "two.mp3")
+        val (choice8, list3) = vm.addCustomSound(SoundEvent.EN_PASSANT, "content://audio/three.mp3", "three.mp3")
 
-        // Selecting a built-in sound clears the permission notice cleanly.
-        vm.selectDraftSound(SoundChoice.BuiltIn(2))
-        assertNull(vm.uiState.value.audioPermissionMessage)
+        assertEquals(1, list1.size)
+        assertEquals(2, list2.size)
+        assertEquals(3, list3.size)
+        assertEquals("Sound 6", soundChoiceDisplayLabel(choice6, list3))
+        assertEquals("Sound 7", soundChoiceDisplayLabel(choice7, list3))
+        assertEquals("Sound 8", soundChoiceDisplayLabel(choice8, list3))
 
-        // Hindi permission notice when Hindi voice is active.
-        vm.onLanguageUpdated(AppLanguage.HINDI, "hi-in-voice", supportsHindi = true)
-        vm.onAudioPermissionDenied()
-        assertTrue(vm.uiState.value.audioPermissionMessage.orEmpty().contains("स्टोरेज अनुमति"))
+        // Select and save Sound 7, then re-open picker and remove Sound 7.
+        vm.selectDraftSound(choice7)
+        val saved = vm.confirmSaveSoundChoice()
+        assertEquals(choice7, saved?.second)
+
+        vm.openSoundPicker(SoundEvent.EN_PASSANT)
+        val (afterRemove, fallbackSaved) = vm.removeCustomSound(SoundEvent.EN_PASSANT, choice7.id)
+        assertEquals(2, afterRemove.size)
+        // Former Sound 8 automatically becomes Sound 7!
+        assertEquals("Sound 6", soundChoiceDisplayLabel(choice6, afterRemove))
+        assertEquals("Sound 7", soundChoiceDisplayLabel(choice8, afterRemove))
+        // Removing the active saved sound falls back cleanly to Sound 1.
+        assertEquals(SoundChoice.BuiltIn(0), fallbackSaved)
+        assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.soundChoices[SoundEvent.EN_PASSANT])
+        assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.draftSoundChoice)
     }
 
     @Test
@@ -324,8 +341,10 @@ class ChessUpgradeTest {
     }
 
     @Test
-    fun allNineEventsHaveFiveDistinctNonEmptyBuiltInSounds() {
-        assertEquals(9, SoundEvent.entries.size)
+    fun allElevenEventsHaveFiveDistinctNonEmptyBuiltInSounds() {
+        assertEquals(11, SoundEvent.entries.size)
+        assertTrue(SoundEvent.EN_PASSANT in SoundEvent.entries)
+        assertTrue(SoundEvent.PIN in SoundEvent.entries)
         assertTrue(SoundChoice.BUILT_IN_COUNT >= 4)
 
         val defaultWaveforms = mutableListOf<Pair<String, ShortArray>>()
@@ -355,27 +374,201 @@ class ChessUpgradeTest {
     }
 
     @Test
-    fun soundCueMappingCoversAllNineEventsPlusStalemate() {
+    fun soundCueMappingCoversAllElevenEventsPlusStalemate() {
         val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 10L)
         val base = ChessEngine.initialState()
 
         val normalMove = ChessMove(sq("e2"), sq("e4"), Piece(PieceColor.WHITE, PieceType.PAWN))
         val captureMove = normalMove.copy(capturedPiece = Piece(PieceColor.BLACK, PieceType.PAWN), capturedSquare = sq("e4"))
+        val enPassantMove = ChessMove(
+            from = sq("e5"),
+            to = sq("d6"),
+            piece = Piece(PieceColor.WHITE, PieceType.PAWN),
+            capturedPiece = Piece(PieceColor.BLACK, PieceType.PAWN),
+            capturedSquare = sq("d5"),
+            isEnPassant = true
+        )
         val castleMove = ChessMove(sq("e1"), sq("g1"), Piece(PieceColor.WHITE, PieceType.KING), isCastleKingSide = true)
         val promoMove = ChessMove(sq("e7"), sq("e8"), Piece(PieceColor.WHITE, PieceType.PAWN), promotion = PieceType.QUEEN)
         val vsWhite = GameMode.VsComputer(PieceColor.WHITE, AiDifficulty.EASY)
 
-        assertEquals(SoundCue.Event(SoundEvent.PIECE_MOVE), vm.soundCueForMove(normalMove, base.copy(status = GameStatus.Active), GameMode.TwoPlayers))
-        assertEquals(SoundCue.Event(SoundEvent.PIECE_CAPTURE), vm.soundCueForMove(captureMove, base.copy(status = GameStatus.Active), GameMode.TwoPlayers))
-        assertEquals(SoundCue.Event(SoundEvent.CASTLING), vm.soundCueForMove(castleMove, base.copy(status = GameStatus.Active), GameMode.TwoPlayers))
-        assertEquals(SoundCue.Event(SoundEvent.PAWN_PROMOTION), vm.soundCueForMove(promoMove, base.copy(status = GameStatus.Active), GameMode.TwoPlayers))
-        assertEquals(SoundCue.Event(SoundEvent.CHECK), vm.soundCueForMove(normalMove, base.copy(status = GameStatus.Check), GameMode.TwoPlayers))
-        assertEquals(SoundCue.Event(SoundEvent.CHECKMATE), vm.soundCueForMove(normalMove, base.copy(status = GameStatus.Checkmate(PieceColor.WHITE)), GameMode.TwoPlayers))
-        assertEquals(SoundCue.Event(SoundEvent.WIN), vm.soundCueForMove(normalMove, base.copy(status = GameStatus.Checkmate(PieceColor.WHITE)), vsWhite))
-        assertEquals(SoundCue.Event(SoundEvent.LOSE), vm.soundCueForMove(normalMove, base.copy(status = GameStatus.Checkmate(PieceColor.BLACK)), vsWhite))
-        assertEquals(SoundCue.Event(SoundEvent.DRAW), vm.soundCueForMove(normalMove, base.copy(status = GameStatus.DrawInsufficientMaterial), GameMode.TwoPlayers))
-        assertEquals(SoundCue.Event(SoundEvent.DRAW), vm.soundCueForMove(normalMove, base.copy(status = GameStatus.DrawFiftyMove), GameMode.TwoPlayers))
-        assertEquals(SoundCue.Stalemate, vm.soundCueForMove(normalMove, base.copy(status = GameStatus.Stalemate), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Event(SoundEvent.PIECE_MOVE), vm.soundCueForMove(base, normalMove, base.copy(status = GameStatus.Active), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Event(SoundEvent.PIECE_CAPTURE), vm.soundCueForMove(base, captureMove, base.copy(status = GameStatus.Active), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Event(SoundEvent.EN_PASSANT), vm.soundCueForMove(base, enPassantMove, base.copy(status = GameStatus.Active), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Event(SoundEvent.CASTLING), vm.soundCueForMove(base, castleMove, base.copy(status = GameStatus.Active), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Event(SoundEvent.PAWN_PROMOTION), vm.soundCueForMove(base, promoMove, base.copy(status = GameStatus.Active), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Event(SoundEvent.CHECK), vm.soundCueForMove(base, normalMove, base.copy(status = GameStatus.Check), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Event(SoundEvent.CHECKMATE), vm.soundCueForMove(base, normalMove, base.copy(status = GameStatus.Checkmate(PieceColor.WHITE)), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Event(SoundEvent.WIN), vm.soundCueForMove(base, normalMove, base.copy(status = GameStatus.Checkmate(PieceColor.WHITE)), vsWhite))
+        assertEquals(SoundCue.Event(SoundEvent.LOSE), vm.soundCueForMove(base, normalMove, base.copy(status = GameStatus.Checkmate(PieceColor.BLACK)), vsWhite))
+        assertEquals(SoundCue.Event(SoundEvent.DRAW), vm.soundCueForMove(base, normalMove, base.copy(status = GameStatus.DrawInsufficientMaterial), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Event(SoundEvent.DRAW), vm.soundCueForMove(base, normalMove, base.copy(status = GameStatus.DrawFiftyMove), GameMode.TwoPlayers))
+        assertEquals(SoundCue.Stalemate, vm.soundCueForMove(base, normalMove, base.copy(status = GameStatus.Stalemate), GameMode.TwoPlayers))
+
+        // Bishop moving to b5 pins Black's knight on c6 against the king on e8 -> SoundEvent.PIN.
+        val beforePin = ChessEngine.fromFen("4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1")
+        val pinMove = ChessEngine.legalMovesFrom(beforePin, sq("f1")).first { it.to == sq("b5") }
+        val afterPin = ChessEngine.applyMove(beforePin, pinMove)
+        assertTrue(ChessEngine.hasNewlyPinnedPiece(beforePin, afterPin, pinMove))
+        assertEquals(setOf(sq("c6")), ChessEngine.findPinnedSquares(afterPin.board, PieceColor.BLACK))
+        assertEquals(SoundCue.Event(SoundEvent.PIN), vm.soundCueForMove(beforePin, pinMove, afterPin, GameMode.TwoPlayers))
+
+        // Sliding an already-pinned rook along its own pin ray must NOT re-trigger SoundEvent.PIN.
+        val alreadyPinned = ChessEngine.fromFen("4k3/4r3/8/8/8/8/4R3/4K3 b - - 0 1")
+        val slideAlongRay = ChessEngine.legalMovesFrom(alreadyPinned, sq("e7")).first { it.to == sq("e6") }
+        val afterSlide = ChessEngine.applyMove(alreadyPinned, slideAlongRay)
+        assertFalse(ChessEngine.hasNewlyPinnedPiece(alreadyPinned, afterSlide, slideAlongRay))
+        assertEquals(SoundCue.Event(SoundEvent.PIECE_MOVE), vm.soundCueForMove(alreadyPinned, slideAlongRay, afterSlide, GameMode.TwoPlayers))
+    }
+
+    @Test
+    fun leaveGameConfirmationFlowRestoresFocusToChosenModeWithoutRedundantSpeech() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+
+        // Verify all 4 modes show the confirmation dialog, handle No, and restore exact StartModeKey on Yes.
+        val cases = listOf(
+            StartModeKey.TWO_PLAYERS to { vm.startTwoPlayerGame() },
+            StartModeKey.VS_COMPUTER to { vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY) },
+            StartModeKey.DEMO to { vm.startComputerDemo(level = 2, userSide = PieceColor.WHITE) },
+            StartModeKey.PUZZLES to { vm.startRandomPuzzleSession(ChessPuzzleRepository.puzzles.take(10)) }
+        )
+
+        for ((expectedKey, launchMode) in cases) {
+            launchMode()
+            assertEquals(AppScreen.Board, vm.uiState.value.screen)
+            assertFalse(vm.uiState.value.showLeaveConfirmDialog)
+
+            val emitted = mutableListOf<AudioFeedbackEvent>()
+            val job = launch { vm.audioEvents.collect { emitted.add(it) } }
+            testDispatcher.scheduler.runCurrent()
+
+            // Press back -> shows leave confirmation dialog with zero redundant TTS.
+            vm.requestLeaveGame()
+            assertTrue(vm.uiState.value.showLeaveConfirmDialog)
+            assertEquals(AppScreen.Board, vm.uiState.value.screen)
+
+            // Press No -> dismisses dialog and stays in game (demo resumes automatically).
+            vm.cancelLeaveGame()
+            assertFalse(vm.uiState.value.showLeaveConfirmDialog)
+            assertEquals(AppScreen.Board, vm.uiState.value.screen)
+            if (expectedKey == StartModeKey.DEMO) {
+                assertTrue("Demo should resume when user chooses No", vm.uiState.value.isDemoRunning)
+            }
+
+            // Press back -> Yes -> ends game and focuses chosen mode button once.
+            vm.requestLeaveGame()
+            vm.confirmLeaveGame()
+            assertEquals(AppScreen.Start, vm.uiState.value.screen)
+            assertFalse(vm.uiState.value.showLeaveConfirmDialog)
+            assertEquals(expectedKey, vm.uiState.value.returnFocusMode)
+
+            // Consuming focus clears returnFocusMode so focus is never trapped.
+            vm.consumeReturnFocus()
+            assertNull(vm.uiState.value.returnFocusMode)
+
+            advanceUntilIdle()
+            assertTrue("Leave dialog & returning to Start must not emit redundant TTS", emitted.isEmpty())
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun enPassantDemoExecutesSetupPushAndEnPassantCaptureWithClearAnnouncements() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        val events = mutableListOf<AudioFeedbackEvent>()
+        val job = launch { vm.audioEvents.collect { events.add(it) } }
+
+        vm.startPatternDemo(DemoPattern.EN_PASSANT, userSide = PieceColor.WHITE, level = 3)
+        // Step 1 (d7->d5) at 50ms, Step 2 (e5->d6 en passant) at 100ms.
+        advanceTimeBy(115L)
+        vm.stopDemo()
+        advanceUntilIdle()
+        job.cancel()
+
+        // Confirm Black's d5 pawn was captured en passant and White's pawn landed on d6.
+        assertEquals(Piece(PieceColor.WHITE, PieceType.PAWN), vm.uiState.value.gameState.pieceAt(sq("d6")))
+        assertNull(vm.uiState.value.gameState.pieceAt(sq("d5")))
+        assertTrue(events.any { it.cue == SoundCue.Event(SoundEvent.EN_PASSANT) })
+        assertTrue(events.any { it.speech.contains("en passant", ignoreCase = true) })
+
+        // Verify TalkBack square description includes en passant in English and Hindi.
+        val plan = ChessDemoPositions.enPassantDemoPlan(PieceColor.BLACK)
+        val afterSetup = ChessEngine.applyMove(
+            plan.initialState,
+            ChessEngine.legalMovesFrom(plan.initialState, plan.setupMoveFrom).first { it.to == plan.setupMoveTo }
+        )
+        val epMoves = ChessEngine.legalMovesFrom(afterSetup, plan.captureMoveFrom).filter { it.to == plan.captureMoveTo }
+        assertTrue(epMoves.any { it.isEnPassant })
+
+        val enDesc = buildSquareContentDescription(
+            square = plan.captureMoveTo,
+            piece = null,
+            isSelected = false,
+            isLegalTarget = true,
+            isCaptureTarget = true,
+            isLastMove = false,
+            isKingInCheck = false,
+            targetMoves = epMoves,
+            language = AppLanguage.ENGLISH
+        )
+        val hiDesc = buildSquareContentDescription(
+            square = plan.captureMoveTo,
+            piece = null,
+            isSelected = false,
+            isLegalTarget = true,
+            isCaptureTarget = true,
+            isLastMove = false,
+            isKingInCheck = false,
+            targetMoves = epMoves,
+            language = AppLanguage.HINDI
+        )
+        assertTrue(enDesc.contains("en passant"))
+        assertTrue(hiDesc.contains("एन पासां"))
+    }
+
+    @Test
+    fun gameEndExplainerProvidesClearEnglishAndHindiExplanationsForAllEndings() {
+        // 1. Checkmate with concrete saving move for the losing side (Fool's mate).
+        val s0 = ChessEngine.initialState()
+        val s1 = ChessEngine.applyMove(s0, ChessEngine.legalMovesFrom(s0, sq("f2")).first { it.to == sq("f3") })
+        val s2 = ChessEngine.applyMove(s1, ChessEngine.legalMovesFrom(s1, sq("e7")).first { it.to == sq("e5") })
+        val s3 = ChessEngine.applyMove(s2, ChessEngine.legalMovesFrom(s2, sq("g2")).first { it.to == sq("g4") })
+        val mateState = ChessEngine.applyMove(s3, ChessEngine.legalMovesFrom(s3, sq("d8")).first { it.to == sq("h4") })
+        val mateHistory = listOf(s0, s1, s2, s3)
+
+        val mateEn = ChessGameEndExplainer.explainGameEnd(mateState, mateHistory, AppLanguage.ENGLISH)
+        val mateHi = ChessGameEndExplainer.explainGameEnd(mateState, mateHistory, AppLanguage.HINDI)
+        assertTrue(mateEn.contains("avoided checkmate", ignoreCase = true))
+        assertTrue(mateEn.contains("instead", ignoreCase = true))
+        assertTrue(mateHi.contains("शह और मात"))
+
+        // 2. Stalemate with concrete winning/avoiding move suggestion (Kf6, Qg5 vs Kh8 -> Qg6 stalemates, Qg7# wins).
+        val exactStaleBefore = ChessEngine.fromFen("7k/8/5K2/6Q1/8/8/8/8 w - - 0 1")
+        val exactStaleMove = ChessEngine.legalMovesFrom(exactStaleBefore, sq("g5")).first { it.to == sq("g6") }
+        val staleAfter = ChessEngine.applyMove(exactStaleBefore, exactStaleMove)
+        assertEquals(GameStatus.Stalemate, staleAfter.status)
+        val staleEn = ChessGameEndExplainer.explainGameEnd(staleAfter, listOf(exactStaleBefore), AppLanguage.ENGLISH)
+        val staleHi = ChessGameEndExplainer.explainGameEnd(staleAfter, listOf(exactStaleBefore), AppLanguage.HINDI)
+        assertTrue(staleEn.contains("no legal moves", ignoreCase = true))
+        assertTrue(staleEn.contains("won by checkmate", ignoreCase = true))
+        assertTrue(staleHi.contains("स्टेलमेट") || staleHi.contains("शह और मात"))
+
+        // 3. Draw by insufficient material.
+        val beforeDraw = ChessEngine.fromFen("4k3/8/8/4r3/4K3/8/8/8 w - - 0 1")
+        val captureLastRook = ChessEngine.legalMovesFrom(beforeDraw, sq("e4")).first { it.to == sq("e5") }
+        val drawAfter = ChessEngine.applyMove(beforeDraw, captureLastRook)
+        assertEquals(GameStatus.DrawInsufficientMaterial, drawAfter.status)
+        val drawEn = ChessGameEndExplainer.explainGameEnd(drawAfter, listOf(beforeDraw), AppLanguage.ENGLISH)
+        val drawHi = ChessGameEndExplainer.explainGameEnd(drawAfter, listOf(beforeDraw), AppLanguage.HINDI)
+        assertTrue(drawEn.contains("enough pieces", ignoreCase = true))
+        assertTrue(drawHi.contains("मोहरे"))
+
+        // 4. Draw by fifty-move rule.
+        val fiftyState = exactStaleBefore.copy(status = GameStatus.DrawFiftyMove)
+        val fiftyEn = ChessGameEndExplainer.explainGameEnd(fiftyState, emptyList(), AppLanguage.ENGLISH)
+        val fiftyHi = ChessGameEndExplainer.explainGameEnd(fiftyState, emptyList(), AppLanguage.HINDI)
+        assertTrue(fiftyEn.contains("Fifty consecutive moves"))
+        assertTrue(fiftyHi.contains("पचास चालें"))
     }
 
     @Test
@@ -387,8 +580,17 @@ class ChessUpgradeTest {
         assertEquals("Draw", formatEndGameDialogResult(vsWhite, GameStatus.DrawFiftyMove))
         assertEquals("Draw", formatEndGameDialogResult(vsWhite, GameStatus.DrawInsufficientMaterial))
 
-        // Solving puzzle 1 toggles showEndDialog = true; Next puzzle hides dialog and loads puzzle 2.
+        // Playing Fool's mate in Two Players triggers showEndDialog and populates gameEndExplanation.
         val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 10L)
+        vm.startTwoPlayerGame()
+        for ((from, to) in listOf("f2" to "f3", "e7" to "e5", "g2" to "g4", "d8" to "h4")) {
+            vm.onSquareTapped(sq(from))
+            vm.onSquareTapped(sq(to))
+        }
+        assertTrue(vm.uiState.value.showEndDialog)
+        assertTrue(vm.uiState.value.gameEndExplanation.contains("avoided checkmate", ignoreCase = true))
+
+        // Solving puzzle 1 toggles showEndDialog = true; Next puzzle hides dialog and loads puzzle 2.
         vm.startRandomPuzzleSession(customSession = ChessPuzzleRepository.puzzles.take(10))
         assertFalse(vm.uiState.value.showEndDialog)
 

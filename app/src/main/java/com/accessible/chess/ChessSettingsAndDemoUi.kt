@@ -2,7 +2,9 @@ package com.accessible.chess
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -48,7 +51,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +74,7 @@ internal fun SettingsScreen(
     selectedVoiceName: String?,
     availableVoices: List<TtsVoiceOption>,
     soundChoices: Map<SoundEvent, SoundChoice>,
+    customSounds: Map<SoundEvent, List<CustomSoundEntry>>,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
@@ -206,10 +212,10 @@ internal fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (event in SoundEvent.entries) {
                         val choice = soundChoices[event] ?: SoundChoice.DEFAULT
-                        val currentLabel = when (choice) {
-                            is SoundChoice.BuiltIn -> choice.displayLabel
-                            is SoundChoice.CustomFile -> choice.displayLabel
-                        }
+                        val currentLabel = soundChoiceDisplayLabel(
+                            choice = choice,
+                            customSounds = customSounds[event].orEmpty()
+                        )
                         SoundEventRowButton(
                             eventLabel = event.label,
                             currentSoundLabel = currentLabel,
@@ -412,23 +418,26 @@ private fun SoundEventRowButton(
 
 // ============================================================================
 // Per-Event Sound Picker Screen
-// (Built-in Sound 1..5 -> Choose from your files -> Play example -> Save)
+// (Built-in Sound 1..5 -> Permanent Custom Sound 6+ -> Choose from files -> Save)
+// Tapping any sound immediately selects and previews it (no separate Play example button).
 // ============================================================================
 
 @Composable
 internal fun SoundPickerScreen(
     event: SoundEvent,
     selectedChoice: SoundChoice,
-    permissionMessage: String?,
+    customSounds: List<CustomSoundEntry>,
     onSelectBuiltIn: (Int) -> Unit,
+    onSelectCustomSound: (CustomSoundEntry) -> Unit,
+    onRemoveCustomSound: (String) -> Unit,
     onChooseFromFiles: () -> Unit,
-    onPlayExample: () -> Unit,
     onSave: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
-    val customChoice = selectedChoice as? SoundChoice.CustomFile
+    // Tracks which custom sound (if any) currently has its long-press Remove button revealed.
+    var removeRevealedId by remember(event, customSounds) { mutableStateOf<String?>(null) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -455,26 +464,56 @@ internal fun SoundPickerScreen(
                     onBack = onBack
                 )
 
-                // a. Built-in sound choices (Sound 1 .. Sound 5), each previews on tap
+                // Built-in sounds (Sound 1 .. Sound 5): tap to select & preview; cannot be removed.
                 for (index in 0 until SoundChoice.BUILT_IN_COUNT) {
                     val isSelected = selectedChoice is SoundChoice.BuiltIn && selectedChoice.index == index
                     SelectableOptionButton(
                         label = "Sound ${index + 1}",
                         isSelected = isSelected,
                         tag = "sound_option_${index + 1}",
-                        onClick = { onSelectBuiltIn(index) },
+                        onClick = {
+                            removeRevealedId = null
+                            onSelectBuiltIn(index)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                // b. Choose from your files (zero-permission system audio picker)
+                // Permanent custom sounds (Sound 6, Sound 7, ...): tap to select & preview,
+                // long-press to reveal the Remove button.
+                customSounds.forEachIndexed { idx, entry ->
+                    val number = SoundChoice.BUILT_IN_COUNT + idx + 1
+                    val isSelected = selectedChoice is SoundChoice.CustomFile &&
+                        (selectedChoice.id == entry.id || selectedChoice.uri == entry.uri)
+                    val isRemoveShown = removeRevealedId == entry.id
+
+                    CustomSoundOptionItem(
+                        soundNumber = number,
+                        fileName = entry.displayName,
+                        isSelected = isSelected,
+                        showRemoveButton = isRemoveShown,
+                        onClick = {
+                            removeRevealedId = null
+                            onSelectCustomSound(entry)
+                        },
+                        onLongClick = {
+                            removeRevealedId = if (isRemoveShown) null else entry.id
+                        },
+                        onRemove = {
+                            removeRevealedId = null
+                            onRemoveCustomSound(entry.id)
+                        }
+                    )
+                }
+
+                // Choose from your files (zero-permission ACTION_OPEN_DOCUMENT picker).
                 Button(
-                    onClick = onChooseFromFiles,
+                    onClick = {
+                        removeRevealedId = null
+                        onChooseFromFiles()
+                    },
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        width = if (customChoice != null) 3.dp else 2.dp,
-                        color = if (customChoice != null) HighContrastPalette.AccentGold else HighContrastPalette.AccentCyan
-                    ),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = HighContrastPalette.SurfaceElevated,
                         contentColor = HighContrastPalette.TextPrimary
@@ -484,7 +523,6 @@ internal fun SoundPickerScreen(
                         .fillMaxWidth()
                         .heightIn(min = 60.dp)
                         .testTag("sound_choose_from_files")
-                        .semantics { selected = customChoice != null }
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -494,86 +532,22 @@ internal fun SoundPickerScreen(
                         Icon(
                             imageVector = Icons.Rounded.AudioFile,
                             contentDescription = null,
-                            tint = if (customChoice != null) HighContrastPalette.AccentGold else HighContrastPalette.AccentCyan,
+                            tint = HighContrastPalette.AccentCyan,
                             modifier = Modifier.size(24.dp)
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Choose from your files",
-                                color = if (customChoice != null) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            if (customChoice != null) {
-                                Text(
-                                    text = customChoice.displayLabel,
-                                    color = HighContrastPalette.TextSecondary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (customChoice != null) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = HighContrastPalette.AccentGold,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (!permissionMessage.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = HighContrastPalette.Surface,
-                        border = BorderStroke(2.dp, HighContrastPalette.AccentDanger),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("sound_permission_notice")
-                    ) {
                         Text(
-                            text = permissionMessage,
+                            text = "Choose from your files",
                             color = HighContrastPalette.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(14.dp)
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // c. Play example
-                OutlinedButton(
-                    onClick = onPlayExample,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 58.dp)
-                        .testTag("sound_play_example")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = null,
-                        tint = HighContrastPalette.AccentCyan,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Play example",
-                        color = HighContrastPalette.TextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-
-                // d. Save
+                // Save button saves the currently selected sound and returns to Settings.
                 Button(
                     onClick = onSave,
                     shape = RoundedCornerShape(16.dp),
@@ -598,6 +572,101 @@ internal fun SoundPickerScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CustomSoundOptionItem(
+    soundNumber: Int,
+    fileName: String,
+    isSelected: Boolean,
+    showRemoveButton: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val borderColor = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
+    val containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = containerColor,
+            border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 62.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .testTag("sound_option_$soundNumber")
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onLongClickLabel = "Show remove button"
+                )
+                .semantics { selected = isSelected }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Sound $soundNumber",
+                        color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = fileName,
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = HighContrastPalette.AccentGold,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        if (showRemoveButton) {
+            Button(
+                onClick = onRemove,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HighContrastPalette.AccentDanger,
+                    contentColor = HighContrastPalette.TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("sound_remove_$soundNumber")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Remove",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         }
     }
@@ -745,7 +814,7 @@ internal fun DemoSetupScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Ending demos",
+                    text = "Rule and ending demos",
                     color = HighContrastPalette.AccentGold,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,

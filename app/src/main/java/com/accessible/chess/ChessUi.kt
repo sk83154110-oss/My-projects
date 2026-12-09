@@ -5,6 +5,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,20 +59,33 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -79,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 
 // ============================================================================
 // High-Contrast Palette
@@ -164,11 +183,16 @@ fun AccessibleChessApp(
     onPlaySample: () -> Unit,
     onOpenSoundPicker: (SoundEvent) -> Unit,
     onSelectBuiltInSound: (SoundEvent, Int) -> Unit,
+    onSelectCustomSound: (SoundEvent, CustomSoundEntry) -> Unit,
+    onRemoveCustomSound: (SoundEvent, String) -> Unit,
     onChooseSoundFromFiles: (SoundEvent) -> Unit,
-    onPlaySoundExample: (SoundEvent) -> Unit,
     onSaveSoundChoice: () -> Unit,
     onBackFromSoundPicker: () -> Unit,
     onBackToStart: () -> Unit,
+    onRequestLeaveGame: () -> Unit,
+    onConfirmLeaveGame: () -> Unit,
+    onCancelLeaveGame: () -> Unit,
+    onReturnFocusHandled: () -> Unit,
     onSquareTap: (Square) -> Unit,
     onPromotionSelected: (PieceType) -> Unit,
     onPromotionCanceled: () -> Unit,
@@ -184,6 +208,8 @@ fun AccessibleChessApp(
 ) {
     when (val screen = uiState.screen) {
         AppScreen.Start -> StartModeScreen(
+            returnFocusMode = uiState.returnFocusMode,
+            onReturnFocusHandled = onReturnFocusHandled,
             onStartTwoPlayers = onStartTwoPlayers,
             onOpenVsComputerSetup = onOpenVsComputerSetup,
             onOpenDemoSetup = onOpenDemoSetup,
@@ -214,6 +240,7 @@ fun AccessibleChessApp(
             selectedVoiceName = uiState.selectedVoiceName,
             availableVoices = uiState.availableVoices,
             soundChoices = uiState.soundChoices,
+            customSounds = uiState.customSounds,
             onSelectLanguage = onSelectLanguage,
             onSelectEngine = onSelectEngine,
             onSelectVoice = onSelectVoice,
@@ -226,15 +253,19 @@ fun AccessibleChessApp(
             selectedChoice = uiState.draftSoundChoice
                 ?: uiState.soundChoices[screen.event]
                 ?: SoundChoice.DEFAULT,
-            permissionMessage = uiState.audioPermissionMessage,
+            customSounds = uiState.customSounds[screen.event].orEmpty(),
             onSelectBuiltIn = { idx -> onSelectBuiltInSound(screen.event, idx) },
+            onSelectCustomSound = { entry -> onSelectCustomSound(screen.event, entry) },
+            onRemoveCustomSound = { entryId -> onRemoveCustomSound(screen.event, entryId) },
             onChooseFromFiles = { onChooseSoundFromFiles(screen.event) },
-            onPlayExample = { onPlaySoundExample(screen.event) },
             onSave = onSaveSoundChoice,
             onBack = onBackFromSoundPicker
         )
         AppScreen.Board -> ChessBoardScreen(
             uiState = uiState,
+            onRequestLeaveGame = onRequestLeaveGame,
+            onConfirmLeaveGame = onConfirmLeaveGame,
+            onCancelLeaveGame = onCancelLeaveGame,
             onBackToStart = onBackToStart,
             onSquareTap = onSquareTap,
             onPromotionSelected = onPromotionSelected,
@@ -258,142 +289,184 @@ fun AccessibleChessApp(
 
 @Composable
 private fun StartModeScreen(
+    returnFocusMode: StartModeKey?,
+    onReturnFocusHandled: () -> Unit,
     onStartTwoPlayers: () -> Unit,
     onOpenVsComputerSetup: () -> Unit,
     onOpenDemoSetup: () -> Unit,
     onStartPuzzles: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val windowInfo = LocalWindowInfo.current
+    val twoPlayersFocus = remember { FocusRequester() }
+    val vsComputerFocus = remember { FocusRequester() }
+    val demoFocus = remember { FocusRequester() }
+    val puzzlesFocus = remember { FocusRequester() }
+
+    // One-shot TalkBack focus placement after leaving a game: waits until the leave dialog's
+    // popup window has closed and the Activity window regains focus, then moves focus once onto
+    // the chosen mode button and immediately clears the trigger so focus is never trapped.
+    LaunchedEffect(returnFocusMode, windowInfo.isWindowFocused) {
+        val target = returnFocusMode ?: return@LaunchedEffect
+        if (!windowInfo.isWindowFocused) return@LaunchedEffect
+        delay(320L)
+        try {
+            when (target) {
+                StartModeKey.TWO_PLAYERS -> twoPlayersFocus.requestFocus()
+                StartModeKey.VS_COMPUTER -> vsComputerFocus.requestFocus()
+                StartModeKey.DEMO -> demoFocus.requestFocus()
+                StartModeKey.PUZZLES -> puzzlesFocus.requestFocus()
+            }
+        } catch (_: Throwable) {
+        } finally {
+            onReturnFocusHandled()
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = HighContrastPalette.Background,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
+        // Single flat scrollable column with explicit linear traversal order so TalkBack swipes
+        // cleanly from Settings through Puzzles and never gets stuck or repeats boundary sounds.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .semantics { isTraversalGroup = true },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(
+            // Top-right Settings button on the start screen.
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Top-right Settings button on the start screen.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                OutlinedButton(
+                    onClick = onOpenSettings,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .heightIn(min = 50.dp)
+                        .testTag("mode_settings")
+                        .semantics { traversalIndex = 0f }
                 ) {
-                    OutlinedButton(
-                        onClick = onOpenSettings,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 50.dp)
-                            .testTag("mode_settings")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = null,
-                            tint = HighContrastPalette.AccentCyan,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Settings",
-                            color = HighContrastPalette.TextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = HighContrastPalette.AccentCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Settings",
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
+            }
 
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = HighContrastPalette.Surface,
-                    border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
-                    modifier = Modifier.fillMaxWidth()
+            // App title banner without extra Surface traversal-group nesting.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(HighContrastPalette.Surface)
+                    .border(2.dp, HighContrastPalette.AccentGold, RoundedCornerShape(20.dp))
+                    .padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(HighContrastPalette.WhiteDiscFill)
+                        .border(3.dp, HighContrastPalette.AccentGold, CircleShape)
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(58.dp)
-                                .clip(CircleShape)
-                                .background(HighContrastPalette.WhiteDiscFill)
-                                .border(3.dp, HighContrastPalette.AccentGold, CircleShape)
-                                .clearAndSetSemantics {},
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = PieceType.KNIGHT.glyph,
-                                color = HighContrastPalette.WhiteGlyphColor,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Black
-                            )
-                        }
-                        Text(
-                            text = "Accessible Chess",
-                            color = HighContrastPalette.TextPrimary,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                    }
+                    Text(
+                        text = PieceType.KNIGHT.glyph,
+                        color = HighContrastPalette.WhiteGlyphColor,
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Black
+                    )
                 }
-
                 Text(
-                    text = "Choose a mode",
-                    color = HighContrastPalette.AccentGold,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() }
-                )
-
-                ModeCardButton(
-                    title = "Two players",
-                    icon = Icons.Rounded.People,
-                    accentColor = HighContrastPalette.AccentGold,
-                    tag = "mode_two_players",
-                    onClick = onStartTwoPlayers
-                )
-
-                ModeCardButton(
-                    title = "Play vs computer",
-                    icon = Icons.Rounded.SmartToy,
-                    accentColor = HighContrastPalette.AccentCyan,
-                    tag = "mode_vs_computer",
-                    onClick = onOpenVsComputerSetup
-                )
-
-                ModeCardButton(
-                    title = "Computer vs computer demo",
-                    icon = Icons.Rounded.AutoAwesome,
-                    accentColor = HighContrastPalette.AccentGreen,
-                    tag = "mode_demo",
-                    onClick = onOpenDemoSetup
-                )
-
-                ModeCardButton(
-                    title = "Puzzles",
-                    icon = Icons.Rounded.Extension,
-                    accentColor = HighContrastPalette.AccentGold,
-                    tag = "mode_puzzles",
-                    onClick = onStartPuzzles
+                    text = "Accessible Chess",
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.semantics {
+                        heading()
+                        traversalIndex = 1f
+                    }
                 )
             }
+
+            Text(
+                text = "Choose a mode",
+                color = HighContrastPalette.AccentGold,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .semantics {
+                        heading()
+                        traversalIndex = 2f
+                    }
+            )
+
+            ModeCardButton(
+                title = "Two players",
+                icon = Icons.Rounded.People,
+                accentColor = HighContrastPalette.AccentGold,
+                tag = "mode_two_players",
+                traversalOrder = 3f,
+                focusRequester = twoPlayersFocus,
+                onClick = onStartTwoPlayers
+            )
+
+            ModeCardButton(
+                title = "Play vs computer",
+                icon = Icons.Rounded.SmartToy,
+                accentColor = HighContrastPalette.AccentCyan,
+                tag = "mode_vs_computer",
+                traversalOrder = 4f,
+                focusRequester = vsComputerFocus,
+                onClick = onOpenVsComputerSetup
+            )
+
+            ModeCardButton(
+                title = "Computer vs computer demo",
+                icon = Icons.Rounded.AutoAwesome,
+                accentColor = HighContrastPalette.AccentGreen,
+                tag = "mode_demo",
+                traversalOrder = 5f,
+                focusRequester = demoFocus,
+                onClick = onOpenDemoSetup
+            )
+
+            ModeCardButton(
+                title = "Puzzles",
+                icon = Icons.Rounded.Extension,
+                accentColor = HighContrastPalette.AccentGold,
+                tag = "mode_puzzles",
+                traversalOrder = 6f,
+                focusRequester = puzzlesFocus,
+                onClick = onStartPuzzles
+            )
         }
     }
 }
@@ -404,22 +477,62 @@ private fun ModeCardButton(
     icon: ImageVector,
     accentColor: Color,
     tag: String,
+    traversalOrder: Float,
+    focusRequester: FocusRequester,
     onClick: () -> Unit
 ) {
-    // No redundant contentDescription on Button: TalkBack speaks the child Text exactly once.
-    Button(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(2.dp, accentColor),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = HighContrastPalette.SurfaceElevated,
-            contentColor = HighContrastPalette.TextPrimary
-        ),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+    val shape = RoundedCornerShape(18.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    // Uses a single touch-mode-capable focusable target (without clickable's focusableInNonTouchMode)
+    // so FocusRequester.requestFocus() reliably emits TYPE_VIEW_FOCUSED to TalkBack on real phones,
+    // announcing the button label exactly once and allowing unobstructed forward/backward swiping.
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .widthIn(max = 560.dp)
             .heightIn(min = 68.dp)
+            .clip(shape)
+            .background(HighContrastPalette.SurfaceElevated)
+            .border(2.dp, accentColor, shape)
+            .indication(interactionSource, ripple(color = accentColor))
+            .focusRequester(focusRequester)
+            .focusable(interactionSource = interactionSource)
+            .pointerInput(onClick) {
+                detectTapGestures(
+                    onPress = { offset ->
+                        val press = PressInteraction.Press(offset)
+                        interactionSource.emit(press)
+                        val released = tryAwaitRelease()
+                        interactionSource.emit(
+                            if (released) PressInteraction.Release(press)
+                            else PressInteraction.Cancel(press)
+                        )
+                    },
+                    onTap = { onClick() }
+                )
+            }
+            .onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp &&
+                    (event.key == Key.Enter || event.key == Key.Spacebar || event.key == Key.DirectionCenter)
+                ) {
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                traversalIndex = traversalOrder
+                onClick(label = null) {
+                    onClick()
+                    true
+                }
+            }
             .testTag(tag)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -660,6 +773,9 @@ internal fun SelectableOptionButton(
 @Composable
 private fun ChessBoardScreen(
     uiState: ChessUiState,
+    onRequestLeaveGame: () -> Unit,
+    onConfirmLeaveGame: () -> Unit,
+    onCancelLeaveGame: () -> Unit,
     onBackToStart: () -> Unit,
     onSquareTap: (Square) -> Unit,
     onPromotionSelected: (PieceType) -> Unit,
@@ -674,7 +790,13 @@ private fun ChessBoardScreen(
     onHint: () -> Unit,
     onNextPuzzle: () -> Unit
 ) {
-    BackHandler(onBack = onBackToStart)
+    BackHandler {
+        if (uiState.showLeaveConfirmDialog) {
+            onCancelLeaveGame()
+        } else {
+            onRequestLeaveGame()
+        }
+    }
 
     // Hide the whole board and surrounding layout when a game ends or a puzzle is solved.
     if (uiState.showEndDialog) {
@@ -684,12 +806,14 @@ private fun ChessBoardScreen(
         } else {
             formatEndGameDialogResult(uiState.mode, uiState.gameState.status)
         }
+        val explanationText = if (isPuzzleSolved) "" else uiState.gameEndExplanation
         val actionLabel = if (isPuzzleSolved) "Next puzzle" else "Go to home"
         val actionIcon = if (isPuzzleSolved) Icons.AutoMirrored.Rounded.NavigateNext else Icons.Rounded.Home
         val onAction = if (isPuzzleSolved) onNextPuzzle else onBackToStart
 
         EndResultCenteredDialog(
             resultText = resultText,
+            explanationText = explanationText,
             actionLabel = actionLabel,
             actionIcon = actionIcon,
             onAction = onAction
@@ -738,7 +862,7 @@ private fun ChessBoardScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        TopModeBar(uiState = uiState, onBackToStart = onBackToStart)
+                        TopModeBar(uiState = uiState, onBackToStart = onRequestLeaveGame)
                         StatusHeaderCard(uiState = uiState)
                         ModeSpecificControls(
                             uiState = uiState,
@@ -768,7 +892,7 @@ private fun ChessBoardScreen(
                 ) {
                     TopModeBar(
                         uiState = uiState,
-                        onBackToStart = onBackToStart,
+                        onBackToStart = onRequestLeaveGame,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 560.dp)
@@ -823,11 +947,99 @@ private fun ChessBoardScreen(
             onDismiss = onPromotionCanceled
         )
     }
+
+    if (uiState.showLeaveConfirmDialog) {
+        LeaveGameConfirmDialog(
+            onConfirmYes = onConfirmLeaveGame,
+            onDismissNo = onCancelLeaveGame
+        )
+    }
+}
+
+@Composable
+private fun LeaveGameConfirmDialog(
+    onConfirmYes: () -> Unit,
+    onDismissNo: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissNo,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = HighContrastPalette.Surface,
+            border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("leave_game_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Do you want to leave the game?",
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .testTag("leave_game_prompt")
+                        .semantics { heading() }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismissNo,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 56.dp)
+                            .testTag("leave_confirm_no")
+                    ) {
+                        Text(
+                            text = "No",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    Button(
+                        onClick = onConfirmYes,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighContrastPalette.AccentGold,
+                            contentColor = HighContrastPalette.Background
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 56.dp)
+                            .testTag("leave_confirm_yes")
+                    ) {
+                        Text(
+                            text = "Yes",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun EndResultCenteredDialog(
     resultText: String,
+    explanationText: String,
     actionLabel: String,
     actionIcon: ImageVector,
     onAction: () -> Unit
@@ -850,15 +1062,16 @@ private fun EndResultCenteredDialog(
                 border = BorderStroke(3.dp, HighContrastPalette.AccentGold),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 440.dp)
+                    .widthIn(max = 460.dp)
                     .testTag("end_result_dialog")
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 32.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     Text(
                         text = resultText,
@@ -870,6 +1083,20 @@ private fun EndResultCenteredDialog(
                             .testTag("end_result_text")
                             .semantics { heading() }
                     )
+
+                    if (explanationText.isNotBlank()) {
+                        Text(
+                            text = explanationText,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 16.sp,
+                            lineHeight = 23.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("end_result_explanation")
+                        )
+                    }
 
                     Button(
                         onClick = onAction,
@@ -1591,6 +1818,7 @@ internal fun buildSquareContentDescription(
         if (isLegalTarget) {
             parts.add("वैध चाल")
             if (isCaptureTarget) parts.add("मारें")
+            if (targetMoves?.any { it.isEnPassant } == true) parts.add("एन पासां")
             if (targetMoves?.any { it.isCastleKingSide } == true) parts.add("राजा की तरफ़ कैसलिंग")
             if (targetMoves?.any { it.isCastleQueenSide } == true) parts.add("रानी की तरफ़ कैसलिंग")
             if (targetMoves?.any { it.promotion != null } == true) parts.add("प्रमोशन")
@@ -1607,6 +1835,7 @@ internal fun buildSquareContentDescription(
     if (isLegalTarget) {
         parts.add("legal move target")
         if (isCaptureTarget) parts.add("capture")
+        if (targetMoves?.any { it.isEnPassant } == true) parts.add("en passant")
         if (targetMoves?.any { it.isCastleKingSide } == true) parts.add("castle kingside")
         if (targetMoves?.any { it.isCastleQueenSide } == true) parts.add("castle queenside")
         if (targetMoves?.any { it.promotion != null } == true) parts.add("promotion")

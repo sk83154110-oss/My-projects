@@ -17,8 +17,10 @@ import kotlin.random.Random
 enum class SoundEvent(val key: String, val label: String) {
     PIECE_MOVE("piece_move", "Piece move"),
     PIECE_CAPTURE("piece_capture", "Piece capture"),
+    EN_PASSANT("en_passant", "En passant"),
     CASTLING("castling", "Castling"),
     PAWN_PROMOTION("pawn_promotion", "Pawn promotion"),
+    PIN("pin", "Pin"),
     CHECK("check", "Check"),
     CHECKMATE("checkmate", "Checkmate"),
     WIN("win", "Win"),
@@ -26,12 +28,19 @@ enum class SoundEvent(val key: String, val label: String) {
     DRAW("draw", "Draw")
 }
 
-/** Internal playback cue: either one of the 9 customizable events, or illegal/stalemate. */
+/** Internal playback cue: either one of the customizable events, or illegal/stalemate. */
 sealed interface SoundCue {
     data class Event(val event: SoundEvent) : SoundCue
     data object Stalemate : SoundCue
     data object Illegal : SoundCue
 }
+
+/** Represents a permanently saved custom audio file in an event's sound list (Sound 6, Sound 7, ...). */
+data class CustomSoundEntry(
+    val id: String,
+    val uri: String,
+    val displayName: String
+)
 
 /** Represents a user's selected sound for one SoundEvent. */
 sealed interface SoundChoice {
@@ -39,13 +48,35 @@ sealed interface SoundChoice {
         val displayLabel: String get() = "Sound ${index + 1}"
     }
 
-    data class CustomFile(val uri: String, val displayName: String) : SoundChoice {
+    data class CustomFile(
+        val id: String,
+        val uri: String,
+        val displayName: String
+    ) : SoundChoice {
         val displayLabel: String get() = displayName.ifBlank { "Custom audio file" }
     }
 
     companion object {
         const val BUILT_IN_COUNT = 5
         val DEFAULT: SoundChoice = BuiltIn(0)
+    }
+}
+
+/** Returns the numbered label (e.g. "Sound 1", "Sound 6") for any selected built-in or custom sound. */
+fun soundChoiceDisplayLabel(
+    choice: SoundChoice,
+    customSounds: List<CustomSoundEntry>
+): String = when (choice) {
+    is SoundChoice.BuiltIn -> choice.displayLabel
+    is SoundChoice.CustomFile -> {
+        val idx = customSounds.indexOfFirst { it.id == choice.id }
+            .takeIf { it >= 0 }
+            ?: customSounds.indexOfFirst { it.uri == choice.uri }
+        if (idx >= 0) {
+            "Sound ${SoundChoice.BUILT_IN_COUNT + idx + 1}"
+        } else {
+            choice.displayLabel
+        }
     }
 }
 
@@ -77,6 +108,13 @@ object ChessSoundSynthesizer {
                 3 -> buildMarimbaCapture()
                 else -> buildCrystalCapture()
             }
+            SoundEvent.EN_PASSANT -> when (idx) {
+                0 -> buildWoodEnPassant()
+                1 -> buildHeavyWoodEnPassant()
+                2 -> buildDigitalEnPassant()
+                3 -> buildMarimbaEnPassant()
+                else -> buildCrystalEnPassant()
+            }
             SoundEvent.CASTLING -> when (idx) {
                 0 -> buildWoodCastling()
                 1 -> buildHeavyWoodCastling()
@@ -90,6 +128,13 @@ object ChessSoundSynthesizer {
                 2 -> buildDigitalPromotion()
                 3 -> buildMarimbaPromotion()
                 else -> buildCrystalPromotion()
+            }
+            SoundEvent.PIN -> when (idx) {
+                0 -> buildWoodPin()
+                1 -> buildHeavyWoodPin()
+                2 -> buildDigitalPin()
+                3 -> buildMarimbaPin()
+                else -> buildCrystalPin()
             }
             SoundEvent.CHECK -> when (idx) {
                 0 -> buildCheckAlert()
@@ -211,6 +256,50 @@ object ChessSoundSynthesizer {
     }
 
     // ------------------------------------------------------------------------
+    // En Passant (brisk slide + passing pawn sweep, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildWoodEnPassant(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.25).toInt())
+        addWoodSlide(buf, startSec = 0.0, endSec = 0.055, gain = 0.16, seed = 261)
+        addWoodThock(buf, startSec = 0.048, bodyFreq = 380.0, overtoneFreq = 790.0, clickGain = 0.52, bodyGain = 0.58, decay = 54.0, seed = 262)
+        addBellTone(buf, startSec = 0.095, durationSec = 0.14, freq = 740.0, gain = 0.26, decay = 18.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildHeavyWoodEnPassant(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.28).toInt())
+        addWoodSlide(buf, startSec = 0.0, endSec = 0.065, gain = 0.18, seed = 263)
+        addWoodThock(buf, startSec = 0.058, bodyFreq = 260.0, overtoneFreq = 520.0, clickGain = 0.60, bodyGain = 0.78, decay = 38.0, seed = 264)
+        addWoodThock(buf, startSec = 0.145, bodyFreq = 165.0, overtoneFreq = 330.0, clickGain = 0.42, bodyGain = 0.68, decay = 34.0, seed = 265)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalEnPassant(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.24).toInt())
+        addPureTone(buf, startSec = 0.004, durationSec = 0.065, freq = 660.0, gain = 0.44, decay = 24.0)
+        addPureTone(buf, startSec = 0.072, durationSec = 0.065, freq = 880.0, gain = 0.46, decay = 24.0)
+        addPureTone(buf, startSec = 0.140, durationSec = 0.090, freq = 587.33, gain = 0.48, decay = 20.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaEnPassant(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.28).toInt())
+        addMarimbaHit(buf, startSec = 0.004, durationSec = 0.10, freq = 440.0, gain = 0.56, decay = 24.0)
+        addMarimbaHit(buf, startSec = 0.075, durationSec = 0.10, freq = 587.33, gain = 0.58, decay = 22.0)
+        addMarimbaHit(buf, startSec = 0.145, durationSec = 0.13, freq = 392.0, gain = 0.62, decay = 18.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalEnPassant(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.30).toInt())
+        addBellTone(buf, startSec = 0.004, durationSec = 0.12, freq = 987.77, gain = 0.34, decay = 18.0)
+        addBellTone(buf, startSec = 0.080, durationSec = 0.12, freq = 1318.51, gain = 0.36, decay = 17.0)
+        addBellTone(buf, startSec = 0.160, durationSec = 0.14, freq = 880.0, gain = 0.36, decay = 15.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
     // Castling (double piece placement, 5 distinct sets)
     // ------------------------------------------------------------------------
 
@@ -293,6 +382,48 @@ object ChessSoundSynthesizer {
         addBellTone(buf, startSec = 0.005, durationSec = 0.16, freq = 880.0, gain = 0.34, decay = 13.0)
         addBellTone(buf, startSec = 0.12, durationSec = 0.17, freq = 1108.73, gain = 0.36, decay = 12.0)
         addBellTone(buf, startSec = 0.24, durationSec = 0.25, freq = 1760.0, gain = 0.40, decay = 9.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Pin (taut lock-in tension cue, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildWoodPin(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.30).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 210.0, overtoneFreq = 445.0, clickGain = 0.44, bodyGain = 0.56, decay = 46.0, seed = 381)
+        // Tight minor-second / tritone metallic shimmer conveying a piece locked to the king.
+        addBellTone(buf, startSec = 0.055, durationSec = 0.23, freq = 622.25, gain = 0.34, decay = 12.0)
+        addBellTone(buf, startSec = 0.055, durationSec = 0.23, freq = 880.0, gain = 0.26, decay = 13.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildHeavyWoodPin(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.34).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 148.0, overtoneFreq = 318.0, clickGain = 0.52, bodyGain = 0.76, decay = 36.0, seed = 382)
+        addBellTone(buf, startSec = 0.065, durationSec = 0.26, freq = 466.16, gain = 0.38, decay = 11.0)
+        addBellTone(buf, startSec = 0.145, durationSec = 0.18, freq = 659.25, gain = 0.34, decay = 12.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalPin(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.26).toInt())
+        addPureTone(buf, startSec = 0.004, durationSec = 0.10, freq = 739.99, gain = 0.44, decay = 20.0)
+        addPureTone(buf, startSec = 0.105, durationSec = 0.14, freq = 1046.5, gain = 0.46, decay = 16.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaPin(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.32).toInt())
+        addMarimbaHit(buf, startSec = 0.004, durationSec = 0.15, freq = 466.16, gain = 0.56, decay = 18.0)
+        addMarimbaHit(buf, startSec = 0.115, durationSec = 0.19, freq = 659.25, gain = 0.60, decay = 15.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalPin(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.34).toInt())
+        addBellTone(buf, startSec = 0.005, durationSec = 0.30, freq = 1108.73, gain = 0.34, decay = 11.0)
+        addBellTone(buf, startSec = 0.085, durationSec = 0.24, freq = 1567.98, gain = 0.32, decay = 12.0)
         return toPcm16(buf)
     }
 

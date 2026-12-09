@@ -1,13 +1,10 @@
 package com.accessible.chess
 
-import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
@@ -51,12 +48,14 @@ class MainActivity : ComponentActivity() {
         val savedEngine = settingsStorage.loadEnginePackage()
         val savedVoice = settingsStorage.loadVoiceName()
         val savedSounds = settingsStorage.loadSoundChoices()
+        val savedCustomSounds = settingsStorage.loadCustomSounds()
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
             enginePackage = savedEngine,
             voiceName = savedVoice,
-            soundChoices = savedSounds
+            soundChoices = savedSounds,
+            customSounds = savedCustomSounds
         )
 
         audioController = ChessAudioController(
@@ -85,7 +84,8 @@ class MainActivity : ComponentActivity() {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 var pendingFilePickerEvent by remember { mutableStateOf<SoundEvent?>(null) }
 
-                // System file picker for custom audio sounds.
+                // Zero-permission Android system document picker (ACTION_OPEN_DOCUMENT).
+                // Grants persistent read access only for the single audio file chosen by the user.
                 val audioFilePicker = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri: Uri? ->
@@ -100,30 +100,15 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Throwable) {
                         }
                         val displayName = resolveAudioDisplayName(uri)
-                        val choice = SoundChoice.CustomFile(
+                        val (choice, updatedList) = viewModel.addCustomSound(
+                            event = event,
                             uri = uri.toString(),
                             displayName = displayName
                         )
-                        viewModel.selectDraftSound(choice)
+                        settingsStorage.saveCustomSoundsForEvent(event, updatedList)
                         audioController.previewSoundChoice(event, choice)
                     }
-                }
-
-                // Runtime audio/storage permission launcher asked before opening audio files.
-                val audioPermissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    if (granted) {
-                        viewModel.clearAudioPermissionMessage()
-                        try {
-                            audioFilePicker.launch(arrayOf("audio/*"))
-                        } catch (_: Throwable) {
-                            pendingFilePickerEvent = null
-                        }
-                    } else {
-                        pendingFilePickerEvent = null
-                        viewModel.onAudioPermissionDenied()
-                    }
+                    // If the user cancels (uri == null), keep the current sound unchanged.
                 }
 
                 // Dispatch game speech and sound cues once per event.
@@ -176,30 +161,30 @@ class MainActivity : ComponentActivity() {
                         viewModel.selectDraftSound(choice)
                         audioController.previewSoundChoice(event, choice)
                     },
-                    onChooseSoundFromFiles = { event ->
-                        pendingFilePickerEvent = event
-                        val permission = requiredAudioStoragePermission()
-                        val alreadyGranted = ContextCompat.checkSelfPermission(
-                            this@MainActivity,
-                            permission
-                        ) == PackageManager.PERMISSION_GRANTED
-
-                        if (alreadyGranted) {
-                            viewModel.clearAudioPermissionMessage()
-                            try {
-                                audioFilePicker.launch(arrayOf("audio/*"))
-                            } catch (_: Throwable) {
-                                pendingFilePickerEvent = null
-                            }
-                        } else {
-                            audioPermissionLauncher.launch(permission)
+                    onSelectCustomSound = { event, entry ->
+                        val choice = SoundChoice.CustomFile(
+                            id = entry.id,
+                            uri = entry.uri,
+                            displayName = entry.displayName
+                        )
+                        viewModel.selectDraftSound(choice)
+                        audioController.previewSoundChoice(event, choice)
+                    },
+                    onRemoveCustomSound = { event, entryId ->
+                        val (updatedList, fallbackSaved) = viewModel.removeCustomSound(event, entryId)
+                        settingsStorage.saveCustomSoundsForEvent(event, updatedList)
+                        if (fallbackSaved != null) {
+                            settingsStorage.saveSoundChoice(event, fallbackSaved)
+                            audioController.updateSoundChoices(viewModel.uiState.value.soundChoices)
                         }
                     },
-                    onPlaySoundExample = { event ->
-                        val choice = viewModel.uiState.value.draftSoundChoice
-                            ?: viewModel.uiState.value.soundChoices[event]
-                            ?: SoundChoice.DEFAULT
-                        audioController.previewSoundChoice(event, choice)
+                    onChooseSoundFromFiles = { event ->
+                        pendingFilePickerEvent = event
+                        try {
+                            audioFilePicker.launch(arrayOf("audio/*"))
+                        } catch (_: Throwable) {
+                            pendingFilePickerEvent = null
+                        }
                     },
                     onSaveSoundChoice = {
                         val saved = viewModel.confirmSaveSoundChoice()
@@ -209,7 +194,11 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onBackFromSoundPicker = viewModel::closeSoundPickerWithoutSaving,
-                    onBackToStart = viewModel::openStartMenu,
+                    onBackToStart = { viewModel.openStartMenu() },
+                    onRequestLeaveGame = viewModel::requestLeaveGame,
+                    onConfirmLeaveGame = viewModel::confirmLeaveGame,
+                    onCancelLeaveGame = viewModel::cancelLeaveGame,
+                    onReturnFocusHandled = viewModel::consumeReturnFocus,
                     onSquareTap = viewModel::onSquareTapped,
                     onPromotionSelected = viewModel::onPromotionSelected,
                     onPromotionCanceled = viewModel::onPromotionCanceled,
@@ -232,14 +221,6 @@ class MainActivity : ComponentActivity() {
         // Immediately reflect TTS engines or voices installed/removed while outside the app.
         if (::audioController.isInitialized) {
             audioController.refreshEnginesAndVoices()
-        }
-    }
-
-    private fun requiredAudioStoragePermission(): String {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
         }
     }
 

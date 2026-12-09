@@ -12,16 +12,26 @@ enum class AiDifficulty(val label: String, val depth: Int, val description: Stri
     HARD("Hard", 3, "Search depth 3")
 }
 
-/** Educational live-AI ending demos for the computer-vs-computer demo mode. */
+/** Educational demos for the computer-vs-computer demo mode. */
 enum class DemoPattern(val buttonLabel: String, val barLabel: String) {
     CHECKMATE("See demo of checkmate", "Checkmate Demo"),
     STALEMATE("See demo of stalemate", "Stalemate Demo"),
-    DRAW("See demo of draw", "Draw Demo")
+    DRAW("See demo of draw", "Draw Demo"),
+    EN_PASSANT("See demo of en passant", "En Passant Demo")
 }
+
+/** Preset two-move en passant setup (enemy 2-square pawn push -> en passant capture). */
+data class EnPassantDemoPlan(
+    val initialState: ChessState,
+    val setupMoveFrom: Square,
+    val setupMoveTo: Square,
+    val captureMoveFrom: Square,
+    val captureMoveTo: Square
+)
 
 /**
  * Generates fresh, randomized legal starting positions for live unscripted ending demos
- * (checkmate, stalemate, draw). Never uses scripted move lists — both sides play with real AI.
+ * (checkmate, stalemate, draw), plus the preset en passant rule demonstration.
  */
 object ChessDemoPositions {
 
@@ -33,6 +43,33 @@ object ChessDemoPositions {
         DemoPattern.CHECKMATE -> generateCheckmateStart(focusSide, random)
         DemoPattern.STALEMATE -> generateStalemateStart(focusSide, random)
         DemoPattern.DRAW -> generateDrawStart(focusSide, random)
+        DemoPattern.EN_PASSANT -> enPassantDemoPlan(focusSide).initialState
+    }
+
+    /**
+     * Preset position where one opposing pawn move sets up en passant for [userSide],
+     * followed immediately by the legal en passant capture, then live AI play.
+     */
+    fun enPassantDemoPlan(userSide: PieceColor): EnPassantDemoPlan {
+        return if (userSide == PieceColor.WHITE) {
+            // Black pawn d7->d5 lands directly beside White pawn on e5; White captures e5->d6 en passant.
+            EnPassantDemoPlan(
+                initialState = ChessEngine.fromFen("4k3/3p1ppp/8/4P3/8/8/5PPP/4K3 b - - 0 1"),
+                setupMoveFrom = Square(6, 3),   // d7
+                setupMoveTo = Square(4, 3),     // d5
+                captureMoveFrom = Square(4, 4), // e5
+                captureMoveTo = Square(5, 3)    // d6
+            )
+        } else {
+            // White pawn d2->d4 lands directly beside Black pawn on e4; Black captures e4->d3 en passant.
+            EnPassantDemoPlan(
+                initialState = ChessEngine.fromFen("4k3/5ppp/8/8/4p3/8/3P1PPP/4K3 w - - 0 1"),
+                setupMoveFrom = Square(1, 3),   // d2
+                setupMoveTo = Square(3, 3),     // d4
+                captureMoveFrom = Square(3, 4), // e4
+                captureMoveTo = Square(2, 3)    // d3
+            )
+        }
     }
 
     /** Fresh randomized attacking endgame where [attacker] plays live AI to checkmate [defender]. */
@@ -429,6 +466,7 @@ object ChessAi {
             }
             DemoPattern.STALEMATE -> chooseStalemateDemoMove(state, focusSide, recentPositionKeys, random)
             DemoPattern.DRAW -> chooseDrawDemoMove(state, recentPositionKeys, random)
+            DemoPattern.EN_PASSANT -> chooseMoveForDemoLevel(state, level, recentPositionKeys, random)
         }
     }
 

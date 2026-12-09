@@ -615,6 +615,75 @@ object ChessEngine {
         return false
     }
 
+    /**
+     * Returns all squares occupied by [color] pieces that are currently absolutely pinned
+     * against [color]'s own king by an opposing rook, bishop, or queen.
+     */
+    fun findPinnedSquares(board: List<Piece?>, color: PieceColor): Set<Square> {
+        val kingSq = findKingSquare(board, color) ?: return emptySet()
+        val enemy = color.opposite()
+        val pinned = mutableSetOf<Square>()
+
+        fun scanRay(dr: Int, df: Int, isDiagonal: Boolean) {
+            var r = kingSq.rank + dr
+            var f = kingSq.file + df
+            var candidate: Square? = null
+            while (Square.isValid(r, f)) {
+                val p = board[r * 8 + f]
+                if (p != null) {
+                    if (p.color == color) {
+                        // A second friendly piece shields the king, so neither is pinned along this ray.
+                        if (candidate != null) return
+                        candidate = Square(r, f)
+                    } else {
+                        val isSliderPinner = if (isDiagonal) {
+                            p.type == PieceType.BISHOP || p.type == PieceType.QUEEN
+                        } else {
+                            p.type == PieceType.ROOK || p.type == PieceType.QUEEN
+                        }
+                        if (candidate != null && isSliderPinner) {
+                            pinned.add(candidate)
+                        }
+                        return
+                    }
+                }
+                r += dr
+                f += df
+            }
+        }
+
+        for ((dr, df) in ROOK_DIRECTIONS) scanRay(dr, df, isDiagonal = false)
+        for ((dr, df) in BISHOP_DIRECTIONS) scanRay(dr, df, isDiagonal = true)
+        return pinned
+    }
+
+    /**
+     * Returns true if the move from [previousState] to [nextState] caused at least one piece
+     * to become newly pinned against its own king.
+     */
+    fun hasNewlyPinnedPiece(
+        previousState: ChessState,
+        nextState: ChessState,
+        move: ChessMove? = null
+    ): Boolean {
+        for (color in PieceColor.entries) {
+            val prevPinned = findPinnedSquares(previousState.board, color)
+            val nextPinned = findPinnedSquares(nextState.board, color)
+            for (sq in nextPinned) {
+                // Sliding an already-pinned piece along its own pin ray is not a newly created pin.
+                if (move != null && sq == move.to && move.from in prevPinned) {
+                    continue
+                }
+                val pieceNow = nextState.pieceAt(sq)
+                val pieceBefore = previousState.pieceAt(sq)
+                if (sq !in prevPinned || pieceNow != pieceBefore) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     /** Evaluates checkmate, stalemate, insufficient material, fifty-move draw, check, or active. */
     fun evaluateStatus(state: ChessState): GameStatus {
         val inCheck = isKingInCheck(state.board, state.turn)
