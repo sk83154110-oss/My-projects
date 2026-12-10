@@ -1,58 +1,44 @@
 name: Build APK
-
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
+      - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set up Java 17
+      - name: Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
-      - name: Setup Gradle
+      - name: Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Temporary keystore so the build can run
-        run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Make gradlew executable
+      - name: Temp keystore
+        run: keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: chmod gradlew
         run: chmod +x gradlew
-
-      - name: Build APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Create the permanent signing key once
+      - name: Build
+        run: ./gradlew assembleDebug
+      - name: Create permanent signing key once
         env:
           KS_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           set -e
-          if [ -z "$KS_PASSWORD" ]; then
-            echo "::error::Add a repository secret named KEYSTORE_PASSWORD first."
-            exit 1
-          fi
+          if [ -z "$KS_PASSWORD" ]; then echo "::error::Add repo secret KEYSTORE_PASSWORD first."; exit 1; fi
           if [ ! -f release.keystore ]; then
-            keytool -genkeypair -v -keystore release.keystore -storepass "$KS_PASSWORD" -keypass "$KS_PASSWORD" -alias chesskey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Accessible Chess,O=Suraj,C=IN"
+            keytool -genkeypair -keystore release.keystore -storepass "$KS_PASSWORD" -keypass "$KS_PASSWORD" -alias chesskey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Accessible Chess,O=Suraj,C=IN"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -f release.keystore
             git commit -m "Add permanent signing keystore [skip ci]"
             git push
           fi
-
-      - name: Sign the APK with the permanent key
+      - name: Sign APK
         env:
           KS_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
@@ -61,9 +47,30 @@ jobs:
           BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" sign --ks release.keystore --ks-key-alias chesskey --ks-pass "pass:$KS_PASSWORD" --key-pass "pass:$KS_PASSWORD" "$APK"
           "$BT/apksigner" verify --print-certs "$APK"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+      - name: Release APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          cp "$APK" app-debug.apk
+          gh release create "build-${GITHUB_RUN_NUMBER}" app-debug.apk --title "Build ${GITHUB_RUN_NUMBER}" --notes "Auto build from ${GITHUB_SHA:0:7}." --latest
+      - name: Update version.json
+        run: |
+          set -e
+          GF=$(ls app/build.gradle app/build.gradle.kts 2>/dev/null | head -1 || true)
+          if [ -z "$GF" ]; then echo "::warning::No app/build.gradle found."; exit 0; fi
+          VC=$(grep -hoE 'versionCode[[:space:]]*=?[[:space:]]*[0-9]+' "$GF" | head -1 | grep -oE '[0-9]+$' || true)
+          VN=$(grep -hoE 'versionName[[:space:]]*=?[[:space:]]*"[^"]*"' "$GF" | head -1 | sed -E 's/.*"(.*)"/\1/' || true)
+          if [ -z "$VC" ]; then echo "::warning::No versionCode in $GF."; exit 0; fi
+          if [ -z "$VN" ]; then VN="$VC"; fi
+          if [ -f whatsnew.txt ]; then WN=$(tr '\n' ' ' < whatsnew.txt); else WN="Bug fixes and improvements."; fi
+          WN=$(echo "$WN" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+          if [ -z "$WN" ]; then WN="Bug fixes and improvements."; fi
+          URL="https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
+          jq -n --argjson vc "$VC" --arg vn "$VN" --arg wn "$WN" --arg url "$URL" '{versionCode:$vc,versionName:$vn,whatsNew:$wn,downloadUrl:$url}' > version.json
+          cat version.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          if git diff --cached --quiet; then echo "version.json already up to date."; else git commit -m "Update version.json [skip ci]"; git push; fi
