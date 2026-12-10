@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -75,11 +76,13 @@ internal fun SettingsScreen(
     availableVoices: List<TtsVoiceOption>,
     soundChoices: Map<SoundEvent, SoundChoice>,
     customSounds: Map<SoundEvent, List<CustomSoundEntry>>,
+    isCheckingForUpdates: Boolean = false,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
     onPlaySample: () -> Unit,
     onOpenSoundPicker: (SoundEvent) -> Unit,
+    onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -223,6 +226,47 @@ internal fun SettingsScreen(
                             onClick = { onOpenSoundPicker(event) }
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // On-demand app update check
+                Text(
+                    text = "Updates",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Button(
+                    onClick = onCheckForUpdates,
+                    enabled = !isCheckingForUpdates,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.SurfaceElevated,
+                        contentColor = HighContrastPalette.TextPrimary,
+                        disabledContainerColor = HighContrastPalette.Surface,
+                        disabledContentColor = HighContrastPalette.TextSecondary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .testTag("settings_check_updates")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = HighContrastPalette.AccentCyan,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (isCheckingForUpdates) "Checking for updates" else "Check for updates",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
         }

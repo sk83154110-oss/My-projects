@@ -84,7 +84,9 @@ data class ChessUiState(
     val puzzleIndex: Int = 0,
     val puzzleRemainingMoves: Int = 1,
     val puzzleSolved: Boolean = false,
-    val lastAnnouncement: String = ""
+    val lastAnnouncement: String = "",
+    val availableUpdate: AppUpdateInfo? = null,
+    val isCheckingForUpdates: Boolean = false
 ) {
     /** Uses Hindi only when Hindi is selected and the chosen TTS voice supports Hindi. */
     val effectiveLanguage: AppLanguage
@@ -126,7 +128,10 @@ data class ChessUiState(
 class ChessViewModel @JvmOverloads constructor(
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val aiDelayMs: Long = 1600L,
-    private val demoMoveIntervalOverrideMs: Long? = null
+    private val demoMoveIntervalOverrideMs: Long? = null,
+    private val updateChecker: suspend (Long) -> UpdateCheckResult = { installedCode ->
+        AppUpdateChecker.checkForUpdate(installedCode)
+    }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChessUiState())
@@ -136,6 +141,8 @@ class ChessViewModel @JvmOverloads constructor(
     val audioEvents: SharedFlow<AudioFeedbackEvent> = _audioEvents.asSharedFlow()
 
     private var engineJob: Job? = null
+    private var updateJob: Job? = null
+    private var hasRunLaunchUpdateCheck: Boolean = false
     private val demoPositionCounts = mutableMapOf<String, Int>()
     private var previousPuzzleFens: Set<String> = emptySet()
     private var demoWasRunningBeforeLeaveDialog: Boolean = false
@@ -143,6 +150,60 @@ class ChessViewModel @JvmOverloads constructor(
     private var enPassantDemoStep: Int = 0
 
     private val lang: AppLanguage get() = _uiState.value.effectiveLanguage
+
+    // ------------------------------------------------------------------------
+    // App Update Check (Silent Launch Check & On-Demand Settings Check)
+    // ------------------------------------------------------------------------
+
+    /** Runs once on app launch off the main thread; fails silently with zero delay or message. */
+    fun checkForUpdatesOnLaunch(installedVersionCode: Long) {
+        if (hasRunLaunchUpdateCheck) return
+        hasRunLaunchUpdateCheck = true
+        viewModelScope.launch {
+            val result = try {
+                updateChecker(installedVersionCode)
+            } catch (_: Throwable) {
+                UpdateCheckResult.Failed
+            }
+            if (result is UpdateCheckResult.UpdateAvailable) {
+                _uiState.update { it.copy(availableUpdate = result.info) }
+            }
+        }
+    }
+
+    /** Runs an on-demand update check from Settings and speaks the result aloud. */
+    fun checkForUpdatesManually(installedVersionCode: Long) {
+        if (_uiState.value.isCheckingForUpdates) return
+        _uiState.update { it.copy(isCheckingForUpdates = true) }
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            val result = try {
+                updateChecker(installedVersionCode)
+            } catch (_: Throwable) {
+                UpdateCheckResult.Failed
+            }
+            _uiState.update { state ->
+                state.copy(
+                    isCheckingForUpdates = false,
+                    availableUpdate = if (result is UpdateCheckResult.UpdateAvailable) result.info else state.availableUpdate
+                )
+            }
+            val message = when (result) {
+                is UpdateCheckResult.UpdateAvailable ->
+                    ChessStrings.updateAvailableAnnouncement(result.info.versionName, lang)
+                UpdateCheckResult.UpToDate ->
+                    ChessStrings.updateLatestVersionAnnouncement(lang)
+                UpdateCheckResult.Failed ->
+                    ChessStrings.updateCheckFailedAnnouncement(lang)
+            }
+            emitFeedback(message, cue = null, forceRepeat = true)
+        }
+    }
+
+    /** Closes the update dialog and continues normally. */
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(availableUpdate = null) }
+    }
 
     // ------------------------------------------------------------------------
     // Settings, TTS & Permanent Custom Sounds State Sync

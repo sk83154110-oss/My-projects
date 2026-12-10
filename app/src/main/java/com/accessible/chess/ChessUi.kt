@@ -204,7 +204,10 @@ fun AccessibleChessApp(
     onResumeDemo: () -> Unit,
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
-    onNextPuzzle: () -> Unit
+    onNextPuzzle: () -> Unit,
+    onCheckForUpdates: () -> Unit = {},
+    onUpdateNow: (String) -> Unit = {},
+    onDismissUpdate: () -> Unit = {}
 ) {
     when (val screen = uiState.screen) {
         AppScreen.Start -> StartModeScreen(
@@ -241,11 +244,13 @@ fun AccessibleChessApp(
             availableVoices = uiState.availableVoices,
             soundChoices = uiState.soundChoices,
             customSounds = uiState.customSounds,
+            isCheckingForUpdates = uiState.isCheckingForUpdates,
             onSelectLanguage = onSelectLanguage,
             onSelectEngine = onSelectEngine,
             onSelectVoice = onSelectVoice,
             onPlaySample = onPlaySample,
             onOpenSoundPicker = onOpenSoundPicker,
+            onCheckForUpdates = onCheckForUpdates,
             onBack = onBackToStart
         )
         is AppScreen.SoundPicker -> SoundPickerScreen(
@@ -279,6 +284,15 @@ fun AccessibleChessApp(
             onStopDemo = onStopDemo,
             onHint = onHint,
             onNextPuzzle = onNextPuzzle
+        )
+    }
+
+    val availableUpdate = uiState.availableUpdate
+    if (availableUpdate != null) {
+        UpdateAvailableDialog(
+            updateInfo = availableUpdate,
+            onUpdateNow = { onUpdateNow(availableUpdate.downloadUrl) },
+            onDismissLater = onDismissUpdate
         )
     }
 }
@@ -1030,6 +1044,137 @@ private fun LeaveGameConfirmDialog(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateAvailableDialog(
+    updateInfo: AppUpdateInfo,
+    onUpdateNow: () -> Unit,
+    onDismissLater: () -> Unit
+) {
+    val versionLabel = if (updateInfo.versionName.startsWith("version", ignoreCase = true)) {
+        updateInfo.versionName
+    } else {
+        "Version ${updateInfo.versionName}"
+    }
+
+    Dialog(
+        onDismissRequest = onDismissLater,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
+    ) {
+        val dialogWindowInfo = LocalWindowInfo.current
+        val headingFocus = remember { FocusRequester() }
+
+        // Move TalkBack focus cleanly onto the dialog heading once the dialog window is focused.
+        LaunchedEffect(updateInfo, dialogWindowInfo.isWindowFocused) {
+            if (!dialogWindowInfo.isWindowFocused) return@LaunchedEffect
+            delay(180L)
+            try {
+                headingFocus.requestFocus()
+            } catch (_: Throwable) {
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = HighContrastPalette.Surface,
+            border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("update_available_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp)
+                    .semantics { isTraversalGroup = true },
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = "Update available",
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(headingFocus)
+                        .focusable()
+                        .testTag("update_dialog_title")
+                        .semantics {
+                            heading()
+                            traversalIndex = 0f
+                        }
+                )
+
+                Text(
+                    text = versionLabel,
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("update_dialog_version")
+                        .semantics { traversalIndex = 1f }
+                )
+
+                if (updateInfo.whatsNew.isNotBlank()) {
+                    Text(
+                        text = updateInfo.whatsNew,
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("update_dialog_whats_new")
+                            .semantics { traversalIndex = 2f }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Button(
+                    onClick = onUpdateNow,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.AccentGold,
+                        contentColor = HighContrastPalette.Background
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("update_dialog_now")
+                        .semantics { traversalIndex = 3f }
+                ) {
+                    Text(
+                        text = "Update now",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onDismissLater,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("update_dialog_later")
+                        .semantics { traversalIndex = 4f }
+                ) {
+                    Text(
+                        text = "Later",
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
         }

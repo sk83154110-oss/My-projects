@@ -627,4 +627,87 @@ class ChessUpgradeTest {
         assertTrue("Navigation/setup toggles must not emit redundant TTS over TalkBack", emitted.isEmpty())
         job.cancel()
     }
+
+    @Test
+    fun launchUpdateCheckIsSilentOnFailureAndShowsDialogWhenNewerVersionExists() = runTest(testDispatcher) {
+        // Offline / failure on launch: no dialog, no TTS announcement, no error.
+        val offlineVm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 10L,
+            updateChecker = { UpdateCheckResult.Failed }
+        )
+        val offlineEvents = mutableListOf<AudioFeedbackEvent>()
+        val offlineJob = launch { offlineVm.audioEvents.collect { offlineEvents.add(it) } }
+        offlineVm.checkForUpdatesOnLaunch(installedVersionCode = 1L)
+        advanceUntilIdle()
+        assertNull(offlineVm.uiState.value.availableUpdate)
+        assertTrue("Offline launch check must be completely silent", offlineEvents.isEmpty())
+        offlineJob.cancel()
+
+        // Newer version available on launch: shows dialog cleanly with no redundant TTS, Later dismisses it.
+        val updateInfo = AppUpdateInfo(
+            versionCode = 2L,
+            versionName = "2.0",
+            whatsNew = "New endgame training",
+            downloadUrl = "https://example.com/release.apk"
+        )
+        val updateVm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 10L,
+            updateChecker = { UpdateCheckResult.UpdateAvailable(updateInfo) }
+        )
+        val launchEvents = mutableListOf<AudioFeedbackEvent>()
+        val launchJob = launch { updateVm.audioEvents.collect { launchEvents.add(it) } }
+        updateVm.checkForUpdatesOnLaunch(installedVersionCode = 1L)
+        advanceUntilIdle()
+        assertEquals(updateInfo, updateVm.uiState.value.availableUpdate)
+        assertTrue("Launch dialog should let TalkBack announce dialog elements once without duplicate TTS", launchEvents.isEmpty())
+
+        updateVm.dismissUpdateDialog()
+        assertNull(updateVm.uiState.value.availableUpdate)
+        launchJob.cancel()
+    }
+
+    @Test
+    fun manualUpdateCheckInSettingsAnnouncesExactResultAloud() = runTest(testDispatcher) {
+        // 1. Latest version announcement
+        val upToDateVm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 10L,
+            updateChecker = { UpdateCheckResult.UpToDate }
+        )
+        val upToDateEvents = mutableListOf<AudioFeedbackEvent>()
+        val job1 = launch { upToDateVm.audioEvents.collect { upToDateEvents.add(it) } }
+        upToDateVm.checkForUpdatesManually(installedVersionCode = 1L)
+        advanceUntilIdle()
+        assertEquals(1, upToDateEvents.size)
+        assertEquals("You are on the latest version", upToDateEvents.first().speech)
+        assertNull(upToDateVm.uiState.value.availableUpdate)
+        job1.cancel()
+
+        // 2. Update available announcement + dialog shown
+        val updateInfo = AppUpdateInfo(
+            versionCode = 2L,
+            versionName = "2.0",
+            whatsNew = "Bug fixes",
+            downloadUrl = "https://example.com/app-2.0.apk"
+        )
+        val updateVm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 10L,
+            updateChecker = { UpdateCheckResult.UpdateAvailable(updateInfo) }
+        )
+        val updateEvents = mutableListOf<AudioFeedbackEvent>()
+        val job2 = launch { updateVm.audioEvents.collect { updateEvents.add(it) } }
+        updateVm.checkForUpdatesManually(installedVersionCode = 1L)
+        advanceUntilIdle()
+        assertEquals(1, updateEvents.size)
+        assertEquals("Update available, version 2.0", updateEvents.first().speech)
+        assertEquals(updateInfo, updateVm.uiState.value.availableUpdate)
+        job2.cancel()
+    }
 }

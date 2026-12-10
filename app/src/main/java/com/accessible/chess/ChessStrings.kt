@@ -552,4 +552,19 @@ object ChessStrings {
             }
         }
     }
+
+    fun updateLatestVersionAnnouncement(lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH -> "You are on the latest version"
+        AppLanguage.HINDI -> "आपके पास नवीनतम वर्ज़न है"
+    }
+
+    fun updateAvailableAnnouncement(versionName: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH -> "Update available, version $versionName"
+        AppLanguage.HINDI -> "नया अपडेट उपलब्ध है, वर्ज़न $versionName"
+    }
+
+    fun updateCheckFailedAnnouncement(lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH -> "Could not check for updates"
+        AppLanguage.HINDI -> "अपडेट की जांच नहीं हो सकी"
+    }
 }

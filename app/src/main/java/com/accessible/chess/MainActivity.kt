@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
@@ -78,6 +79,8 @@ class MainActivity : ComponentActivity() {
         )
 
         registerTtsChangeReceivers()
+        // Non-blocking background check for a newer release version on app launch.
+        viewModel.checkForUpdatesOnLaunch(installedVersionCode())
 
         setContent {
             MaterialTheme(colorScheme = AccessibleChessColorScheme) {
@@ -210,7 +213,15 @@ class MainActivity : ComponentActivity() {
                     onResumeDemo = viewModel::resumeDemo,
                     onStopDemo = viewModel::stopDemo,
                     onHint = viewModel::requestPuzzleHint,
-                    onNextPuzzle = viewModel::nextPuzzle
+                    onNextPuzzle = viewModel::nextPuzzle,
+                    onCheckForUpdates = {
+                        viewModel.checkForUpdatesManually(installedVersionCode())
+                    },
+                    onUpdateNow = { url ->
+                        viewModel.dismissUpdateDialog()
+                        openUrlInBrowser(url)
+                    },
+                    onDismissUpdate = viewModel::dismissUpdateDialog
                 )
             }
         }
@@ -267,6 +278,26 @@ class MainActivity : ComponentActivity() {
         } catch (_: Throwable) {
         }
         return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "Custom audio file"
+    }
+
+    private fun installedVersionCode(): Long {
+        return try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            PackageInfoCompat.getLongVersionCode(info)
+        } catch (_: Throwable) {
+            BuildConfig.VERSION_CODE.toLong()
+        }
+    }
+
+    private fun openUrlInBrowser(url: String) {
+        if (!AppUpdateChecker.isSafeHttpUrl(url)) return
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+            }
+            startActivity(intent)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onDestroy() {
