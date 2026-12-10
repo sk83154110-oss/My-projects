@@ -1,6 +1,6 @@
 {
-  "versionCode": 2,
-  "versionName": "1.2",
-  "whatsNew": "कंप्यूटर बनाम कंप्यूटर मोड में अब हर चाल का कारण और अगला असर बोलकर समझाया जाता है। स्क्रीन पर चाल की व्याख्या पढ़ने के लिए स्क्रॉल बॉक्स और बोलने के बाद अगला मूव चलने की सुविधा जोड़ी गई है। सेटिंग्स में चाल की व्याख्या चालू या बंद करने का स्विच जोड़ा गया है।",
+  "versionCode": 3,
+  "versionName": "1.3",
+  "whatsNew": "Fixed Hindi grammar across spoken and written announcements so piece gender and side names agree naturally. Fixed the Computer vs Computer announcement order so the next side's turn is announced after the move explanation finishes. Updated release notes to plain English for easier reading.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
