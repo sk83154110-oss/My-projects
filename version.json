@@ -1,6 +1,6 @@
 {
-  "versionCode": 1,
-  "versionName": "1.0",
-  "whatsNew": "Bug fixes and improvements.",
+  "versionCode": 2,
+  "versionName": "1.2",
+  "whatsNew": "कंप्यूटर बनाम कंप्यूटर मोड में अब हर चाल का कारण और अगला असर बोलकर समझाया जाता है। स्क्रीन पर चाल की व्याख्या पढ़ने के लिए स्क्रॉल बॉक्स और बोलने के बाद अगला मूव चलने की सुविधा जोड़ी गई है। सेटिंग्स में चाल की व्याख्या चालू या बंद करने का स्विच जोड़ा गया है।",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
