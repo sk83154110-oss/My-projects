@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -76,12 +80,14 @@ internal fun SettingsScreen(
     availableVoices: List<TtsVoiceOption>,
     soundChoices: Map<SoundEvent, SoundChoice>,
     customSounds: Map<SoundEvent, List<CustomSoundEntry>>,
+    moveExplanationEnabled: Boolean = true,
     isCheckingForUpdates: Boolean = false,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
     onPlaySample: () -> Unit,
     onOpenSoundPicker: (SoundEvent) -> Unit,
+    onToggleMoveExplanation: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -224,6 +230,58 @@ internal fun SettingsScreen(
                             currentSoundLabel = currentLabel,
                             tag = "settings_sound_${event.key}",
                             onClick = { onOpenSoundPicker(event) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Move explanation on/off switch for Computer vs Computer mode (default ON)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.SurfaceElevated,
+                    border = BorderStroke(
+                        width = 2.dp,
+                        color = if (moveExplanationEnabled) HighContrastPalette.AccentGold else HighContrastPalette.Border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .testTag("settings_move_explanation_switch")
+                        .toggleable(
+                            value = moveExplanationEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleMoveExplanation
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Move explanation",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        // Semantics handled by parent toggleable Row so TalkBack announces once.
+                        Switch(
+                            checked = moveExplanationEnabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = HighContrastPalette.Background,
+                                checkedTrackColor = HighContrastPalette.AccentGold,
+                                uncheckedThumbColor = HighContrastPalette.TextPrimary,
+                                uncheckedTrackColor = HighContrastPalette.Surface,
+                                uncheckedBorderColor = HighContrastPalette.Border
+                            ),
+                            modifier = Modifier.clearAndSetSemantics {}
                         )
                     }
                 }

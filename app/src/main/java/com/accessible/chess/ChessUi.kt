@@ -205,6 +205,7 @@ fun AccessibleChessApp(
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
     onNextPuzzle: () -> Unit,
+    onToggleMoveExplanation: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onUpdateNow: (String) -> Unit = {},
     onDismissUpdate: () -> Unit = {}
@@ -244,12 +245,14 @@ fun AccessibleChessApp(
             availableVoices = uiState.availableVoices,
             soundChoices = uiState.soundChoices,
             customSounds = uiState.customSounds,
+            moveExplanationEnabled = uiState.moveExplanationEnabled,
             isCheckingForUpdates = uiState.isCheckingForUpdates,
             onSelectLanguage = onSelectLanguage,
             onSelectEngine = onSelectEngine,
             onSelectVoice = onSelectVoice,
             onPlaySample = onPlaySample,
             onOpenSoundPicker = onOpenSoundPicker,
+            onToggleMoveExplanation = onToggleMoveExplanation,
             onCheckForUpdates = onCheckForUpdates,
             onBack = onBackToStart
         )
@@ -886,6 +889,11 @@ private fun ChessBoardScreen(
                             onHint = onHint,
                             onNextPuzzle = onNextPuzzle
                         )
+                        if (uiState.mode is GameMode.Demo && uiState.moveExplanationEnabled) {
+                            MoveExplanationCard(
+                                explanationText = uiState.currentMoveExplanation
+                            )
+                        }
                         ControlsGrid(
                             canUndo = uiState.canUndo,
                             onNewGame = onNewGame,
@@ -936,6 +944,15 @@ private fun ChessBoardScreen(
                             .fillMaxWidth()
                             .widthIn(max = 560.dp)
                     )
+
+                    if (uiState.mode is GameMode.Demo && uiState.moveExplanationEnabled) {
+                        MoveExplanationCard(
+                            explanationText = uiState.currentMoveExplanation,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 560.dp)
+                        )
+                    }
 
                     ControlsGrid(
                         canUndo = uiState.canUndo,
@@ -1428,6 +1445,57 @@ private fun ModeSpecificControls(
             }
         }
         else -> Unit
+    }
+}
+
+/**
+ * Small scrolling area displaying the latest Computer vs Computer move explanation.
+ * Does not set a liveRegion so TalkBack never repeats what TTS already announces once.
+ */
+@Composable
+private fun MoveExplanationCard(
+    explanationText: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = HighContrastPalette.Surface,
+        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("demo_move_explanation_box")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "Move explanation",
+                color = HighContrastPalette.AccentGold,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.semantics { heading() }
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp, max = 112.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = explanationText.ifBlank { "Waiting for the first move." },
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("demo_move_explanation_text")
+                )
+            }
+        }
     }
 }
 

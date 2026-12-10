@@ -2,19 +2,26 @@ package com.accessible.chess
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import java.util.Locale
 
 data class AudioFeedbackEvent(
     val speech: String,
     val cue: SoundCue? = null,
-    val forceRepeat: Boolean = false
+    val forceRepeat: Boolean = false,
+    val followUpSpeech: String? = null,
+    val completionId: Long? = null,
+    val stopOnly: Boolean = false
 )
 
 /**
  * Coordinates Android TextToSpeech (with automatic engine & voice discovery, English/Hindi
- * support, and per-event customizable sounds) while preventing double announcements.
+ * support, per-event customizable sounds, and sequential move-explanation callbacks) while
+ * preventing double announcements.
  */
 class ChessAudioController(
     context: Context,
@@ -28,15 +35,19 @@ class ChessAudioController(
         voices: List<TtsVoiceOption>,
         activeVoiceName: String?,
         supportsHindi: Boolean
-    ) -> Unit
+    ) -> Unit,
+    private val onSpeechSequenceCompleted: (Long) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val soundPlayer = ChessSoundPlayer(appContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var initGeneration = 0
     private var pendingSpeech: String? = null
+    private var pendingRunnable: Runnable? = null
+    private var activeCompletionId: Long? = null
 
     private var installedEngines: List<TtsEngineOption> = emptyList()
     private var installedVoices: List<Voice> = emptyList()
@@ -89,6 +100,7 @@ class ChessAudioController(
             val engine = tts
             if (status == TextToSpeech.SUCCESS && engine != null) {
                 engine.setSpeechRate(1.0f)
+                attachUtteranceListener(engine)
                 loadInstalledEngines(engine)
 
                 // Resolve active engine package name cleanly.
@@ -228,11 +240,54 @@ class ChessAudioController(
     }
 
     fun dispatch(event: AudioFeedbackEvent) {
+        cancelPendingSequence()
+        if (event.stopOnly) {
+            stopSpeech()
+            return
+        }
         if (event.cue != null) {
             soundPlayer.playCue(event.cue, soundChoices)
         }
+
+        val followUp = event.followUpSpeech?.takeIf { it.isNotBlank() }
+        val completionId = event.completionId
+        if (followUp != null) {
+            // Wait briefly for the short move sound to finish, then speak move + explanation in order.
+            val delayAfterSoundMs = if (event.cue != null) 380L else 0L
+            val runnable = Runnable {
+                pendingRunnable = null
+                speakWithFollowUp(
+                    primary = event.speech,
+                    followUp = followUp,
+                    completionId = completionId
+                )
+            }
+            pendingRunnable = runnable
+            if (delayAfterSoundMs > 0L) {
+                mainHandler.postDelayed(runnable, delayAfterSoundMs)
+            } else {
+                runnable.run()
+            }
+            return
+        }
+
         if (event.speech.isNotBlank()) {
             speak(event.speech, forceRepeat = event.forceRepeat)
+        }
+        if (completionId != null) {
+            notifySequenceCompleted(completionId)
+        }
+    }
+
+    fun stopSpeech() {
+        cancelPendingSequence()
+        try {
+            tts?.stop()
+        } catch (_: Throwable) {
+        }
+        activeCompletionId?.let { id ->
+            activeCompletionId = null
+            notifySequenceCompleted(id)
         }
     }
 
@@ -253,6 +308,95 @@ class ChessAudioController(
             }
         } catch (_: Throwable) {
         }
+    }
+
+    /** Speaks the normal move announcement first, then queues the move explanation without overlap. */
+    private fun speakWithFollowUp(primary: String, followUp: String, completionId: Long?) {
+        val engine = tts
+        if (!ttsReady || engine == null) {
+            if (completionId != null) {
+                val fallback = Runnable {
+                    pendingRunnable = null
+                    notifySequenceCompleted(completionId)
+                }
+                pendingRunnable = fallback
+                mainHandler.postDelayed(fallback, 1200L)
+            }
+            return
+        }
+
+        activeCompletionId = completionId
+        lastSpokenText = followUp
+        lastSpokenAtMs = System.currentTimeMillis()
+        try {
+            val baseId = System.nanoTime()
+            if (primary.isNotBlank()) {
+                engine.speak(primary, TextToSpeech.QUEUE_FLUSH, null, "chess_move_$baseId")
+                engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, "chess_gap_$baseId")
+            }
+            val finalUtteranceId = if (completionId != null) {
+                "$SEQ_UTTERANCE_PREFIX$completionId"
+            } else {
+                "chess_explain_$baseId"
+            }
+            val queueMode = if (primary.isNotBlank()) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+            val queued = engine.speak(followUp, queueMode, null, finalUtteranceId)
+            if (queued != TextToSpeech.SUCCESS && completionId != null) {
+                activeCompletionId = null
+                notifySequenceCompleted(completionId)
+            }
+        } catch (_: Throwable) {
+            if (completionId != null) {
+                activeCompletionId = null
+                notifySequenceCompleted(completionId)
+            }
+        }
+    }
+
+    private fun attachUtteranceListener(engine: TextToSpeech) {
+        try {
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+
+                override fun onDone(utteranceId: String?) {
+                    handleUtteranceFinished(utteranceId)
+                }
+
+                @Deprecated("Deprecated in Android SDK")
+                override fun onError(utteranceId: String?) {
+                    handleUtteranceFinished(utteranceId)
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    handleUtteranceFinished(utteranceId)
+                }
+
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    handleUtteranceFinished(utteranceId)
+                }
+            })
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun handleUtteranceFinished(utteranceId: String?) {
+        if (utteranceId == null || !utteranceId.startsWith(SEQ_UTTERANCE_PREFIX)) return
+        val id = utteranceId.removePrefix(SEQ_UTTERANCE_PREFIX).toLongOrNull() ?: return
+        if (activeCompletionId == id) {
+            activeCompletionId = null
+        }
+        notifySequenceCompleted(id)
+    }
+
+    private fun notifySequenceCompleted(completionId: Long) {
+        mainHandler.post {
+            onSpeechSequenceCompleted(completionId)
+        }
+    }
+
+    private fun cancelPendingSequence() {
+        pendingRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRunnable = null
     }
 
     fun currentActiveEnginePackage(): String? = selectedEnginePackage
@@ -395,6 +539,8 @@ class ChessAudioController(
     }
 
     private fun shutdownCurrentTts() {
+        cancelPendingSequence()
+        activeCompletionId = null
         try {
             tts?.stop()
             tts?.shutdown()
@@ -408,5 +554,9 @@ class ChessAudioController(
         initGeneration++
         soundPlayer.release()
         shutdownCurrentTts()
+    }
+
+    companion object {
+        private const val SEQ_UTTERANCE_PREFIX = "chess_seq_"
     }
 }

@@ -50,13 +50,15 @@ class MainActivity : ComponentActivity() {
         val savedVoice = settingsStorage.loadVoiceName()
         val savedSounds = settingsStorage.loadSoundChoices()
         val savedCustomSounds = settingsStorage.loadCustomSounds()
+        val savedMoveExplanation = settingsStorage.loadMoveExplanationEnabled()
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
             enginePackage = savedEngine,
             voiceName = savedVoice,
             soundChoices = savedSounds,
-            customSounds = savedCustomSounds
+            customSounds = savedCustomSounds,
+            moveExplanationEnabled = savedMoveExplanation
         )
 
         audioController = ChessAudioController(
@@ -74,6 +76,11 @@ class MainActivity : ComponentActivity() {
                         activeVoiceName = activeVoice,
                         supportsHindi = supportsHindi
                     )
+                }
+            },
+            onSpeechSequenceCompleted = { completionId ->
+                runOnUiThread {
+                    viewModel.onSpeechSequenceCompleted(completionId)
                 }
             }
         )
@@ -199,7 +206,10 @@ class MainActivity : ComponentActivity() {
                     onBackFromSoundPicker = viewModel::closeSoundPickerWithoutSaving,
                     onBackToStart = { viewModel.openStartMenu() },
                     onRequestLeaveGame = viewModel::requestLeaveGame,
-                    onConfirmLeaveGame = viewModel::confirmLeaveGame,
+                    onConfirmLeaveGame = {
+                        audioController.stopSpeech()
+                        viewModel.confirmLeaveGame()
+                    },
                     onCancelLeaveGame = viewModel::cancelLeaveGame,
                     onReturnFocusHandled = viewModel::consumeReturnFocus,
                     onSquareTap = viewModel::onSquareTapped,
@@ -214,6 +224,10 @@ class MainActivity : ComponentActivity() {
                     onStopDemo = viewModel::stopDemo,
                     onHint = viewModel::requestPuzzleHint,
                     onNextPuzzle = viewModel::nextPuzzle,
+                    onToggleMoveExplanation = { enabled ->
+                        settingsStorage.saveMoveExplanationEnabled(enabled)
+                        viewModel.setMoveExplanationEnabled(enabled)
+                    },
                     onCheckForUpdates = {
                         viewModel.checkForUpdatesManually(installedVersionCode())
                     },

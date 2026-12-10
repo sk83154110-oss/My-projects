@@ -2,6 +2,7 @@ package com.accessible.chess
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 import java.util.UUID
 
@@ -85,6 +87,8 @@ data class ChessUiState(
     val puzzleRemainingMoves: Int = 1,
     val puzzleSolved: Boolean = false,
     val lastAnnouncement: String = "",
+    val moveExplanationEnabled: Boolean = true,
+    val currentMoveExplanation: String = "",
     val availableUpdate: AppUpdateInfo? = null,
     val isCheckingForUpdates: Boolean = false
 ) {
@@ -131,7 +135,10 @@ class ChessViewModel @JvmOverloads constructor(
     private val demoMoveIntervalOverrideMs: Long? = null,
     private val updateChecker: suspend (Long) -> UpdateCheckResult = { installedCode ->
         AppUpdateChecker.checkForUpdate(installedCode)
-    }
+    },
+    private val awaitSpeechCompletionInDemo: Boolean = (demoMoveIntervalOverrideMs == null),
+    private val explanationGapMs: Long = demoMoveIntervalOverrideMs ?: 3500L,
+    private val speechCompletionTimeoutMs: Long = 20_000L
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChessUiState())
@@ -143,6 +150,8 @@ class ChessViewModel @JvmOverloads constructor(
     private var engineJob: Job? = null
     private var updateJob: Job? = null
     private var hasRunLaunchUpdateCheck: Boolean = false
+    private var nextSpeechCompletionId: Long = 1L
+    private val pendingSpeechCompletions = mutableMapOf<Long, CompletableDeferred<Unit>>()
     private val demoPositionCounts = mutableMapOf<String, Int>()
     private var previousPuzzleFens: Set<String> = emptySet()
     private var demoWasRunningBeforeLeaveDialog: Boolean = false
@@ -150,6 +159,21 @@ class ChessViewModel @JvmOverloads constructor(
     private var enPassantDemoStep: Int = 0
 
     private val lang: AppLanguage get() = _uiState.value.effectiveLanguage
+
+    /** Marks a queued move + explanation speech sequence as completed so the demo can advance. */
+    fun onSpeechSequenceCompleted(completionId: Long) {
+        pendingSpeechCompletions.remove(completionId)?.complete(Unit)
+    }
+
+    /** Toggles Computer vs Computer move explanations on or off (persisted by MainActivity). */
+    fun setMoveExplanationEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                moveExplanationEnabled = enabled,
+                currentMoveExplanation = if (enabled) it.currentMoveExplanation else ""
+            )
+        }
+    }
 
     // ------------------------------------------------------------------------
     // App Update Check (Silent Launch Check & On-Demand Settings Check)
@@ -214,7 +238,8 @@ class ChessViewModel @JvmOverloads constructor(
         enginePackage: String?,
         voiceName: String?,
         soundChoices: Map<SoundEvent, SoundChoice>,
-        customSounds: Map<SoundEvent, List<CustomSoundEntry>> = emptyMap()
+        customSounds: Map<SoundEvent, List<CustomSoundEntry>> = emptyMap(),
+        moveExplanationEnabled: Boolean = true
     ) {
         val normalizedCustom = SoundEvent.entries.associateWith { event ->
             customSounds[event].orEmpty()
@@ -234,7 +259,8 @@ class ChessViewModel @JvmOverloads constructor(
                 selectedEnginePackage = enginePackage,
                 selectedVoiceName = voiceName,
                 soundChoices = normalizedChoices,
-                customSounds = normalizedCustom
+                customSounds = normalizedCustom,
+                moveExplanationEnabled = moveExplanationEnabled
             )
         }
     }
@@ -461,6 +487,7 @@ class ChessViewModel @JvmOverloads constructor(
                 draftSoundChoice = null,
                 showLeaveConfirmDialog = false,
                 gameEndExplanation = "",
+                currentMoveExplanation = "",
                 isComputerThinking = false,
                 isDemoRunning = false,
                 isDemoPaused = false,
@@ -629,6 +656,7 @@ class ChessViewModel @JvmOverloads constructor(
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
                 gameEndExplanation = "",
+                currentMoveExplanation = "",
                 isComputerThinking = false,
                 isDemoRunning = true,
                 isDemoPaused = false,
@@ -677,6 +705,7 @@ class ChessViewModel @JvmOverloads constructor(
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
                 gameEndExplanation = "",
+                currentMoveExplanation = "",
                 isComputerThinking = false,
                 isDemoRunning = true,
                 isDemoPaused = false,
@@ -1215,7 +1244,8 @@ class ChessViewModel @JvmOverloads constructor(
 
     /**
      * Runs live, unscripted AI-vs-AI thinking from the current board position.
-     * Works identically for normal level 1..10 demos, ending demos, and resumed interactive demos.
+     * When "Move explanation" is enabled, waits for the explanation to finish speaking plus
+     * a 3.5-second gap before the next side moves automatically.
      */
     private fun launchLiveDemoLoop(level: Int, userSide: PieceColor, pattern: DemoPattern?) {
         val stepDelayMs = demoMoveIntervalOverrideMs ?: ChessAi.demoMoveDelayMsForLevel(level)
@@ -1224,8 +1254,10 @@ class ChessViewModel @JvmOverloads constructor(
         engineJob = viewModelScope.launch {
             var isFirstMove = true
             while (isActive) {
-                delay(if (isFirstMove) firstDelayMs else stepDelayMs)
-                isFirstMove = false
+                if (isFirstMove) {
+                    delay(firstDelayMs)
+                    isFirstMove = false
+                }
 
                 val snapshot = _uiState.value
                 if (!snapshot.isDemoRunning || snapshot.mode !is GameMode.Demo) break
@@ -1292,7 +1324,7 @@ class ChessViewModel @JvmOverloads constructor(
                     break
                 }
 
-                val nextState = commitMove(chosen, extraAnnouncementSuffix = extraSuffix)
+                val (nextState, speechDone) = commitMoveWithSpeechTracking(chosen, extraAnnouncementSuffix = extraSuffix)
                 val key = nextState.positionKey()
                 demoPositionCounts[key] = (demoPositionCounts[key] ?: 0) + 1
 
@@ -1300,12 +1332,33 @@ class ChessViewModel @JvmOverloads constructor(
                     _uiState.update { it.copy(isDemoRunning = false, isDemoPaused = false, isComputerThinking = false) }
                     break
                 }
+
+                // Wait for the move explanation to finish speaking + 3.5s gap when enabled,
+                // or continue at normal fast demo speed when disabled.
+                if (speechDone != null) {
+                    if (awaitSpeechCompletionInDemo) {
+                        withTimeoutOrNull(speechCompletionTimeoutMs) {
+                            speechDone.await()
+                        }
+                    }
+                    if (!isActive || !_uiState.value.isDemoRunning) break
+                    delay(explanationGapMs)
+                } else {
+                    delay(stepDelayMs)
+                }
             }
         }
     }
 
     /** Commits a validated legal move (human or AI) and speaks + plays distinct sound identically. */
     private fun commitMove(move: ChessMove, extraAnnouncementSuffix: String? = null): ChessState {
+        return commitMoveWithSpeechTracking(move, extraAnnouncementSuffix).first
+    }
+
+    private fun commitMoveWithSpeechTracking(
+        move: ChessMove,
+        extraAnnouncementSuffix: String? = null
+    ): Pair<ChessState, CompletableDeferred<Unit>?> {
         val current = _uiState.value
         val previousState = current.gameState
         val nextState = ChessEngine.applyMove(previousState, move)
@@ -1316,12 +1369,28 @@ class ChessViewModel @JvmOverloads constructor(
         } else {
             baseAnnouncement
         }
-        val explanation = if (nextState.status.isGameOver && current.mode !is GameMode.Puzzles) {
+        val gameEndExplanation = if (nextState.status.isGameOver && current.mode !is GameMode.Puzzles) {
             ChessGameEndExplainer.explainGameEnd(nextState, updatedHistory, lang)
         } else {
             ""
         }
+        val shouldExplainMove = current.mode is GameMode.Demo && current.moveExplanationEnabled
+        val moveExplanation = if (shouldExplainMove) {
+            ChessMoveExplainer.explainMove(previousState, move, nextState, lang)
+        } else {
+            ""
+        }
         val cue = soundCueForMove(previousState, move, nextState, current.mode)
+
+        var completionId: Long? = null
+        var completionDeferred: CompletableDeferred<Unit>? = null
+        if (shouldExplainMove && moveExplanation.isNotBlank()) {
+            completionId = nextSpeechCompletionId++
+            completionDeferred = CompletableDeferred<Unit>().also { deferred ->
+                pendingSpeechCompletions[completionId] = deferred
+            }
+        }
+
         _uiState.update {
             it.copy(
                 gameState = nextState,
@@ -1329,13 +1398,22 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 history = updatedHistory,
-                gameEndExplanation = explanation,
+                gameEndExplanation = gameEndExplanation,
+                currentMoveExplanation = moveExplanation,
                 isComputerThinking = false,
                 lastAnnouncement = announcement
             )
         }
-        emitFeedback(announcement, cue)
-        return nextState
+        _audioEvents.tryEmit(
+            AudioFeedbackEvent(
+                speech = announcement,
+                cue = cue,
+                forceRepeat = false,
+                followUpSpeech = moveExplanation.takeIf { it.isNotBlank() },
+                completionId = completionId
+            )
+        )
+        return nextState to completionDeferred
     }
 
     /** Maps every move and game state cleanly to its corresponding SoundEvent or special cue. */
@@ -1373,6 +1451,10 @@ class ChessViewModel @JvmOverloads constructor(
     private fun cancelEngineJob() {
         engineJob?.cancel()
         engineJob = null
+        if (pendingSpeechCompletions.isNotEmpty()) {
+            pendingSpeechCompletions.values.forEach { it.cancel() }
+            pendingSpeechCompletions.clear()
+        }
     }
 
     private fun recordAnnouncement(message: String) {
@@ -1385,6 +1467,7 @@ class ChessViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         cancelEngineJob()
+        updateJob?.cancel()
         super.onCleared()
     }
 }

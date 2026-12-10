@@ -710,4 +710,102 @@ class ChessUpgradeTest {
         assertEquals(updateInfo, updateVm.uiState.value.availableUpdate)
         job2.cancel()
     }
+
+    @Test
+    fun moveExplainerBuildsAccurateThreeSentencePositionReasonsInEnglishAndHindi() {
+        // 1. Pawn e2 -> e3 opens a diagonal path for the bishop (3 short sentences).
+        val start = ChessEngine.initialState()
+        val e2e3 = ChessEngine.legalMovesFrom(start, sq("e2")).first { it.to == sq("e3") }
+        val afterE3 = ChessEngine.applyMove(start, e2e3)
+        val e3En = ChessMoveExplainer.explainMove(start, e2e3, afterE3, AppLanguage.ENGLISH)
+        val e3Hi = ChessMoveExplainer.explainMove(start, e2e3, afterE3, AppLanguage.HINDI)
+        assertTrue(e3En.startsWith("White pawn from e2 to e3."))
+        assertTrue(e3En.contains("opens a path for the bishop", ignoreCase = true))
+        assertEquals(3, e3En.count { it == '.' })
+        assertTrue(e3Hi.contains("ऊँट"))
+        assertEquals(3, e3Hi.count { it == '।' })
+
+        // 2. Escaping check explains getting the king out of check.
+        val inCheck = ChessEngine.fromFen("4k3/8/8/8/8/8/4r3/4K3 w - - 0 1")
+        val kingEscape = ChessEngine.legalMovesFrom(inCheck, sq("e1")).first { it.to == sq("f1") }
+        val afterEscape = ChessEngine.applyMove(inCheck, kingEscape)
+        val escapeEn = ChessMoveExplainer.explainMove(inCheck, kingEscape, afterEscape, AppLanguage.ENGLISH)
+        assertTrue(escapeEn.contains("gets the king out of check", ignoreCase = true))
+        assertEquals(3, escapeEn.count { it == '.' })
+
+        // 3. Attacking a valuable enemy piece explains the attack and expects it to move away.
+        val attackPos = ChessEngine.fromFen("4k3/8/3q4/8/8/8/1N6/4K3 w - - 0 1")
+        val attackQueen = ChessEngine.legalMovesFrom(attackPos, sq("b2")).first { it.to == sq("c4") }
+        val afterAttack = ChessEngine.applyMove(attackPos, attackQueen)
+        val attackEn = ChessMoveExplainer.explainMove(attackPos, attackQueen, afterAttack, AppLanguage.ENGLISH)
+        assertTrue(attackEn.contains("attacks the black queen", ignoreCase = true))
+        assertTrue(attackEn.contains("queen has to move away", ignoreCase = true))
+        assertEquals(3, attackEn.count { it == '.' })
+    }
+
+    @Test
+    fun demoWaitsForExplanationSpeechAndGapWhenEnabledAndPlaysFastWhenDisabled() = runTest(testDispatcher) {
+        // 1. Move explanation ON (default): waits for speech completion + 3.5s gap before move 2.
+        val slowVm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 50L,
+            awaitSpeechCompletionInDemo = true,
+            explanationGapMs = 3500L
+        )
+        assertTrue(slowVm.uiState.value.moveExplanationEnabled)
+
+        val events = mutableListOf<AudioFeedbackEvent>()
+        val job = launch { slowVm.audioEvents.collect { events.add(it) } }
+
+        slowVm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+        advanceTimeBy(60L)
+
+        // Move 1 has happened with a non-empty explanation and pending completionId.
+        assertEquals(1, slowVm.uiState.value.history.size)
+        assertTrue(slowVm.uiState.value.currentMoveExplanation.isNotBlank())
+        val firstMoveEvent = events.last { it.completionId != null }
+        assertNotNull(firstMoveEvent.followUpSpeech)
+        assertEquals(slowVm.uiState.value.currentMoveExplanation, firstMoveEvent.followUpSpeech)
+
+        // While explanation is still speaking (5s elapsed), move 2 MUST NOT happen!
+        advanceTimeBy(5000L)
+        assertEquals(1, slowVm.uiState.value.history.size)
+
+        // Signal explanation finished speaking: still must wait the 3.5s gap before move 2.
+        slowVm.onSpeechSequenceCompleted(firstMoveEvent.completionId!!)
+        advanceTimeBy(2000L)
+        assertEquals(1, slowVm.uiState.value.history.size)
+
+        // After the 3.5s gap finishes, move 2 plays automatically with no tap needed.
+        advanceTimeBy(1600L)
+        assertEquals(2, slowVm.uiState.value.history.size)
+        slowVm.stopDemo()
+        advanceUntilIdle()
+        job.cancel()
+
+        // 2. Move explanation OFF: no explanation text/speech and fast pacing without 3.5s pause.
+        val fastVm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 50L,
+            awaitSpeechCompletionInDemo = true,
+            explanationGapMs = 3500L
+        )
+        fastVm.setMoveExplanationEnabled(false)
+        assertFalse(fastVm.uiState.value.moveExplanationEnabled)
+
+        val fastEvents = mutableListOf<AudioFeedbackEvent>()
+        val fastJob = launch { fastVm.audioEvents.collect { fastEvents.add(it) } }
+
+        fastVm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+        advanceTimeBy(160L)
+        fastVm.stopDemo()
+        advanceUntilIdle()
+        fastJob.cancel()
+
+        assertTrue("Demo with explanations off should play multiple fast moves", fastVm.uiState.value.history.size >= 2)
+        assertEquals("", fastVm.uiState.value.currentMoveExplanation)
+        assertTrue("No follow-up explanation speech when switch is off", fastEvents.all { it.followUpSpeech == null })
+    }
 }

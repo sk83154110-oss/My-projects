@@ -125,11 +125,19 @@ class SettingsStorage(context: Context) {
         }.apply()
     }
 
+    /** Move explanations in Computer vs Computer mode default to ON. */
+    fun loadMoveExplanationEnabled(): Boolean = prefs.getBoolean(KEY_MOVE_EXPLANATION, true)
+
+    fun saveMoveExplanationEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOVE_EXPLANATION, enabled).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
         private const val KEY_ENGINE_PACKAGE = "tts_engine_package"
         private const val KEY_VOICE_NAME = "tts_voice_name"
+        private const val KEY_MOVE_EXPLANATION = "move_explanation_enabled"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }

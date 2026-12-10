@@ -1,0 +1,610 @@
+package com.accessible.chess
+
+/**
+ * Generates concise, position-based move explanations for Computer vs Computer mode.
+ * Each explanation is strictly three short sentences in everyday English or Hindi (Devanagari):
+ * 1. Which piece moved and where it went.
+ * 2. Why the computer chose that move based on the real board position.
+ * 3. What is expected to happen next.
+ */
+object ChessMoveExplainer {
+
+    private val CENTRE_SQUARES = setOf(
+        Square(3, 3), // d4
+        Square(3, 4), // e4
+        Square(4, 3), // d5
+        Square(4, 4)  // e5
+    )
+
+    private val EXTENDED_CENTRE_SQUARES = setOf(
+        Square(2, 2), Square(2, 3), Square(2, 4), Square(2, 5),
+        Square(3, 2), Square(3, 3), Square(3, 4), Square(3, 5),
+        Square(4, 2), Square(4, 3), Square(4, 4), Square(4, 5),
+        Square(5, 2), Square(5, 3), Square(5, 4), Square(5, 5)
+    )
+
+    private enum class ReasonKind {
+        CHECKMATE,
+        ESCAPE_CHECK,
+        GIVE_CHECK,
+        PROMOTION,
+        CASTLING,
+        CAPTURE,
+        PIN,
+        ESCAPE_ATTACK,
+        ATTACK_PIECE,
+        DEFEND_PIECE,
+        OPEN_PATH,
+        CONTROL_CENTRE,
+        DEVELOP_PIECE,
+        IMPROVE_POSITION
+    }
+
+    private data class MoveInsight(
+        val reason: ReasonKind,
+        val targetPiece: Piece? = null,
+        val allyPiece: Piece? = null,
+        val openedPiece: Piece? = null,
+        val pinnedPiece: Piece? = null
+    )
+
+    /** Builds a 3-sentence plain-language explanation from the real board change. */
+    fun explainMove(
+        previousState: ChessState,
+        move: ChessMove,
+        nextState: ChessState,
+        lang: AppLanguage
+    ): String {
+        val moverColor = move.piece.color
+        val enemyColor = moverColor.opposite()
+        val movedPieceAfter = nextState.pieceAt(move.to) ?: move.piece
+
+        val insight = analyzeMove(previousState, move, nextState, moverColor, enemyColor, movedPieceAfter)
+        val sentence1 = buildMoveSentence(move, lang)
+        val sentence2 = buildReasonSentence(move, movedPieceAfter, moverColor, enemyColor, insight, lang)
+        val sentence3 = buildNextSentence(move, movedPieceAfter, nextState, moverColor, enemyColor, insight, lang)
+
+        return "$sentence1 $sentence2 $sentence3"
+    }
+
+    private fun analyzeMove(
+        previousState: ChessState,
+        move: ChessMove,
+        nextState: ChessState,
+        moverColor: PieceColor,
+        enemyColor: PieceColor,
+        movedPieceAfter: Piece
+    ): MoveInsight {
+        val attackedEnemy = findPrimaryAttackedEnemy(previousState, nextState, moverColor, move, movedPieceAfter)
+        val pinnedEnemy = findNewlyPinnedEnemyPiece(previousState, nextState, enemyColor)
+        val openedAlly = findOpenedFriendlySlider(previousState, nextState, moverColor, move)
+
+        // 1. Delivers checkmate
+        if (nextState.status is GameStatus.Checkmate) {
+            return MoveInsight(ReasonKind.CHECKMATE)
+        }
+        // 2. Escapes check
+        if (previousState.status is GameStatus.Check) {
+            return MoveInsight(ReasonKind.ESCAPE_CHECK, targetPiece = attackedEnemy)
+        }
+        // 3. Gives check
+        if (nextState.status is GameStatus.Check) {
+            return MoveInsight(ReasonKind.GIVE_CHECK, targetPiece = attackedEnemy)
+        }
+        // 4. Promotes a pawn
+        if (move.promotion != null) {
+            return MoveInsight(ReasonKind.PROMOTION, targetPiece = attackedEnemy)
+        }
+        // 5. Castles to protect king
+        if (move.isCastling) {
+            return MoveInsight(ReasonKind.CASTLING, targetPiece = attackedEnemy)
+        }
+        // 6. Captures an enemy piece
+        if (move.isCapture && move.capturedPiece != null) {
+            return MoveInsight(ReasonKind.CAPTURE, targetPiece = attackedEnemy)
+        }
+        // 7. Pins an enemy piece against its king
+        if (pinnedEnemy != null) {
+            return MoveInsight(ReasonKind.PIN, targetPiece = attackedEnemy, pinnedPiece = pinnedEnemy)
+        }
+        // 8. Escapes an enemy attack
+        if (didEscapeAttack(previousState, nextState, moverColor, enemyColor, move)) {
+            return MoveInsight(ReasonKind.ESCAPE_ATTACK, targetPiece = attackedEnemy)
+        }
+        // 9. Attacks a valuable enemy piece (prefer non-pawn or undefended targets first)
+        if (attackedEnemy != null &&
+            (attackedEnemy.type != PieceType.PAWN || isSquareUndefended(nextState, enemyColor, attackedEnemy))
+        ) {
+            return MoveInsight(ReasonKind.ATTACK_PIECE, targetPiece = attackedEnemy)
+        }
+        // 10. Defends a threatened friendly piece
+        val defendedAlly = findNewlyDefendedThreatenedAlly(previousState, nextState, moverColor, enemyColor, move, movedPieceAfter)
+        if (defendedAlly != null) {
+            return MoveInsight(ReasonKind.DEFEND_PIECE, targetPiece = attackedEnemy, allyPiece = defendedAlly)
+        }
+        // 11. Opens a path for a friendly bishop, queen, or rook
+        if (openedAlly != null) {
+            return MoveInsight(ReasonKind.OPEN_PATH, targetPiece = attackedEnemy, openedPiece = openedAlly)
+        }
+        // 12. Attacks a defended pawn if no higher tactical goal
+        if (attackedEnemy != null) {
+            return MoveInsight(ReasonKind.ATTACK_PIECE, targetPiece = attackedEnemy)
+        }
+        // 13. Controls or claims space in the centre
+        if (controlsCentre(nextState, move, movedPieceAfter)) {
+            return MoveInsight(ReasonKind.CONTROL_CENTRE)
+        }
+        // 14. Brings a minor piece off its starting rank
+        val backRank = if (moverColor == PieceColor.WHITE) 0 else 7
+        if ((move.piece.type == PieceType.KNIGHT || move.piece.type == PieceType.BISHOP) && move.from.rank == backRank) {
+            return MoveInsight(ReasonKind.DEVELOP_PIECE)
+        }
+        // 15. General positional improvement
+        return MoveInsight(ReasonKind.IMPROVE_POSITION)
+    }
+
+    private fun buildMoveSentence(move: ChessMove, lang: AppLanguage): String {
+        val color = ChessStrings.colorCapitalized(move.piece.color, lang)
+        val piece = ChessStrings.pieceTypeName(move.piece.type, lang)
+        val from = if (lang == AppLanguage.HINDI) {
+            ChessStrings.squareSpoken(move.from, AppLanguage.HINDI)
+        } else {
+            move.from.toAlgebraic()
+        }
+        val to = if (lang == AppLanguage.HINDI) {
+            ChessStrings.squareSpoken(move.to, AppLanguage.HINDI)
+        } else {
+            move.to.toAlgebraic()
+        }
+
+        return when (lang) {
+            AppLanguage.ENGLISH -> when {
+                move.isCastleKingSide -> "$color castles kingside, king from $from to $to."
+                move.isCastleQueenSide -> "$color castles queenside, king from $from to $to."
+                else -> "$color $piece from $from to $to."
+            }
+            AppLanguage.HINDI -> when {
+                move.isCastleKingSide -> "$color ने राजा की तरफ़ कैसलिंग की, राजा $from से $to पर गया।"
+                move.isCastleQueenSide -> "$color ने रानी की तरफ़ कैसलिंग की, राजा $from से $to पर गया।"
+                else -> "$color $piece $from से $to पर गया।"
+            }
+        }
+    }
+
+    private fun buildReasonSentence(
+        move: ChessMove,
+        movedPieceAfter: Piece,
+        moverColor: PieceColor,
+        enemyColor: PieceColor,
+        insight: MoveInsight,
+        lang: AppLanguage
+    ): String {
+        val enemyName = ChessStrings.colorName(enemyColor, lang)
+        val movedType = ChessStrings.pieceTypeName(movedPieceAfter.type, lang)
+
+        return when (lang) {
+            AppLanguage.ENGLISH -> when (insight.reason) {
+                ReasonKind.CHECKMATE ->
+                    "Because it delivers checkmate and wins the game."
+                ReasonKind.ESCAPE_CHECK ->
+                    "Because it gets the king out of check."
+                ReasonKind.GIVE_CHECK ->
+                    "Because it puts the $enemyName king in check."
+                ReasonKind.PROMOTION -> {
+                    val promo = ChessStrings.pieceTypeName(move.promotion ?: PieceType.QUEEN, lang)
+                    "Because it turns the pawn into a strong $promo."
+                }
+                ReasonKind.CASTLING ->
+                    "Because it moves the king to safety and brings out the rook."
+                ReasonKind.CAPTURE -> {
+                    val captured = ChessStrings.pieceTypeName(move.capturedPiece?.type ?: PieceType.PAWN, lang)
+                    if (move.isEnPassant) {
+                        "Because it captures the $enemyName pawn en passant."
+                    } else {
+                        "Because it captures the $enemyName $captured."
+                    }
+                }
+                ReasonKind.PIN -> {
+                    val pinned = ChessStrings.pieceTypeName(insight.pinnedPiece?.type ?: PieceType.KNIGHT, lang)
+                    "Because it pins the $enemyName $pinned to the king."
+                }
+                ReasonKind.ESCAPE_ATTACK ->
+                    "Because it moves the $movedType out of danger."
+                ReasonKind.ATTACK_PIECE -> {
+                    val target = ChessStrings.pieceTypeName(insight.targetPiece?.type ?: PieceType.PAWN, lang)
+                    "Because it attacks the $enemyName $target."
+                }
+                ReasonKind.DEFEND_PIECE -> {
+                    val ally = ChessStrings.pieceTypeName(insight.allyPiece?.type ?: PieceType.PAWN, lang)
+                    "Because it defends the threatened $ally."
+                }
+                ReasonKind.OPEN_PATH -> {
+                    val opened = ChessStrings.pieceTypeName(insight.openedPiece?.type ?: PieceType.BISHOP, lang)
+                    "Because it opens a path for the $opened."
+                }
+                ReasonKind.CONTROL_CENTRE ->
+                    if (move.piece.type == PieceType.PAWN) {
+                        "Because it takes more space in the centre."
+                    } else {
+                        "Because it controls the centre of the board."
+                    }
+                ReasonKind.DEVELOP_PIECE ->
+                    "Because it brings the $movedType into the game."
+                ReasonKind.IMPROVE_POSITION ->
+                    "Because it improves the position of this $movedType."
+            }
+
+            AppLanguage.HINDI -> when (insight.reason) {
+                ReasonKind.CHECKMATE ->
+                    "क्योंकि इससे शह और मात होती है और खेल जीत लिया गया।"
+                ReasonKind.ESCAPE_CHECK ->
+                    "क्योंकि यह राजा को शह से बाहर निकालता है।"
+                ReasonKind.GIVE_CHECK ->
+                    "क्योंकि यह $enemyName राजा को शह देता है।"
+                ReasonKind.PROMOTION -> {
+                    val promo = ChessStrings.pieceTypeName(move.promotion ?: PieceType.QUEEN, lang)
+                    "क्योंकि यह प्यादे को मज़बूत $promo बना देता है।"
+                }
+                ReasonKind.CASTLING ->
+                    "क्योंकि यह राजा को सुरक्षित करता है और हाथी को खेल में लाता है।"
+                ReasonKind.CAPTURE -> {
+                    val captured = ChessStrings.pieceTypeName(move.capturedPiece?.type ?: PieceType.PAWN, lang)
+                    if (move.isEnPassant) {
+                        "क्योंकि यह $enemyName प्यादे को एन पासां से मारता है।"
+                    } else {
+                        "क्योंकि यह $enemyName $captured को मारता है।"
+                    }
+                }
+                ReasonKind.PIN -> {
+                    val pinned = ChessStrings.pieceTypeName(insight.pinnedPiece?.type ?: PieceType.KNIGHT, lang)
+                    "क्योंकि यह $enemyName $pinned को राजा के सामने पिन करता है।"
+                }
+                ReasonKind.ESCAPE_ATTACK ->
+                    "क्योंकि यह $movedType को ख़तरे से बाहर निकालता है।"
+                ReasonKind.ATTACK_PIECE -> {
+                    val target = ChessStrings.pieceTypeName(insight.targetPiece?.type ?: PieceType.PAWN, lang)
+                    "क्योंकि यह $enemyName $target पर हमला करता है।"
+                }
+                ReasonKind.DEFEND_PIECE -> {
+                    val ally = ChessStrings.pieceTypeName(insight.allyPiece?.type ?: PieceType.PAWN, lang)
+                    "क्योंकि यह ख़तरे में पड़े $ally की रक्षा करता है।"
+                }
+                ReasonKind.OPEN_PATH -> {
+                    val opened = ChessStrings.pieceTypeName(insight.openedPiece?.type ?: PieceType.BISHOP, lang)
+                    "क्योंकि यह $opened के लिए रास्ता खोलता है।"
+                }
+                ReasonKind.CONTROL_CENTRE ->
+                    if (move.piece.type == PieceType.PAWN) {
+                        "क्योंकि यह बीच में ज़्यादा जगह बनाता है।"
+                    } else {
+                        "क्योंकि यह बोर्ड के बीच पर नियंत्रण लेता है।"
+                    }
+                ReasonKind.DEVELOP_PIECE ->
+                    "क्योंकि यह $movedType को खेल में आगे लाता है।"
+                ReasonKind.IMPROVE_POSITION ->
+                    "क्योंकि यह इस $movedType की स्थिति को बेहतर बनाता है।"
+            }
+        }
+    }
+
+    private fun buildNextSentence(
+        move: ChessMove,
+        movedPieceAfter: Piece,
+        nextState: ChessState,
+        moverColor: PieceColor,
+        enemyColor: PieceColor,
+        insight: MoveInsight,
+        lang: AppLanguage
+    ): String {
+        val enemyName = ChessStrings.colorName(enemyColor, lang)
+
+        return when (lang) {
+            AppLanguage.ENGLISH -> when {
+                nextState.status is GameStatus.Checkmate ->
+                    "The game is over."
+                nextState.status is GameStatus.Stalemate ||
+                    nextState.status is GameStatus.DrawInsufficientMaterial ||
+                    nextState.status is GameStatus.DrawFiftyMove ->
+                    "The game ends in a draw."
+                nextState.status is GameStatus.Check ->
+                    "Now the $enemyName king has to escape check."
+                insight.pinnedPiece != null -> {
+                    val pinned = ChessStrings.pieceTypeName(insight.pinnedPiece.type, lang)
+                    "Now the $enemyName $pinned cannot move freely."
+                }
+                insight.targetPiece != null -> {
+                    val target = ChessStrings.pieceTypeName(insight.targetPiece.type, lang)
+                    if (pieceValue(insight.targetPiece.type) > pieceValue(movedPieceAfter.type) ||
+                        isSquareUndefended(nextState, enemyColor, insight.targetPiece)
+                    ) {
+                        "Now the $enemyName $target has to move away."
+                    } else {
+                        "Now the $enemyName $target is under attack."
+                    }
+                }
+                movedPieceAfter.type == PieceType.PAWN &&
+                    ((moverColor == PieceColor.WHITE && move.to.rank == 6) ||
+                        (moverColor == PieceColor.BLACK && move.to.rank == 1)) ->
+                    "Now this pawn is ready to promote next turn."
+                insight.openedPiece != null -> {
+                    val opened = ChessStrings.pieceTypeName(insight.openedPiece.type, lang)
+                    "Now the $opened can move out into the game."
+                }
+                ChessEngine.isSquareAttacked(nextState.board, move.to, enemyColor) ->
+                    "Now $enemyName may try to capture back or trade."
+                else ->
+                    "Now $enemyName has to respond and build its position."
+            }
+
+            AppLanguage.HINDI -> when {
+                nextState.status is GameStatus.Checkmate ->
+                    "खेल समाप्त हो गया है।"
+                nextState.status is GameStatus.Stalemate ||
+                    nextState.status is GameStatus.DrawInsufficientMaterial ||
+                    nextState.status is GameStatus.DrawFiftyMove ->
+                    "खेल ड्रॉ पर समाप्त होता है।"
+                nextState.status is GameStatus.Check ->
+                    "अब $enemyName राजा को शह से बचना होगा।"
+                insight.pinnedPiece != null -> {
+                    val pinned = ChessStrings.pieceTypeName(insight.pinnedPiece.type, lang)
+                    "अब $enemyName $pinned आज़ादी से नहीं चल सकता।"
+                }
+                insight.targetPiece != null -> {
+                    val target = ChessStrings.pieceTypeName(insight.targetPiece.type, lang)
+                    if (pieceValue(insight.targetPiece.type) > pieceValue(movedPieceAfter.type) ||
+                        isSquareUndefended(nextState, enemyColor, insight.targetPiece)
+                    ) {
+                        "अब $enemyName $target को हटना होगा।"
+                    } else {
+                        "अब $enemyName $target पर हमला है।"
+                    }
+                }
+                movedPieceAfter.type == PieceType.PAWN &&
+                    ((moverColor == PieceColor.WHITE && move.to.rank == 6) ||
+                        (moverColor == PieceColor.BLACK && move.to.rank == 1)) ->
+                    "अब यह प्यादा अगली चाल में प्रमोट होने के लिए तैयार है।"
+                insight.openedPiece != null -> {
+                    val opened = ChessStrings.pieceTypeName(insight.openedPiece.type, lang)
+                    "अब $opened खेल में आगे निकल सकता है।"
+                }
+                ChessEngine.isSquareAttacked(nextState.board, move.to, enemyColor) ->
+                    "अब $enemyName बदले में मोहरा मारने की कोशिश कर सकता है।"
+                else ->
+                    "अब $enemyName को जवाब देकर अपनी स्थिति बनानी होगी।"
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Real Board Position Detectors
+    // ------------------------------------------------------------------------
+
+    private fun findPrimaryAttackedEnemy(
+        previousState: ChessState,
+        nextState: ChessState,
+        moverColor: PieceColor,
+        move: ChessMove,
+        movedPieceAfter: Piece
+    ): Piece? {
+        val enemyColor = moverColor.opposite()
+        val directAttacks = squaresAttackedByPieceAt(nextState.board, move.to, movedPieceAfter)
+
+        // Include newly discovered attacks on enemy pieces after vacating move.from.
+        val candidates = mutableListOf<Pair<Square, Piece>>()
+        for (sq in directAttacks) {
+            val target = nextState.pieceAt(sq)
+            if (target != null && target.color == enemyColor && target.type != PieceType.KING) {
+                candidates.add(sq to target)
+            }
+        }
+        for (idx in 0 until 64) {
+            val sq = Square(idx / 8, idx % 8)
+            val target = nextState.pieceAt(sq) ?: continue
+            if (target.color != enemyColor || target.type == PieceType.KING) continue
+            if (candidates.any { it.first == sq }) continue
+            val wasAttacked = ChessEngine.isSquareAttacked(previousState.board, sq, moverColor)
+            val nowAttacked = ChessEngine.isSquareAttacked(nextState.board, sq, moverColor)
+            if (!wasAttacked && nowAttacked) {
+                candidates.add(sq to target)
+            }
+        }
+
+        if (candidates.isEmpty()) return null
+        return candidates.maxWithOrNull(
+            compareBy<Pair<Square, Piece>>(
+                { pieceValue(it.second.type) },
+                { if (!ChessEngine.isSquareAttacked(nextState.board, it.first, enemyColor)) 1 else 0 }
+            )
+        )?.second
+    }
+
+    private fun isSquareUndefended(state: ChessState, defenderColor: PieceColor, targetPiece: Piece): Boolean {
+        for (idx in 0 until 64) {
+            val sq = Square(idx / 8, idx % 8)
+            if (state.pieceAt(sq) == targetPiece &&
+                !ChessEngine.isSquareAttacked(state.board, sq, defenderColor)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun findNewlyPinnedEnemyPiece(
+        previousState: ChessState,
+        nextState: ChessState,
+        enemyColor: PieceColor
+    ): Piece? {
+        val prevPinned = ChessEngine.findPinnedSquares(previousState.board, enemyColor)
+        val nextPinned = ChessEngine.findPinnedSquares(nextState.board, enemyColor)
+        val newlyPinned = nextPinned - prevPinned
+        return newlyPinned
+            .mapNotNull { nextState.pieceAt(it) }
+            .maxByOrNull { pieceValue(it.type) }
+    }
+
+    private fun didEscapeAttack(
+        previousState: ChessState,
+        nextState: ChessState,
+        moverColor: PieceColor,
+        enemyColor: PieceColor,
+        move: ChessMove
+    ): Boolean {
+        val wasAttacked = ChessEngine.isSquareAttacked(previousState.board, move.from, enemyColor)
+        if (!wasAttacked) return false
+        val stillAttacked = ChessEngine.isSquareAttacked(nextState.board, move.to, enemyColor)
+        if (!stillAttacked) return true
+        val wasDefended = ChessEngine.isSquareAttacked(previousState.board, move.from, moverColor)
+        val nowDefended = ChessEngine.isSquareAttacked(nextState.board, move.to, moverColor)
+        return !wasDefended && nowDefended
+    }
+
+    private fun findNewlyDefendedThreatenedAlly(
+        previousState: ChessState,
+        nextState: ChessState,
+        moverColor: PieceColor,
+        enemyColor: PieceColor,
+        move: ChessMove,
+        movedPieceAfter: Piece
+    ): Piece? {
+        val defendedByMoved = squaresAttackedByPieceAt(nextState.board, move.to, movedPieceAfter)
+        val candidates = mutableListOf<Piece>()
+        for (sq in defendedByMoved) {
+            if (sq == move.to) continue
+            val ally = nextState.pieceAt(sq) ?: continue
+            if (ally.color != moverColor || ally.type == PieceType.KING) continue
+            val wasThreatened = ChessEngine.isSquareAttacked(previousState.board, sq, enemyColor)
+            val isStillThreatened = ChessEngine.isSquareAttacked(nextState.board, sq, enemyColor)
+            if (wasThreatened && isStillThreatened) {
+                candidates.add(ally)
+            }
+        }
+        return candidates.maxByOrNull { pieceValue(it.type) }
+    }
+
+    private fun findOpenedFriendlySlider(
+        previousState: ChessState,
+        nextState: ChessState,
+        moverColor: PieceColor,
+        move: ChessMove
+    ): Piece? {
+        val opened = mutableListOf<Pair<Piece, Int>>()
+        for (idx in 0 until 64) {
+            val sq = Square(idx / 8, idx % 8)
+            if (sq == move.from || sq == move.to) continue
+            val piece = previousState.pieceAt(sq) ?: continue
+            if (piece.color != moverColor) continue
+            if (piece.type != PieceType.BISHOP && piece.type != PieceType.ROOK && piece.type != PieceType.QUEEN) {
+                continue
+            }
+            if (nextState.pieceAt(sq) != piece) continue
+
+            val beforeReach = squaresAttackedByPieceAt(previousState.board, sq, piece)
+            // Only count sliders whose ray actually stopped on move.from before the move.
+            if (move.from !in beforeReach) continue
+            val afterReach = squaresAttackedByPieceAt(nextState.board, sq, piece)
+            val gain = (afterReach - beforeReach).size
+            if (gain >= 2) {
+                opened.add(piece to gain)
+            }
+        }
+        // Prefer bishops first (e.g. e2->e3 opening the bishop), then rook, then queen.
+        return opened.maxWithOrNull(
+            compareBy<Pair<Piece, Int>>(
+                {
+                    when (it.first.type) {
+                        PieceType.BISHOP -> 3
+                        PieceType.ROOK -> 2
+                        PieceType.QUEEN -> 1
+                        else -> 0
+                    }
+                },
+                { it.second }
+            )
+        )?.first
+    }
+
+    private fun controlsCentre(
+        nextState: ChessState,
+        move: ChessMove,
+        movedPieceAfter: Piece
+    ): Boolean {
+        if (move.to in CENTRE_SQUARES) return true
+        val attacked = squaresAttackedByPieceAt(nextState.board, move.to, movedPieceAfter)
+        if (attacked.any { it in CENTRE_SQUARES }) return true
+        return move.piece.type == PieceType.PAWN && move.to in EXTENDED_CENTRE_SQUARES
+    }
+
+    private fun squaresAttackedByPieceAt(board: List<Piece?>, sq: Square, piece: Piece): Set<Square> {
+        val result = mutableSetOf<Square>()
+        when (piece.type) {
+            PieceType.PAWN -> {
+                val dr = if (piece.color == PieceColor.WHITE) 1 else -1
+                for (df in intArrayOf(-1, 1)) {
+                    val r = sq.rank + dr
+                    val f = sq.file + df
+                    if (Square.isValid(r, f)) result.add(Square(r, f))
+                }
+            }
+            PieceType.KNIGHT -> {
+                val offsets = arrayOf(
+                    2 to 1, 2 to -1, -2 to 1, -2 to -1,
+                    1 to 2, 1 to -2, -1 to 2, -1 to -2
+                )
+                for ((dr, df) in offsets) {
+                    val r = sq.rank + dr
+                    val f = sq.file + df
+                    if (Square.isValid(r, f)) result.add(Square(r, f))
+                }
+            }
+            PieceType.BISHOP -> addRayAttacks(board, sq, BISHOP_DIRS, result)
+            PieceType.ROOK -> addRayAttacks(board, sq, ROOK_DIRS, result)
+            PieceType.QUEEN -> {
+                addRayAttacks(board, sq, BISHOP_DIRS, result)
+                addRayAttacks(board, sq, ROOK_DIRS, result)
+            }
+            PieceType.KING -> {
+                for (dr in -1..1) {
+                    for (df in -1..1) {
+                        if (dr == 0 && df == 0) continue
+                        val r = sq.rank + dr
+                        val f = sq.file + df
+                        if (Square.isValid(r, f)) result.add(Square(r, f))
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun addRayAttacks(
+        board: List<Piece?>,
+        sq: Square,
+        dirs: Array<Pair<Int, Int>>,
+        out: MutableSet<Square>
+    ) {
+        for ((dr, df) in dirs) {
+            var r = sq.rank + dr
+            var f = sq.file + df
+            while (Square.isValid(r, f)) {
+                val next = Square(r, f)
+                out.add(next)
+                if (board[r * 8 + f] != null) break
+                r += dr
+                f += df
+            }
+        }
+    }
+
+    private fun pieceValue(type: PieceType): Int = when (type) {
+        PieceType.PAWN -> 1
+        PieceType.KNIGHT -> 3
+        PieceType.BISHOP -> 3
+        PieceType.ROOK -> 5
+        PieceType.QUEEN -> 9
+        PieceType.KING -> 100
+    }
+
+    private val ROOK_DIRS = arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+    private val BISHOP_DIRS = arrayOf(1 to 1, 1 to -1, -1 to 1, -1 to -1)
+}
