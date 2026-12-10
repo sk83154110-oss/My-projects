@@ -324,8 +324,9 @@ object ChessEngine {
     fun formatMoveAnnouncement(
         move: ChessMove,
         nextState: ChessState,
-        lang: AppLanguage = AppLanguage.ENGLISH
-    ): String = ChessStrings.formatMoveAnnouncement(move, nextState, lang)
+        lang: AppLanguage = AppLanguage.ENGLISH,
+        includeTurnSuffix: Boolean = true
+    ): String = ChessStrings.formatMoveAnnouncement(move, nextState, lang, includeTurnSuffix)
 
     /** Formats all remaining pieces for one color into short spoken sentences. */
     fun describePiecesForColor(
@@ -352,7 +353,7 @@ object ChessEngine {
             }
         if (piece.color != state.turn) {
             return if (lang == AppLanguage.HINDI) {
-                "अवैध चाल। अभी ${ChessStrings.turnToMove(state.turn, lang)}"
+                "अवैध चाल। अभी ${ChessStrings.colorPossessive(state.turn, lang)} चाल है।"
             } else {
                 "Illegal move. It is ${state.turn.label}'s turn."
             }
@@ -360,7 +361,8 @@ object ChessEngine {
         val target = state.pieceAt(to)
         if (target != null && target.color == piece.color) {
             return if (lang == AppLanguage.HINDI) {
-                "अवैध चाल। ${ChessStrings.squareSpoken(to, lang)} पर आपका अपना ${ChessStrings.pieceTypeName(target.type, lang)} है।"
+                val ownPhrase = if (ChessStrings.isFeminineHindi(target.type)) "आपकी अपनी" else "आपका अपना"
+                "अवैध चाल। ${ChessStrings.squareSpoken(to, lang)} पर $ownPhrase ${ChessStrings.pieceTypeName(target.type, lang)} है।"
             } else {
                 "Illegal move. ${to.toSpoken()} has your own ${target.type.label}."
             }

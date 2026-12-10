@@ -14,6 +14,7 @@ data class AudioFeedbackEvent(
     val cue: SoundCue? = null,
     val forceRepeat: Boolean = false,
     val followUpSpeech: String? = null,
+    val trailingSpeech: String? = null,
     val completionId: Long? = null,
     val stopOnly: Boolean = false
 )
@@ -250,15 +251,17 @@ class ChessAudioController(
         }
 
         val followUp = event.followUpSpeech?.takeIf { it.isNotBlank() }
+        val trailing = event.trailingSpeech?.takeIf { it.isNotBlank() }
         val completionId = event.completionId
         if (followUp != null) {
-            // Wait briefly for the short move sound to finish, then speak move + explanation in order.
+            // Wait briefly for the short move sound to finish, then speak move -> explanation -> next turn in order.
             val delayAfterSoundMs = if (event.cue != null) 380L else 0L
             val runnable = Runnable {
                 pendingRunnable = null
                 speakWithFollowUp(
                     primary = event.speech,
                     followUp = followUp,
+                    trailing = trailing,
                     completionId = completionId
                 )
             }
@@ -310,8 +313,13 @@ class ChessAudioController(
         }
     }
 
-    /** Speaks the normal move announcement first, then queues the move explanation without overlap. */
-    private fun speakWithFollowUp(primary: String, followUp: String, completionId: Long?) {
+    /** Speaks move -> explanation -> optional trailing turn announcement in strict order without overlap. */
+    private fun speakWithFollowUp(
+        primary: String,
+        followUp: String,
+        trailing: String?,
+        completionId: Long?
+    ) {
         val engine = tts
         if (!ttsReady || engine == null) {
             if (completionId != null) {
@@ -326,7 +334,7 @@ class ChessAudioController(
         }
 
         activeCompletionId = completionId
-        lastSpokenText = followUp
+        lastSpokenText = trailing ?: followUp
         lastSpokenAtMs = System.currentTimeMillis()
         try {
             val baseId = System.nanoTime()
@@ -337,10 +345,16 @@ class ChessAudioController(
             val finalUtteranceId = if (completionId != null) {
                 "$SEQ_UTTERANCE_PREFIX$completionId"
             } else {
-                "chess_explain_$baseId"
+                "chess_final_$baseId"
             }
             val queueMode = if (primary.isNotBlank()) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
-            val queued = engine.speak(followUp, queueMode, null, finalUtteranceId)
+            val queued = if (!trailing.isNullOrBlank()) {
+                engine.speak(followUp, queueMode, null, "chess_explain_$baseId")
+                engine.playSilentUtterance(300L, TextToSpeech.QUEUE_ADD, "chess_turn_gap_$baseId")
+                engine.speak(trailing, TextToSpeech.QUEUE_ADD, null, finalUtteranceId)
+            } else {
+                engine.speak(followUp, queueMode, null, finalUtteranceId)
+            }
             if (queued != TextToSpeech.SUCCESS && completionId != null) {
                 activeCompletionId = null
                 notifySequenceCompleted(completionId)

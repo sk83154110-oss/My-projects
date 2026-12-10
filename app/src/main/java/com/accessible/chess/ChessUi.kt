@@ -2027,7 +2027,9 @@ internal fun buildSquareContentDescription(
         val parts = mutableListOf<String>()
         parts.add(ChessStrings.squareSpoken(square, AppLanguage.HINDI))
         parts.add(if (piece != null) ChessStrings.pieceName(piece, AppLanguage.HINDI) else "खाली")
-        if (isSelected) parts.add("चुना हुआ")
+        if (isSelected) {
+            parts.add(if (piece != null && ChessStrings.isFeminineHindi(piece.type)) "चुनी हुई" else "चुना हुआ")
+        }
         if (isLegalTarget) {
             parts.add("वैध चाल")
             if (isCaptureTarget) parts.add("मारें")

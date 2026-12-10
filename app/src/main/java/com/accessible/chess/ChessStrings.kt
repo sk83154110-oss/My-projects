@@ -151,9 +151,19 @@ object ChessStrings {
 
     private val HINDI_FILES = arrayOf("ए", "बी", "सी", "डी", "ई", "एफ़", "जी", "एच")
 
+    /** Returns true when a chess piece is grammatically feminine in Hindi (only the queen). */
+    fun isFeminineHindi(type: PieceType): Boolean = type == PieceType.QUEEN
+
+    /** Side name in nominative (doer) form: "सफ़ेद" / "काला". */
     fun colorName(color: PieceColor, lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH -> color.label
         AppLanguage.HINDI -> if (color == PieceColor.WHITE) "सफ़ेद" else "काला"
+    }
+
+    /** Side name in Hindi oblique form before postpositions (को, की, का, के, ने, पर) and oblique nouns. */
+    fun colorOblique(color: PieceColor, lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH -> color.label
+        AppLanguage.HINDI -> if (color == PieceColor.WHITE) "सफ़ेद" else "काले"
     }
 
     fun colorCapitalized(color: PieceColor, lang: AppLanguage): String = when (lang) {
@@ -163,7 +173,7 @@ object ChessStrings {
 
     fun colorPossessive(color: PieceColor, lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH -> "${color.label}'s"
-        AppLanguage.HINDI -> if (color == PieceColor.WHITE) "सफ़ेद की" else "काले की"
+        AppLanguage.HINDI -> "${colorOblique(color, lang)} की"
     }
 
     fun pieceTypeName(type: PieceType, lang: AppLanguage, plural: Boolean = false): String = when (lang) {
@@ -178,8 +188,38 @@ object ChessStrings {
         }
     }
 
-    fun pieceName(piece: Piece, lang: AppLanguage): String =
-        "${colorName(piece.color, lang)} ${pieceTypeName(piece.type, lang)}"
+    /** Singular Hindi piece noun in oblique form before postpositions (को, पर, ने, की, के). */
+    fun pieceTypeObliqueHindi(type: PieceType): String = when (type) {
+        PieceType.KING -> "राजा"
+        PieceType.QUEEN -> "रानी"
+        PieceType.ROOK -> "हाथी"
+        PieceType.BISHOP -> "ऊँट"
+        PieceType.KNIGHT -> "घोड़े"
+        PieceType.PAWN -> "प्यादे"
+    }
+
+    /** Nominative piece name with gender-matched Hindi color ("काली रानी", "काला घोड़ा", "सफ़ेद रानी"). */
+    fun pieceName(piece: Piece, lang: AppLanguage): String = when (lang) {
+        AppLanguage.ENGLISH -> "${colorName(piece.color, lang)} ${pieceTypeName(piece.type, lang)}"
+        AppLanguage.HINDI -> {
+            val colorWord = if (piece.color == PieceColor.BLACK && isFeminineHindi(piece.type)) {
+                "काली"
+            } else {
+                colorName(piece.color, lang)
+            }
+            "$colorWord ${pieceTypeName(piece.type, lang)}"
+        }
+    }
+
+    /** Oblique Hindi piece name before postpositions ("काले घोड़े", "काले प्यादे", "काली रानी", "सफ़ेद राजा"). */
+    fun pieceNameObliqueHindi(piece: Piece): String {
+        return if (isFeminineHindi(piece.type)) {
+            val colorWord = if (piece.color == PieceColor.WHITE) "सफ़ेद" else "काली"
+            "$colorWord रानी"
+        } else {
+            "${colorOblique(piece.color, AppLanguage.HINDI)} ${pieceTypeObliqueHindi(piece.type)}"
+        }
+    }
 
     fun squareSpoken(square: Square, lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH -> square.toSpoken()
@@ -197,26 +237,26 @@ object ChessStrings {
 
     fun turnToMove(color: PieceColor, lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH -> "${color.capitalized()} to move."
-        AppLanguage.HINDI -> "${colorPossessive(color, lang)} चाल।"
+        AppLanguage.HINDI -> "अब ${colorPossessive(color, lang)} चाल है।"
     }
 
     fun twoPlayersStart(lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH -> "Two players. New game. White to move."
-        AppLanguage.HINDI -> "दो खिलाड़ी। नया खेल। सफ़ेद की चाल।"
+        AppLanguage.HINDI -> "दो खिलाड़ी। नया खेल। अब सफ़ेद की चाल है।"
     }
 
     fun vsComputerStart(humanColor: PieceColor, difficulty: AiDifficulty, lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH ->
             "Play versus computer, ${difficulty.label}. You play ${humanColor.label}. White to move."
         AppLanguage.HINDI ->
-            "कंप्यूटर के साथ खेल, ${difficultyName(difficulty, lang)} स्तर। आप ${colorName(humanColor, lang)} खेल रहे हैं। सफ़ेद की चाल।"
+            "कंप्यूटर के साथ खेल, ${difficultyName(difficulty, lang)} स्तर। आप ${colorName(humanColor, lang)} खेल रहे हैं। अब सफ़ेद की चाल है।"
     }
 
     fun demoStarted(level: Int, userSide: PieceColor, lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH ->
             "Computer versus computer demo, level $level. You chose ${userSide.label}. White to move."
         AppLanguage.HINDI ->
-            "कंप्यूटर बनाम कंप्यूटर डेमो, स्तर $level। आपने ${colorName(userSide, lang)} चुना। सफ़ेद की चाल।"
+            "कंप्यूटर बनाम कंप्यूटर डेमो, स्तर $level। आपने ${colorName(userSide, lang)} चुना। अब सफ़ेद की चाल है।"
     }
 
     fun patternDemoStarted(pattern: DemoPattern, userSide: PieceColor, turn: PieceColor, lang: AppLanguage): String = when (pattern) {
@@ -244,7 +284,7 @@ object ChessStrings {
         AppLanguage.ENGLISH ->
             "The pawn moved two squares and landed beside ${capturingColor.label}'s pawn. En passant capture is now legal on the very next move."
         AppLanguage.HINDI ->
-            "प्यादा दो खाने आगे चलकर ${colorName(capturingColor, lang)} प्यादे के ठीक बगल में रुका। अब अगली ही चाल में एन पासां से मारना वैध है।"
+            "प्यादा दो खाने आगे चलकर ${colorOblique(capturingColor, lang)} प्यादे के ठीक बगल में रुका। अब अगली ही चाल में एन पासां से मारना वैध है।"
     }
 
     fun enPassantDemoCaptureSuffix(lang: AppLanguage): String = when (lang) {
@@ -301,7 +341,7 @@ object ChessStrings {
         AppLanguage.ENGLISH ->
             "Illegal move. ${square.toSpoken()} has a ${piece.spokenName()}. It is ${turn.label}'s turn."
         AppLanguage.HINDI ->
-            "अवैध चाल। ${squareSpoken(square, lang)} पर ${pieceName(piece, lang)} है। अभी ${turnToMove(turn, lang)}"
+            "अवैध चाल। ${squareSpoken(square, lang)} पर ${pieceName(piece, lang)} है। अभी ${colorPossessive(turn, lang)} चाल है।"
     }
 
     fun pieceSelected(piece: Piece, square: Square, legalTargetCount: Int, lang: AppLanguage): String = when (lang) {
@@ -319,7 +359,8 @@ object ChessStrings {
                 1 -> "1 वैध चाल।"
                 else -> "$legalTargetCount वैध चालें।"
             }
-            "${squareSpoken(square, lang)} पर ${pieceName(piece, lang)} चुना गया। $moves"
+            val selectedVerb = if (isFeminineHindi(piece.type)) "चुनी गई" else "चुना गया"
+            "${squareSpoken(square, lang)} पर ${pieceName(piece, lang)} $selectedVerb। $moves"
         }
     }
 
@@ -330,7 +371,8 @@ object ChessStrings {
         }
         AppLanguage.HINDI -> {
             val name = if (piece != null) pieceName(piece, lang) else "मोहरा"
-            "${squareSpoken(square, lang)} से $name हटाया गया।"
+            val deselectedVerb = if (piece != null && isFeminineHindi(piece.type)) "हटाई गई" else "हटाया गया"
+            "${squareSpoken(square, lang)} से $name $deselectedVerb।"
         }
     }
 
@@ -417,7 +459,10 @@ object ChessStrings {
 
     fun puzzleHint(piece: Piece, from: Square, lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH -> "Hint. Move your ${piece.spokenName()} on ${from.toSpoken()}."
-        AppLanguage.HINDI -> "संकेत। ${squareSpoken(from, lang)} पर अपना ${pieceName(piece, lang)} चलें।"
+        AppLanguage.HINDI -> {
+            val possessive = if (isFeminineHindi(piece.type)) "अपनी" else "अपना"
+            "संकेत। ${squareSpoken(from, lang)} पर $possessive ${pieceName(piece, lang)} चलें।"
+        }
     }
 
     fun noHintAvailable(lang: AppLanguage): String = when (lang) {
@@ -434,7 +479,12 @@ object ChessStrings {
         }
     }
 
-    fun formatMoveAnnouncement(move: ChessMove, nextState: ChessState, lang: AppLanguage): String = when (lang) {
+    fun formatMoveAnnouncement(
+        move: ChessMove,
+        nextState: ChessState,
+        lang: AppLanguage,
+        includeTurnSuffix: Boolean = true
+    ): String = when (lang) {
         AppLanguage.ENGLISH -> {
             val movePhrase = buildString {
                 val actor = move.piece.spokenName().replaceFirstChar { it.uppercase() }
@@ -460,10 +510,18 @@ object ChessStrings {
                 is GameStatus.Stalemate -> "Stalemate. The game is a draw."
                 is GameStatus.DrawInsufficientMaterial -> "Draw by insufficient material."
                 is GameStatus.DrawFiftyMove -> "Draw by the fifty move rule."
-                is GameStatus.Check -> "Check! ${nextState.turn.capitalized()} to move."
-                is GameStatus.Active -> "${nextState.turn.capitalized()} to move."
+                is GameStatus.Check -> if (includeTurnSuffix) {
+                    "Check! ${nextState.turn.capitalized()} to move."
+                } else {
+                    "Check!"
+                }
+                is GameStatus.Active -> if (includeTurnSuffix) {
+                    "${nextState.turn.capitalized()} to move."
+                } else {
+                    ""
+                }
             }
-            "$movePhrase $statusPhrase"
+            if (statusPhrase.isNotEmpty()) "$movePhrase $statusPhrase" else movePhrase
         }
         AppLanguage.HINDI -> {
             val movePhrase = buildString {
@@ -472,18 +530,19 @@ object ChessStrings {
                 val toSq = squareSpoken(move.to, lang)
                 when {
                     move.isCastleKingSide ->
-                        append("${colorName(move.piece.color, lang)} ने राजा की तरफ़ कैसलिंग की, राजा $fromSq से $toSq")
+                        append("${colorOblique(move.piece.color, lang)} ने राजा की तरफ़ कैसलिंग की, राजा $fromSq से $toSq")
                     move.isCastleQueenSide ->
-                        append("${colorName(move.piece.color, lang)} ने रानी की तरफ़ कैसलिंग की, राजा $fromSq से $toSq")
+                        append("${colorOblique(move.piece.color, lang)} ने रानी की तरफ़ कैसलिंग की, राजा $fromSq से $toSq")
                     else ->
                         append("$actor $fromSq से $toSq")
                 }
                 if (move.capturedPiece != null) {
-                    append(", ${pieceName(move.capturedPiece, lang)} मारा")
+                    append(", ${pieceNameObliqueHindi(move.capturedPiece)} को मारा")
                     if (move.isEnPassant) append(" एन पासां से")
                 }
                 if (move.promotion != null) {
-                    append(", ${pieceTypeName(move.promotion, lang)} बना")
+                    val becameVerb = if (isFeminineHindi(move.promotion)) "बनी" else "बना"
+                    append(", ${pieceTypeName(move.promotion, lang)} $becameVerb")
                 }
                 append("।")
             }
@@ -492,10 +551,18 @@ object ChessStrings {
                 is GameStatus.Stalemate -> "स्टेलमेट। खेल बराबरी पर छूटा।"
                 is GameStatus.DrawInsufficientMaterial -> "अपर्याप्त मोहरों के कारण ड्रॉ।"
                 is GameStatus.DrawFiftyMove -> "पचास चाल नियम से ड्रॉ।"
-                is GameStatus.Check -> "शह! ${turnToMove(nextState.turn, lang)}"
-                is GameStatus.Active -> turnToMove(nextState.turn, lang)
+                is GameStatus.Check -> if (includeTurnSuffix) {
+                    "शह! ${turnToMove(nextState.turn, lang)}"
+                } else {
+                    "शह!"
+                }
+                is GameStatus.Active -> if (includeTurnSuffix) {
+                    turnToMove(nextState.turn, lang)
+                } else {
+                    ""
+                }
             }
-            "$movePhrase $statusPhrase"
+            if (statusPhrase.isNotEmpty()) "$movePhrase $statusPhrase" else movePhrase
         }
     }
 
@@ -527,7 +594,7 @@ object ChessStrings {
                 parts.joinToString(" ")
             }
             AppLanguage.HINDI -> {
-                val parts = mutableListOf("${colorName(color, lang)} मोहरे।")
+                val parts = mutableListOf("${colorOblique(color, lang)} मोहरे।")
                 for ((type, squares) in grouped) {
                     if (squares.isEmpty()) continue
                     val coords = squares.joinToString(", ") { squareSpoken(it, lang) }

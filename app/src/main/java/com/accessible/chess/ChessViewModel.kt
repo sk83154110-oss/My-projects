@@ -1363,7 +1363,13 @@ class ChessViewModel @JvmOverloads constructor(
         val previousState = current.gameState
         val nextState = ChessEngine.applyMove(previousState, move)
         val updatedHistory = current.history + previousState
-        val baseAnnouncement = ChessEngine.formatMoveAnnouncement(move, nextState, lang)
+        val shouldExplainMove = current.mode is GameMode.Demo && current.moveExplanationEnabled
+        val baseAnnouncement = ChessEngine.formatMoveAnnouncement(
+            move = move,
+            nextState = nextState,
+            lang = lang,
+            includeTurnSuffix = !shouldExplainMove
+        )
         val announcement = if (!extraAnnouncementSuffix.isNullOrBlank()) {
             "$baseAnnouncement $extraAnnouncementSuffix"
         } else {
@@ -1374,11 +1380,16 @@ class ChessViewModel @JvmOverloads constructor(
         } else {
             ""
         }
-        val shouldExplainMove = current.mode is GameMode.Demo && current.moveExplanationEnabled
         val moveExplanation = if (shouldExplainMove) {
             ChessMoveExplainer.explainMove(previousState, move, nextState, lang)
         } else {
             ""
+        }
+        // Speak the next side's turn only after the move explanation finishes.
+        val trailingTurnSpeech = if (shouldExplainMove && moveExplanation.isNotBlank() && !nextState.status.isGameOver) {
+            ChessStrings.turnToMove(nextState.turn, lang)
+        } else {
+            null
         }
         val cue = soundCueForMove(previousState, move, nextState, current.mode)
 
@@ -1391,6 +1402,12 @@ class ChessViewModel @JvmOverloads constructor(
             }
         }
 
+        val fullAnnouncement = listOfNotNull(
+            announcement.takeIf { it.isNotBlank() },
+            moveExplanation.takeIf { it.isNotBlank() },
+            trailingTurnSpeech
+        ).joinToString(" ")
+
         _uiState.update {
             it.copy(
                 gameState = nextState,
@@ -1401,7 +1418,7 @@ class ChessViewModel @JvmOverloads constructor(
                 gameEndExplanation = gameEndExplanation,
                 currentMoveExplanation = moveExplanation,
                 isComputerThinking = false,
-                lastAnnouncement = announcement
+                lastAnnouncement = fullAnnouncement
             )
         }
         _audioEvents.tryEmit(
@@ -1410,6 +1427,7 @@ class ChessViewModel @JvmOverloads constructor(
                 cue = cue,
                 forceRepeat = false,
                 followUpSpeech = moveExplanation.takeIf { it.isNotBlank() },
+                trailingSpeech = trailingTurnSpeech,
                 completionId = completionId
             )
         )

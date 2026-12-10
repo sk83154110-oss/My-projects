@@ -808,4 +808,95 @@ class ChessUpgradeTest {
         assertEquals("", fastVm.uiState.value.currentMoveExplanation)
         assertTrue("No follow-up explanation speech when switch is off", fastEvents.all { it.followUpSpeech == null })
     }
+
+    @Test
+    fun hindiGrammarAgreesWithPieceGenderAndSideForms() {
+        // 1. White queen giving check uses feminine "गई", "देती है", and oblique "काले राजा को".
+        val queenCheckPos = ChessEngine.fromFen("4k3/8/8/8/8/8/3Q4/4K3 w - - 0 1")
+        val qCheckMove = ChessEngine.legalMovesFrom(queenCheckPos, sq("d2")).first { it.to == sq("e2") }
+        val afterQCheck = ChessEngine.applyMove(queenCheckPos, qCheckMove)
+        val qCheckHi = ChessMoveExplainer.explainMove(queenCheckPos, qCheckMove, afterQCheck, AppLanguage.HINDI)
+        assertTrue("Expected feminine 'रानी ... गई': $qCheckHi", qCheckHi.contains("सफ़ेद रानी डी 2 से ई 2 पर गई।"))
+        assertFalse("Must never say 'रानी गया': $qCheckHi", qCheckHi.contains("गया"))
+        assertTrue("Expected feminine check verb 'देती है' and 'काले राजा को': $qCheckHi", qCheckHi.contains("काले राजा को शह देती है।"))
+        assertTrue("Expected 'अब काले राजा को': $qCheckHi", qCheckHi.contains("अब काले राजा को शह से बचना होगा।"))
+
+        // 2. Black queen moving uses "काली रानी ... गई।" and never "काली को" or "काला को".
+        val blackQueenPos = ChessEngine.fromFen("4k3/3q4/8/8/8/8/8/4K3 b - - 0 1")
+        val bqMove = ChessEngine.legalMovesFrom(blackQueenPos, sq("d7")).first { it.to == sq("c6") }
+        val afterBq = ChessEngine.applyMove(blackQueenPos, bqMove)
+        val bqHi = ChessMoveExplainer.explainMove(blackQueenPos, bqMove, afterBq, AppLanguage.HINDI)
+        assertTrue("Expected 'काली रानी ... गई': $bqHi", bqHi.contains("काली रानी डी 7 से सी 6 पर गई।"))
+        assertFalse(bqHi.contains("काला को") || bqHi.contains("काली को"))
+
+        // 3. Masculine knight moving uses "गया" and oblique "काले" (never "काला को" or "काली को").
+        val knightPos = ChessEngine.fromFen("4k3/p7/8/8/8/8/1N6/4K3 w - - 0 1")
+        val knMove = ChessEngine.legalMovesFrom(knightPos, sq("b2")).first { it.to == sq("a4") }
+        val afterKn = ChessEngine.applyMove(knightPos, knMove)
+        val knHi = ChessMoveExplainer.explainMove(knightPos, knMove, afterKn, AppLanguage.HINDI)
+        assertTrue("Expected masculine 'घोड़ा ... गया': $knHi", knHi.contains("सफ़ेद घोड़ा बी 2 से ए 4 पर गया।"))
+        assertTrue("Expected 'अब काले को' before postposition: $knHi", knHi.contains("अब काले को"))
+        assertFalse("Must never say 'काला को': $knHi", knHi.contains("काला को"))
+        assertFalse("Must never say 'काली को': $knHi", knHi.contains("काली को"))
+
+        // 4. Turn announcements & selection/promotion verbs agree with gender and oblique case.
+        assertEquals("अब काले की चाल है।", ChessStrings.turnToMove(PieceColor.BLACK, AppLanguage.HINDI))
+        assertEquals("अब सफ़ेद की चाल है।", ChessStrings.turnToMove(PieceColor.WHITE, AppLanguage.HINDI))
+        assertTrue(ChessStrings.pieceSelected(Piece(PieceColor.BLACK, PieceType.QUEEN), sq("d8"), 2, AppLanguage.HINDI).contains("काली रानी चुनी गई"))
+        assertTrue(ChessStrings.pieceSelected(Piece(PieceColor.BLACK, PieceType.KNIGHT), sq("g8"), 2, AppLanguage.HINDI).contains("काला घोड़ा चुना गया"))
+    }
+
+    @Test
+    fun demoAnnouncementOrderSpeaksMoveThenExplanationThenNextTurn() = runTest(testDispatcher) {
+        // Hindi mode with Move explanation ON: speech = move only, followUp = explanation, trailing = "अब काले की चाल है।"
+        val vm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 50L,
+            awaitSpeechCompletionInDemo = true,
+            explanationGapMs = 3500L
+        )
+        vm.onLanguageUpdated(
+            language = AppLanguage.HINDI,
+            activeVoiceName = null,
+            supportsHindi = true
+        )
+        assertTrue(vm.uiState.value.moveExplanationEnabled)
+
+        val events = mutableListOf<AudioFeedbackEvent>()
+        val job = launch { vm.audioEvents.collect { events.add(it) } }
+
+        vm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+        advanceTimeBy(60L)
+        vm.stopDemo()
+        advanceUntilIdle()
+        job.cancel()
+
+        val moveEvent = events.last { it.completionId != null }
+        assertFalse(
+            "Primary move speech must NOT announce next turn before explanation: ${moveEvent.speech}",
+            moveEvent.speech.contains("की चाल") || moveEvent.speech.contains("to move")
+        )
+        assertNotNull("Move explanation must be spoken second", moveEvent.followUpSpeech)
+        assertEquals("अब काले की चाल है।", moveEvent.trailingSpeech)
+
+        // When Move explanation is OFF: turn suffix stays in primary speech and trailingSpeech is null.
+        val offVm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 50L
+        )
+        offVm.setMoveExplanationEnabled(false)
+        val offEvents = mutableListOf<AudioFeedbackEvent>()
+        val offJob = launch { offVm.audioEvents.collect { offEvents.add(it) } }
+        offVm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+        advanceTimeBy(60L)
+        offVm.stopDemo()
+        advanceUntilIdle()
+        offJob.cancel()
+
+        val offMoveEvent = offEvents.last { it.speech.contains("to move") }
+        assertNull(offMoveEvent.followUpSpeech)
+        assertNull(offMoveEvent.trailingSpeech)
+    }
 }
