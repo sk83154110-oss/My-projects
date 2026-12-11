@@ -782,6 +782,7 @@ private fun CustomSoundOptionItem(
 internal fun DemoSetupScreen(
     selectedSide: PieceColor,
     selectedLevel: Int,
+    selectedLanguage: AppLanguage = AppLanguage.ENGLISH,
     onSelectSide: (PieceColor) -> Unit,
     onSelectLevel: (Int) -> Unit,
     onStartDemo: () -> Unit,
@@ -789,6 +790,12 @@ internal fun DemoSetupScreen(
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+
+    val headingTitle = if (selectedLanguage == AppLanguage.HINDI) {
+        "कंप्यूटर बनाम कंप्यूटर"
+    } else {
+        "Computer vs Computer"
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -810,7 +817,7 @@ internal fun DemoSetupScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 ScreenBackHeader(
-                    title = "Computer vs computer demo",
+                    title = headingTitle,
                     backTag = "demo_setup_back",
                     onBack = onBack
                 )
@@ -843,50 +850,23 @@ internal fun DemoSetupScreen(
                     )
                 }
 
-                Text(
-                    text = "Level (1 to 10)",
-                    color = HighContrastPalette.AccentGold,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() }
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (rowLevels in listOf(1..5, 6..10)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            for (level in rowLevels) {
-                                val isSelected = selectedLevel == level
-                                Button(
-                                    onClick = { onSelectLevel(level) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(
-                                        width = if (isSelected) 3.dp else 2.dp,
-                                        color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
-                                    ),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface,
-                                        contentColor = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary
-                                    ),
-                                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 56.dp)
-                                        .testTag("demo_level_$level")
-                                        .semantics { selected = isSelected }
-                                ) {
-                                    Text(
-                                        text = "$level",
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                            }
-                        }
+                // Single dropdown for levels 1..10 so TalkBack users swipe once instead of ten times.
+                AccessibleDropdownSection(
+                    headingText = "Level (1 to 10)",
+                    currentValue = "Level $selectedLevel",
+                    dropdownTag = "demo_level_dropdown",
+                    items = (1..10).map { level ->
+                        DropdownOption(
+                            id = level.toString(),
+                            label = "Level $level",
+                            isSelected = level == selectedLevel,
+                            tag = "demo_level_$level"
+                        )
+                    },
+                    onItemSelected = { id ->
+                        id.toIntOrNull()?.let(onSelectLevel)
                     }
-                }
+                )
 
                 Button(
                     onClick = onStartDemo,
@@ -907,7 +887,7 @@ internal fun DemoSetupScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Start demo",
+                        text = "Start game",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold
                     )

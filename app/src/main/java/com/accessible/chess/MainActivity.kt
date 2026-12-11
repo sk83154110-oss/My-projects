@@ -223,6 +223,7 @@ class MainActivity : ComponentActivity() {
                     onResumeDemo = viewModel::resumeDemo,
                     onStopDemo = viewModel::stopDemo,
                     onHint = viewModel::requestPuzzleHint,
+                    onGameHint = viewModel::requestGameHint,
                     onNextPuzzle = viewModel::nextPuzzle,
                     onToggleMoveExplanation = { enabled ->
                         settingsStorage.saveMoveExplanationEnabled(enabled)

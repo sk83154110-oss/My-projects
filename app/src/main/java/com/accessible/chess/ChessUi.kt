@@ -204,6 +204,7 @@ fun AccessibleChessApp(
     onResumeDemo: () -> Unit,
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
+    onGameHint: () -> Unit = {},
     onNextPuzzle: () -> Unit,
     onToggleMoveExplanation: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
@@ -212,6 +213,7 @@ fun AccessibleChessApp(
 ) {
     when (val screen = uiState.screen) {
         AppScreen.Start -> StartModeScreen(
+            selectedLanguage = uiState.selectedLanguage,
             returnFocusMode = uiState.returnFocusMode,
             onReturnFocusHandled = onReturnFocusHandled,
             onStartTwoPlayers = onStartTwoPlayers,
@@ -231,6 +233,7 @@ fun AccessibleChessApp(
         AppScreen.DemoSetup -> DemoSetupScreen(
             selectedSide = uiState.setupDemoSide,
             selectedLevel = uiState.setupDemoLevel,
+            selectedLanguage = uiState.selectedLanguage,
             onSelectSide = onSelectDemoSide,
             onSelectLevel = onSelectDemoLevel,
             onStartDemo = onConfirmStartDemo,
@@ -286,6 +289,7 @@ fun AccessibleChessApp(
             onResumeDemo = onResumeDemo,
             onStopDemo = onStopDemo,
             onHint = onHint,
+            onGameHint = onGameHint,
             onNextPuzzle = onNextPuzzle
         )
     }
@@ -306,6 +310,7 @@ fun AccessibleChessApp(
 
 @Composable
 private fun StartModeScreen(
+    selectedLanguage: AppLanguage,
     returnFocusMode: StartModeKey?,
     onReturnFocusHandled: () -> Unit,
     onStartTwoPlayers: () -> Unit,
@@ -466,7 +471,7 @@ private fun StartModeScreen(
             )
 
             ModeCardButton(
-                title = "Computer vs computer demo",
+                title = if (selectedLanguage == AppLanguage.HINDI) "कंप्यूटर बनाम कंप्यूटर" else "Computer vs Computer",
                 icon = Icons.Rounded.AutoAwesome,
                 accentColor = HighContrastPalette.AccentGreen,
                 tag = "mode_demo",
@@ -805,6 +810,7 @@ private fun ChessBoardScreen(
     onResumeDemo: () -> Unit,
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
+    onGameHint: () -> Unit = {},
     onNextPuzzle: () -> Unit
 ) {
     BackHandler {
@@ -896,10 +902,13 @@ private fun ChessBoardScreen(
                         }
                         ControlsGrid(
                             canUndo = uiState.canUndo,
+                            showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
+                            hintLabel = if (uiState.selectedLanguage == AppLanguage.HINDI) "हिंट" else "Hint",
                             onNewGame = onNewGame,
                             onUndo = onUndo,
                             onRepeat = onRepeat,
-                            onReadMyPieces = onReadMyPieces
+                            onReadMyPieces = onReadMyPieces,
+                            onHint = onGameHint
                         )
                     }
                 }
@@ -956,10 +965,13 @@ private fun ChessBoardScreen(
 
                     ControlsGrid(
                         canUndo = uiState.canUndo,
+                        showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
+                        hintLabel = if (uiState.selectedLanguage == AppLanguage.HINDI) "हिंट" else "Hint",
                         onNewGame = onNewGame,
                         onUndo = onUndo,
                         onRepeat = onRepeat,
                         onReadMyPieces = onReadMyPieces,
+                        onHint = onGameHint,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 560.dp)
@@ -1300,7 +1312,7 @@ private fun TopModeBar(
         is GameMode.TwoPlayers -> "Two players"
         is GameMode.VsComputer -> "Vs Computer (${mode.difficulty.label}) · ${mode.humanColor.capitalized()}"
         is GameMode.Demo -> {
-            val base = mode.pattern?.barLabel ?: "Demo · Level ${mode.level}"
+            val base = mode.pattern?.barLabel ?: "Computer vs Computer · Level ${mode.level}"
             val side = mode.userSide.capitalized()
             when {
                 uiState.isDemoRunning -> "$base · $side"
@@ -1798,16 +1810,31 @@ private fun PieceDisc(
 @Composable
 private fun ControlsGrid(
     canUndo: Boolean,
+    showHint: Boolean,
+    hintLabel: String,
     onNewGame: () -> Unit,
     onUndo: () -> Unit,
     onRepeat: () -> Unit,
     onReadMyPieces: () -> Unit,
+    onHint: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (showHint) {
+            ControlActionButton(
+                label = hintLabel,
+                icon = Icons.Rounded.Lightbulb,
+                onClick = onHint,
+                containerColor = HighContrastPalette.SurfaceElevated,
+                contentColor = HighContrastPalette.TextPrimary,
+                borderColor = HighContrastPalette.AccentGold,
+                tag = "control_live_hint",
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)

@@ -1,3 +1,1 @@
-Fixed Hindi grammar across spoken and written announcements so piece gender and side names agree naturally.
-Fixed the Computer vs Computer announcement order so the next side's turn is announced after the move explanation finishes.
-Updated release notes to plain English for easier reading.
+Added a Hint button in games, a cleaner level menu, and more natural Hindi move explanations.

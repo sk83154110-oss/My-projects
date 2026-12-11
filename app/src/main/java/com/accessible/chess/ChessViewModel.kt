@@ -148,6 +148,7 @@ class ChessViewModel @JvmOverloads constructor(
     val audioEvents: SharedFlow<AudioFeedbackEvent> = _audioEvents.asSharedFlow()
 
     private var engineJob: Job? = null
+    private var hintJob: Job? = null
     private var updateJob: Job? = null
     private var hasRunLaunchUpdateCheck: Boolean = false
     private var nextSpeechCompletionId: Long = 1L
@@ -873,6 +874,54 @@ class ChessViewModel @JvmOverloads constructor(
         emitFeedback(hint, null, forceRepeat = true)
     }
 
+    /**
+     * Speaks the engine's best move and position-based reason for the active side
+     * in Vs Computer and Two Players modes. Demo and Puzzles modes are unchanged.
+     */
+    fun requestGameHint() {
+        val cur = _uiState.value
+        val difficulty = when (val mode = cur.mode) {
+            is GameMode.VsComputer -> mode.difficulty
+            is GameMode.TwoPlayers -> AiDifficulty.HARD
+            else -> return
+        }
+        if (cur.gameState.status.isGameOver) {
+            val message = ChessStrings.gameAlreadyOver(lang)
+            recordAnnouncement(message)
+            emitFeedback(message, null, forceRepeat = true)
+            return
+        }
+        if (cur.isComputerThinking) {
+            val message = ChessStrings.waitForComputer(lang)
+            recordAnnouncement(message)
+            emitFeedback(message, null, forceRepeat = true)
+            return
+        }
+
+        val state = cur.gameState
+        val recentPositionKeys = (cur.history + state).groupingBy { it.positionKey() }.eachCount()
+
+        hintJob?.cancel()
+        hintJob = viewModelScope.launch {
+            val bestMove = withContext(computeDispatcher) {
+                ChessAi.chooseMove(state, difficulty, recentPositionKeys)
+            }
+            val latest = _uiState.value
+            if (!isActive || latest.gameState != state || latest.isComputerThinking) return@launch
+            if (bestMove == null) {
+                val message = ChessStrings.noHintAvailable(lang)
+                recordAnnouncement(message)
+                emitFeedback(message, null, forceRepeat = true)
+                return@launch
+            }
+            val nextState = ChessEngine.applyMove(state, bestMove)
+            val reason = ChessMoveExplainer.explainMoveReason(state, bestMove, nextState, lang)
+            val message = ChessStrings.liveGameHint(bestMove, nextState, reason, lang)
+            recordAnnouncement(message)
+            emitFeedback(message, null, forceRepeat = true)
+        }
+    }
+
     // ------------------------------------------------------------------------
     // Board Interaction
     // ------------------------------------------------------------------------
@@ -1359,6 +1408,8 @@ class ChessViewModel @JvmOverloads constructor(
         move: ChessMove,
         extraAnnouncementSuffix: String? = null
     ): Pair<ChessState, CompletableDeferred<Unit>?> {
+        hintJob?.cancel()
+        hintJob = null
         val current = _uiState.value
         val previousState = current.gameState
         val nextState = ChessEngine.applyMove(previousState, move)
@@ -1469,6 +1520,8 @@ class ChessViewModel @JvmOverloads constructor(
     private fun cancelEngineJob() {
         engineJob?.cancel()
         engineJob = null
+        hintJob?.cancel()
+        hintJob = null
         if (pendingSpeechCompletions.isNotEmpty()) {
             pendingSpeechCompletions.values.forEach { it.cancel() }
             pendingSpeechCompletions.clear()

@@ -196,7 +196,7 @@ object ChessGameEndExplainer {
         AppLanguage.ENGLISH ->
             "Fifty consecutive moves were played by both sides without moving a pawn or capturing a piece. Advancing a pawn or making a capture earlier would have reset the count and avoided the draw."
         AppLanguage.HINDI ->
-            "दोनों पक्षों ने बिना कोई प्यादा चले या मोहरा मारे लगातार पचास चालें खेलीं। पहले कोई प्यादा चलने या मोहरा मारने से गिनती फिर से शुरू होती और ड्रॉ से बचा जा सकता था।"
+            "दोनों पक्षों ने बिना कोई प्यादा चले या मोहरा मारे लगातार पचास चालें खेलीं। पहले कोई प्यादा चलने या मोहरा मारने से गिनती फिर से शुरू हो जाती और ड्रॉ से बचा जा सकता था।"
     }
 
     /** Finds a legal move from [loserState] that prevents the opponent from delivering mate on the next move. */

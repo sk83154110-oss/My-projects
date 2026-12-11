@@ -818,7 +818,7 @@ class ChessUpgradeTest {
         val qCheckHi = ChessMoveExplainer.explainMove(queenCheckPos, qCheckMove, afterQCheck, AppLanguage.HINDI)
         assertTrue("Expected feminine 'रानी ... गई': $qCheckHi", qCheckHi.contains("सफ़ेद रानी डी 2 से ई 2 पर गई।"))
         assertFalse("Must never say 'रानी गया': $qCheckHi", qCheckHi.contains("गया"))
-        assertTrue("Expected feminine check verb 'देती है' and 'काले राजा को': $qCheckHi", qCheckHi.contains("काले राजा को शह देती है।"))
+        assertTrue("Expected completed past check verb 'दे दिया है' and 'काले राजा को': $qCheckHi", qCheckHi.contains("काले राजा को शह दे दिया है।"))
         assertTrue("Expected 'अब काले राजा को': $qCheckHi", qCheckHi.contains("अब काले राजा को शह से बचना होगा।"))
 
         // 2. Black queen moving uses "काली रानी ... गई।" and never "काली को" or "काला को".
@@ -898,5 +898,109 @@ class ChessUpgradeTest {
         val offMoveEvent = offEvents.last { it.speech.contains("to move") }
         assertNull(offMoveEvent.followUpSpeech)
         assertNull(offMoveEvent.trailingSpeech)
+    }
+
+    @Test
+    fun hindiMoveExplanationsUseCompletedPastTenseAndPresentContinuousForDefense() {
+        // 1. Open path (e2->e3) uses completed past tense "खोल दिया है।".
+        val start = ChessEngine.initialState()
+        val e2e3 = ChessEngine.legalMovesFrom(start, sq("e2")).first { it.to == sq("e3") }
+        val afterE3 = ChessEngine.applyMove(start, e2e3)
+        val e3Reason = ChessMoveExplainer.explainMoveReason(start, e2e3, afterE3, AppLanguage.HINDI)
+        assertEquals("क्योंकि यह ऊँट के लिए रास्ता खोल दिया है।", e3Reason)
+        assertTrue(ChessMoveExplainer.explainMove(start, e2e3, afterE3, AppLanguage.HINDI).contains(e3Reason))
+
+        // 2. Capture by queen uses completed past tense "मार दिया है।" (not "मारती है").
+        val capPos = ChessEngine.fromFen("4k3/8/8/3p4/8/8/3Q4/4K3 w - - 0 1")
+        val capMove = ChessEngine.legalMovesFrom(capPos, sq("d2")).first { it.to == sq("d5") }
+        val afterCap = ChessEngine.applyMove(capPos, capMove)
+        assertEquals(
+            "क्योंकि यह काले प्यादे को मार दिया है।",
+            ChessMoveExplainer.explainMoveReason(capPos, capMove, afterCap, AppLanguage.HINDI)
+        )
+
+        // 3. King escaping check uses completed past tense "निकल गया।".
+        val inCheck = ChessEngine.fromFen("4k3/8/8/8/8/8/4r3/4K3 w - - 0 1")
+        val escapeMove = ChessEngine.legalMovesFrom(inCheck, sq("e1")).first { it.to == sq("f1") }
+        val afterEscape = ChessEngine.applyMove(inCheck, escapeMove)
+        assertEquals(
+            "क्योंकि राजा शह से बाहर निकल गया।",
+            ChessMoveExplainer.explainMoveReason(inCheck, escapeMove, afterEscape, AppLanguage.HINDI)
+        )
+
+        // 4. Ongoing protection keeps present continuous "रक्षा कर रहा है।".
+        val defPos = ChessEngine.fromFen("4k3/8/8/3r4/8/3P4/8/4KB2 w - - 0 1")
+        val defMove = ChessEngine.legalMovesFrom(defPos, sq("f1")).first { it.to == sq("e2") }
+        val afterDef = ChessEngine.applyMove(defPos, defMove)
+        assertEquals(
+            "क्योंकि यह ख़तरे में पड़े प्यादे की रक्षा कर रहा है।",
+            ChessMoveExplainer.explainMoveReason(defPos, defMove, afterDef, AppLanguage.HINDI)
+        )
+
+        // 5. Centre control by knight b1->c3 produces exact Hindi suggestion + reason with Latin squares.
+        val nb1c3 = ChessEngine.legalMovesFrom(start, sq("b1")).first { it.to == sq("c3") }
+        val afterNc3 = ChessEngine.applyMove(start, nb1c3)
+        val nc3Reason = ChessMoveExplainer.explainMoveReason(start, nb1c3, afterNc3, AppLanguage.HINDI)
+        assertEquals("क्योंकि यह बोर्ड के बीच पर नियंत्रण ले लिया है।", nc3Reason)
+        assertEquals(
+            "सुझाव। घोड़ा b1 से c3 चलें। क्योंकि यह बोर्ड के बीच पर नियंत्रण ले लिया है।",
+            ChessStrings.liveGameHint(nb1c3, afterNc3, nc3Reason, AppLanguage.HINDI)
+        )
+    }
+
+    @Test
+    fun liveGameHintSpeaksBestMoveAndReasonAndHandlesThinkingAndGameOver() = runTest(testDispatcher) {
+        // 1. Two Players mode in Hindi: speaks suggestion with Latin squares + reason, replayable via Repeat.
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 500L, demoMoveIntervalOverrideMs = 50L)
+        vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
+        vm.startTwoPlayerGame()
+
+        val events = mutableListOf<AudioFeedbackEvent>()
+        val job = launch { vm.audioEvents.collect { events.add(it) } }
+        advanceUntilIdle()
+
+        vm.requestGameHint()
+        advanceUntilIdle()
+
+        val hintSpeech = events.last().speech
+        assertTrue("Hint must start with 'सुझाव।': $hintSpeech", hintSpeech.startsWith("सुझाव।"))
+        assertTrue("Hint must include reason starting with 'क्योंकि': $hintSpeech", hintSpeech.contains("क्योंकि"))
+        assertTrue(
+            "Hint must keep Latin algebraic squares: $hintSpeech",
+            Regex("[a-h][1-8] से [a-h][1-8]").containsMatchIn(hintSpeech)
+        )
+        assertEquals(hintSpeech, vm.uiState.value.lastAnnouncement)
+
+        // Repeat last announcement replays the exact hint speech.
+        vm.onRepeatLastAnnouncement()
+        advanceUntilIdle()
+        assertEquals(hintSpeech, events.last().speech)
+
+        // 2. Game over in Two Players: speaks existing game-over message, not a hint.
+        for ((from, to) in listOf("f2" to "f3", "e7" to "e5", "g2" to "g4", "d8" to "h4")) {
+            vm.onSquareTapped(sq(from))
+            vm.onSquareTapped(sq(to))
+        }
+        assertTrue(vm.uiState.value.gameState.status.isGameOver)
+        vm.requestGameHint()
+        advanceUntilIdle()
+        assertEquals(ChessStrings.gameAlreadyOver(AppLanguage.HINDI), events.last().speech)
+
+        // 3. Vs Computer while computer is thinking: speaks existing wait message.
+        vm.startVsComputerGame(humanColor = PieceColor.BLACK, difficulty = AiDifficulty.EASY)
+        assertTrue(vm.uiState.value.isComputerThinking)
+        vm.requestGameHint()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(ChessStrings.waitForComputer(AppLanguage.HINDI), events.last().speech)
+
+        // 4. Renamed Computer vs Computer announcement omits "Demo"/"डेमो", teaching demos keep it.
+        assertEquals(
+            "कंप्यूटर बनाम कंप्यूटर, स्तर 5। आपने सफ़ेद चुना। अब सफ़ेद की चाल है।",
+            ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.HINDI)
+        )
+        assertFalse(ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH).contains("demo", ignoreCase = true))
+        assertTrue(ChessStrings.patternDemoStarted(DemoPattern.CHECKMATE, PieceColor.WHITE, PieceColor.WHITE, AppLanguage.HINDI).contains("डेमो"))
+
+        job.cancel()
     }
 }

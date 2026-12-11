@@ -254,9 +254,9 @@ object ChessStrings {
 
     fun demoStarted(level: Int, userSide: PieceColor, lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH ->
-            "Computer versus computer demo, level $level. You chose ${userSide.label}. White to move."
+            "Computer vs Computer, level $level. You chose ${userSide.label}. White to move."
         AppLanguage.HINDI ->
-            "कंप्यूटर बनाम कंप्यूटर डेमो, स्तर $level। आपने ${colorName(userSide, lang)} चुना। अब सफ़ेद की चाल है।"
+            "कंप्यूटर बनाम कंप्यूटर, स्तर $level। आपने ${colorName(userSide, lang)} चुना। अब सफ़ेद की चाल है।"
     }
 
     fun patternDemoStarted(pattern: DemoPattern, userSide: PieceColor, turn: PieceColor, lang: AppLanguage): String = when (pattern) {
@@ -452,7 +452,7 @@ object ChessStrings {
             "Wrong move. $actor ${move.from.toSpoken()} to ${move.to.toSpoken()} $goal. Try again or tap Hint."
         }
         AppLanguage.HINDI -> {
-            val goal = if (remainingMoves == 1) "शह और मात नहीं है" else "दो चाल में शह और मात नहीं बनती"
+            val goal = if (remainingMoves == 1) "से शह और मात नहीं हुई" else "से दो चाल में शह और मात नहीं बनी"
             "गलत चाल। ${pieceName(move.piece, lang)} ${squareSpoken(move.from, lang)} से ${squareSpoken(move.to, lang)} $goal। फिर कोशिश करें या संकेत लें।"
         }
     }
@@ -462,6 +462,65 @@ object ChessStrings {
         AppLanguage.HINDI -> {
             val possessive = if (isFeminineHindi(piece.type)) "अपनी" else "अपना"
             "संकेत। ${squareSpoken(from, lang)} पर $possessive ${pieceName(piece, lang)} चलें।"
+        }
+    }
+
+    /** Formats a live-game hint suggestion with Latin coordinates and the position-based reason. */
+    fun liveGameHint(
+        move: ChessMove,
+        nextState: ChessState,
+        reason: String,
+        lang: AppLanguage
+    ): String {
+        val fromSq = move.from.toAlgebraic()
+        val toSq = move.to.toAlgebraic()
+        return when (lang) {
+            AppLanguage.ENGLISH -> {
+                val movePhrase = buildString {
+                    when {
+                        move.isCastleKingSide -> append("Castle kingside, king $fromSq to $toSq")
+                        move.isCastleQueenSide -> append("Castle queenside, king $fromSq to $toSq")
+                        else -> append("Move ${move.piece.type.label} from $fromSq to $toSq")
+                    }
+                    if (move.capturedPiece != null) {
+                        append(", captures ${move.capturedPiece.spokenName()}")
+                        if (move.isEnPassant) append(" en passant")
+                    }
+                    if (move.promotion != null) {
+                        append(", promotes to ${move.promotion.label}")
+                    }
+                    append(".")
+                }
+                val statusSuffix = when (nextState.status) {
+                    is GameStatus.Checkmate -> " Checkmate!"
+                    is GameStatus.Check -> " Check!"
+                    else -> ""
+                }
+                "Suggestion. $movePhrase$statusSuffix $reason"
+            }
+            AppLanguage.HINDI -> {
+                val movePhrase = buildString {
+                    when {
+                        move.isCastleKingSide -> append("राजा की तरफ़ कैसलिंग करें, राजा $fromSq से $toSq चलें")
+                        move.isCastleQueenSide -> append("रानी की तरफ़ कैसलिंग करें, राजा $fromSq से $toSq चलें")
+                        else -> append("${pieceTypeName(move.piece.type, lang)} $fromSq से $toSq चलें")
+                    }
+                    if (move.capturedPiece != null) {
+                        append(", ${pieceNameObliqueHindi(move.capturedPiece)} को मारें")
+                        if (move.isEnPassant) append(" एन पासां से")
+                    }
+                    if (move.promotion != null) {
+                        append(", ${pieceTypeName(move.promotion, lang)} बनाएं")
+                    }
+                    append("।")
+                }
+                val statusSuffix = when (nextState.status) {
+                    is GameStatus.Checkmate -> " शह और मात!"
+                    is GameStatus.Check -> " शह!"
+                    else -> ""
+                }
+                "सुझाव। $movePhrase$statusSuffix $reason"
+            }
         }
     }
 
