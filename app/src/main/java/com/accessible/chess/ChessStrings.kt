@@ -132,12 +132,74 @@ class SettingsStorage(context: Context) {
         prefs.edit().putBoolean(KEY_MOVE_EXPLANATION, enabled).apply()
     }
 
+    // ------------------------------------------------------------------------
+    // Background Music Settings Persistence
+    // ------------------------------------------------------------------------
+
+    fun loadBackgroundMusicEnabled(): Boolean = prefs.getBoolean(KEY_BG_MUSIC_ENABLED, false)
+
+    fun saveBackgroundMusicEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BG_MUSIC_ENABLED, enabled).apply()
+    }
+
+    fun loadBackgroundMusicVolume(): Int =
+        prefs.getInt(KEY_BG_MUSIC_VOLUME, BackgroundMusicPlayer.DEFAULT_VOLUME)
+            .coerceIn(BackgroundMusicPlayer.MIN_VOLUME, BackgroundMusicPlayer.MAX_VOLUME)
+
+    fun saveBackgroundMusicVolume(volume: Int) {
+        val clamped = volume.coerceIn(BackgroundMusicPlayer.MIN_VOLUME, BackgroundMusicPlayer.MAX_VOLUME)
+        prefs.edit().putInt(KEY_BG_MUSIC_VOLUME, clamped).apply()
+    }
+
+    fun loadBackgroundMusicTrackId(): String? =
+        prefs.getString(KEY_BG_MUSIC_TRACK_ID, null)?.takeIf { it.isNotBlank() }
+
+    fun saveBackgroundMusicTrackId(trackId: String?) {
+        prefs.edit().putString(KEY_BG_MUSIC_TRACK_ID, trackId.orEmpty()).apply()
+    }
+
+    fun loadBackgroundMusicTracks(): List<CustomSoundEntry> {
+        val raw = prefs.getString(KEY_BG_MUSIC_TRACKS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val uri = obj.optString("uri").takeIf { it.isNotBlank() } ?: continue
+                    val name = obj.optString("name", "Music track").ifBlank { "Music track" }
+                    add(CustomSoundEntry(id = id, uri = uri, displayName = name))
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveBackgroundMusicTracks(entries: List<CustomSoundEntry>) {
+        val arr = JSONArray()
+        for (entry in entries) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", entry.id)
+                    put("uri", entry.uri)
+                    put("name", entry.displayName)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_BG_MUSIC_TRACKS, arr.toString()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
         private const val KEY_ENGINE_PACKAGE = "tts_engine_package"
         private const val KEY_VOICE_NAME = "tts_voice_name"
         private const val KEY_MOVE_EXPLANATION = "move_explanation_enabled"
+        private const val KEY_BG_MUSIC_ENABLED = "bg_music_enabled"
+        private const val KEY_BG_MUSIC_VOLUME = "bg_music_volume"
+        private const val KEY_BG_MUSIC_TRACK_ID = "bg_music_track_id"
+        private const val KEY_BG_MUSIC_TRACKS = "bg_music_tracks"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }

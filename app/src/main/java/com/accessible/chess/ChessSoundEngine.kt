@@ -15,6 +15,7 @@ import kotlin.random.Random
 
 /** Customizable game sound events exposed in Settings -> Sounds. */
 enum class SoundEvent(val key: String, val label: String) {
+    GAME_START("game_start", "Game start"),
     PIECE_MOVE("piece_move", "Piece move"),
     PIECE_CAPTURE("piece_capture", "Piece capture"),
     EN_PASSANT("en_passant", "En passant"),
@@ -94,6 +95,13 @@ object ChessSoundSynthesizer {
     fun synthesizeEvent(event: SoundEvent, variantIndex: Int): ShortArray {
         val idx = variantIndex.coerceIn(0, SoundChoice.BUILT_IN_COUNT - 1)
         return when (event) {
+            SoundEvent.GAME_START -> when (idx) {
+                0 -> buildWoodGameStart()
+                1 -> buildHeavyWoodGameStart()
+                2 -> buildDigitalGameStart()
+                3 -> buildMarimbaGameStart()
+                else -> buildCrystalGameStart()
+            }
             SoundEvent.PIECE_MOVE -> when (idx) {
                 0 -> buildWoodMove()
                 1 -> buildHeavyWoodMove()
@@ -177,6 +185,50 @@ object ChessSoundSynthesizer {
     fun synthesizeStalemate(): ShortArray = buildStalemateCadence()
 
     fun synthesizeIllegal(): ShortArray = buildIllegalBuzz()
+
+    // ------------------------------------------------------------------------
+    // Game Start (bright inviting match-opening cues, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildWoodGameStart(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.44).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 195.0, overtoneFreq = 410.0, clickGain = 0.42, bodyGain = 0.60, decay = 40.0, seed = 811)
+        addBellTone(buf, startSec = 0.055, durationSec = 0.16, freq = 523.25, gain = 0.34, decay = 13.0) // C5
+        addBellTone(buf, startSec = 0.155, durationSec = 0.26, freq = 783.99, gain = 0.40, decay = 9.0)  // G5
+        return toPcm16(buf)
+    }
+
+    private fun buildHeavyWoodGameStart(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.50).toInt())
+        addWoodThock(buf, startSec = 0.005, bodyFreq = 138.0, overtoneFreq = 285.0, clickGain = 0.50, bodyGain = 0.78, decay = 32.0, seed = 812)
+        addBellTone(buf, startSec = 0.080, durationSec = 0.19, freq = 392.00, gain = 0.36, decay = 11.0) // G4
+        addBellTone(buf, startSec = 0.205, durationSec = 0.28, freq = 587.33, gain = 0.42, decay = 8.5)  // D5
+        return toPcm16(buf)
+    }
+
+    private fun buildDigitalGameStart(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.38).toInt())
+        addPureTone(buf, startSec = 0.005, durationSec = 0.095, freq = 587.33, gain = 0.42, decay = 18.0) // D5
+        addPureTone(buf, startSec = 0.115, durationSec = 0.095, freq = 880.00, gain = 0.44, decay = 18.0) // A5
+        addPureTone(buf, startSec = 0.225, durationSec = 0.145, freq = 1174.66, gain = 0.48, decay = 13.0) // D6
+        return toPcm16(buf)
+    }
+
+    private fun buildMarimbaGameStart(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.46).toInt())
+        addMarimbaHit(buf, startSec = 0.005, durationSec = 0.15, freq = 392.00, gain = 0.56, decay = 17.0) // G4
+        addMarimbaHit(buf, startSec = 0.105, durationSec = 0.15, freq = 493.88, gain = 0.58, decay = 16.0) // B4
+        addMarimbaHit(buf, startSec = 0.205, durationSec = 0.24, freq = 783.99, gain = 0.64, decay = 12.0) // G5
+        return toPcm16(buf)
+    }
+
+    private fun buildCrystalGameStart(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.52).toInt())
+        addBellTone(buf, startSec = 0.005, durationSec = 0.20, freq = 659.25, gain = 0.34, decay = 11.0) // E5
+        addBellTone(buf, startSec = 0.120, durationSec = 0.22, freq = 987.77, gain = 0.36, decay = 10.0) // B5
+        addBellTone(buf, startSec = 0.235, durationSec = 0.27, freq = 1318.51, gain = 0.42, decay = 8.0) // E6
+        return toPcm16(buf)
+    }
 
     // ------------------------------------------------------------------------
     // Piece Move (5 distinct sets)

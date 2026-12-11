@@ -33,7 +33,9 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -44,6 +46,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -59,13 +63,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 // ============================================================================
 // Settings Screen (Language, TTS Engine, Voice, Play Sample, Sounds)
@@ -355,13 +362,14 @@ internal fun SettingsScreen(
 }
 
 // ============================================================================
-// Dedicated Sound Settings Screen (All 11 Game Sound Events)
+// Dedicated Sound Settings Screen (Background Music + All 12 Game Sound Events)
 // ============================================================================
 
 @Composable
 internal fun SoundSettingsScreen(
     soundChoices: Map<SoundEvent, SoundChoice>,
     customSounds: Map<SoundEvent, List<CustomSoundEntry>>,
+    onOpenBackgroundMusicSettings: () -> Unit,
     onOpenSoundPicker: (SoundEvent) -> Unit,
     onBack: () -> Unit
 ) {
@@ -392,6 +400,47 @@ internal fun SoundSettingsScreen(
                     onBack = onBack
                 )
 
+                Button(
+                    onClick = onOpenBackgroundMusicSettings,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.SurfaceElevated,
+                        contentColor = HighContrastPalette.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 62.dp)
+                        .testTag("sound_settings_background_music")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LibraryMusic,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentCyan,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            text = "Background music settings",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (event in SoundEvent.entries) {
                         val choice = soundChoices[event] ?: SoundChoice.DEFAULT
@@ -407,6 +456,430 @@ internal fun SoundSettingsScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Background Music Settings Screen
+// (On/Off toggle, TalkBack Volume Slider 1..10, Play/Pause, Track List, Choose from file, Save)
+// ============================================================================
+
+@Composable
+internal fun BackgroundMusicSettingsScreen(
+    draftEnabled: Boolean,
+    draftVolume: Int,
+    draftSelectedTrackId: String?,
+    isPreviewPlaying: Boolean,
+    tracks: List<CustomSoundEntry>,
+    onToggleEnabled: (Boolean) -> Unit,
+    onVolumeChange: (Int) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onTapTrack: (String) -> Unit,
+    onRemoveTrack: (String) -> Unit,
+    onChooseFromFile: () -> Unit,
+    onSave: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    var removeRevealedId by remember(tracks) { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ScreenBackHeader(
+                    title = "Background music settings",
+                    backTag = "bg_music_back",
+                    onBack = onBack
+                )
+
+                // 1. On / Off toggle
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.SurfaceElevated,
+                    border = BorderStroke(
+                        width = 2.dp,
+                        color = if (draftEnabled) HighContrastPalette.AccentGold else HighContrastPalette.Border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .testTag("bg_music_toggle")
+                        .toggleable(
+                            value = draftEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleEnabled
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Background music",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = draftEnabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = HighContrastPalette.Background,
+                                checkedTrackColor = HighContrastPalette.AccentGold,
+                                uncheckedThumbColor = HighContrastPalette.TextPrimary,
+                                uncheckedTrackColor = HighContrastPalette.Surface,
+                                uncheckedBorderColor = HighContrastPalette.Border
+                            ),
+                            modifier = Modifier.clearAndSetSemantics {}
+                        )
+                    }
+                }
+
+                // 2. Volume slider 1 to 10 (TalkBack 1-finger swipe up/down increments/decrements by 1 step,
+                // double-tap-and-hold drag also works, announces "Volume X of 10").
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.SurfaceElevated,
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Volume $draftVolume of 10",
+                            color = HighContrastPalette.AccentGold,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.clearAndSetSemantics {}
+                        )
+                        Slider(
+                            value = draftVolume.toFloat(),
+                            onValueChange = { raw ->
+                                val step = raw.roundToInt().coerceIn(
+                                    BackgroundMusicPlayer.MIN_VOLUME,
+                                    BackgroundMusicPlayer.MAX_VOLUME
+                                )
+                                if (step != draftVolume) {
+                                    onVolumeChange(step)
+                                }
+                            },
+                            valueRange = BackgroundMusicPlayer.MIN_VOLUME.toFloat()..BackgroundMusicPlayer.MAX_VOLUME.toFloat(),
+                            steps = 8,
+                            colors = SliderDefaults.colors(
+                                thumbColor = HighContrastPalette.AccentGold,
+                                activeTrackColor = HighContrastPalette.AccentGold,
+                                inactiveTrackColor = HighContrastPalette.Surface,
+                                activeTickColor = HighContrastPalette.Background,
+                                inactiveTickColor = HighContrastPalette.TextSecondary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("bg_music_volume_slider")
+                                .semantics {
+                                    contentDescription = "Background music volume"
+                                    stateDescription = "Volume $draftVolume of 10"
+                                }
+                        )
+                    }
+                }
+
+                // 3. Play / Pause button
+                Button(
+                    onClick = onTogglePlayPause,
+                    enabled = tracks.isNotEmpty(),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        2.dp,
+                        if (tracks.isNotEmpty()) HighContrastPalette.AccentCyan else HighContrastPalette.Border
+                    ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.SurfaceElevated,
+                        contentColor = HighContrastPalette.TextPrimary,
+                        disabledContainerColor = HighContrastPalette.Surface,
+                        disabledContentColor = HighContrastPalette.TextSecondary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .testTag("bg_music_play_pause")
+                ) {
+                    Icon(
+                        imageVector = if (isPreviewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = if (tracks.isNotEmpty()) HighContrastPalette.AccentCyan else HighContrastPalette.TextSecondary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (isPreviewPlaying) "Pause" else "Play",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                // 4. User's track list
+                Text(
+                    text = "Tracks",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                if (tracks.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = HighContrastPalette.Surface,
+                        border = BorderStroke(1.dp, HighContrastPalette.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No tracks added yet. Tap Choose from file to add background music.",
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        tracks.forEachIndexed { idx, entry ->
+                            val isSelected = draftSelectedTrackId == entry.id
+                            val isPlayingThis = isSelected && isPreviewPlaying
+                            val isRemoveShown = removeRevealedId == entry.id
+
+                            BackgroundMusicTrackItem(
+                                trackIndex = idx + 1,
+                                fileName = entry.displayName,
+                                isSelected = isSelected,
+                                isPlaying = isPlayingThis,
+                                showRemoveButton = isRemoveShown,
+                                onClick = {
+                                    removeRevealedId = null
+                                    onTapTrack(entry.id)
+                                },
+                                onLongClick = {
+                                    removeRevealedId = if (isRemoveShown) null else entry.id
+                                },
+                                onRemove = {
+                                    removeRevealedId = null
+                                    onRemoveTrack(entry.id)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // 5. Choose from file button
+                Button(
+                    onClick = {
+                        removeRevealedId = null
+                        onChooseFromFile()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.SurfaceElevated,
+                        contentColor = HighContrastPalette.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .testTag("bg_music_choose_from_file")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AudioFile,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentCyan,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            text = "Choose from file",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // 6. Save button
+                Button(
+                    onClick = onSave,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.AccentGold,
+                        contentColor = HighContrastPalette.Background
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .testTag("bg_music_save")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Save,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Save",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BackgroundMusicTrackItem(
+    trackIndex: Int,
+    fileName: String,
+    isSelected: Boolean,
+    isPlaying: Boolean,
+    showRemoveButton: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val borderColor = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
+    val containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
+    val statusText = when {
+        isPlaying -> "Playing"
+        isSelected -> "Paused"
+        else -> null
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = containerColor,
+            border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 62.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .testTag("bg_music_track_$trackIndex")
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onLongClickLabel = "Show remove button"
+                )
+                .semantics {
+                    selected = isSelected
+                    if (statusText != null) {
+                        stateDescription = statusText
+                    }
+                }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = fileName,
+                        color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (statusText != null) {
+                        Text(
+                            text = statusText,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = HighContrastPalette.AccentGold,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        if (showRemoveButton) {
+            Button(
+                onClick = onRemove,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HighContrastPalette.AccentDanger,
+                    contentColor = HighContrastPalette.TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("bg_music_remove_$trackIndex")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Remove",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         }
     }

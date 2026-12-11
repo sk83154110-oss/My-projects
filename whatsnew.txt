@@ -1,1 +1,1 @@
-Fixed Hindi grammar in move explanations, kept the Computer vs Computer name in English, and gave sound settings their own page.
+Added background music with its own settings page, a game start sound, real difficulty levels, and a different opening every game.

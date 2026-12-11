@@ -5,11 +5,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-/** Offline AI difficulty levels mapped strictly to minimax search depth 1, 2, and 3. */
-enum class AiDifficulty(val label: String, val depth: Int, val description: String) {
-    EASY("Easy", 1, "Search depth 1"),
-    MEDIUM("Medium", 2, "Search depth 2"),
-    HARD("Hard", 3, "Search depth 3")
+/** Offline AI difficulty levels driven by the unified 10..100 strength scale. */
+enum class AiDifficulty(
+    val label: String,
+    val strength: Int,
+    val depth: Int,
+    val description: String
+) {
+    EASY("Easy", 25, 1, "Strength 25%"),
+    MEDIUM("Medium", 60, 2, "Strength 60%"),
+    HARD("Hard", 100, 3, "Strength 100%")
 }
 
 /** Educational demos for the computer-vs-computer demo mode. */
@@ -295,6 +300,60 @@ object ChessAi {
     private const val GOAL_SCORE = 90_000
     private const val INF = 1_000_000
 
+    private val openingHistoryLock = Any()
+    private val lastOpeningChoiceByKey = mutableMapOf<String, String>()
+    private val recentInitialOpenings = ArrayDeque<String>()
+
+    /**
+     * Curated classical opening book keyed by board positionKey().
+     * Built lazily from legal move sequences so every entry is guaranteed legal.
+     */
+    private val openingBook: Map<String, List<String>> by lazy { buildOpeningBook() }
+
+    /** Resets opening repetition memory (helpful for deterministic tests). */
+    internal fun resetOpeningHistory() {
+        synchronized(openingHistoryLock) {
+            lastOpeningChoiceByKey.clear()
+            recentInitialOpenings.clear()
+        }
+    }
+
+    /** Maps Computer vs Computer level 1..10 directly onto strength 10..100. */
+    fun strengthForDemoLevel(level: Int): Int = level.coerceIn(1, 10) * 10
+
+    /**
+     * Probability (0.0..0.85) of playing a random legal move instead of the searched move.
+     * Strictly decreasing from strength 10 (almost random) down to strength 100 (never random).
+     */
+    fun randomMoveProbabilityForStrength(strength: Int): Double {
+        val s = strength.coerceIn(10, 100)
+        if (s >= 100) return 0.0
+        val t = (100 - s) / 90.0
+        return (0.85 * t * t * (0.45 + 0.55 * t)).coerceIn(0.0, 0.85)
+    }
+
+    /** Search depth controlled monotonically by strength 10..100. */
+    fun searchDepthForStrength(strength: Int, nonKingPieceCount: Int = 30): Int {
+        val s = strength.coerceIn(10, 100)
+        return when {
+            s <= 30 -> 1
+            s <= 65 -> 2
+            s >= 100 && nonKingPieceCount <= 10 -> 4
+            else -> 3
+        }
+    }
+
+    /** Capture-only quiescence depth controlled monotonically by strength 10..100. */
+    fun quiescenceDepthForStrength(strength: Int): Int {
+        val s = strength.coerceIn(10, 100)
+        return when {
+            s < 45 -> 0
+            s < 75 -> 1
+            s < 95 -> 2
+            else -> 3
+        }
+    }
+
     private val PAWN_TABLE = intArrayOf(
         0,  0,  0,  0,  0,  0,  0,  0,
         5, 10, 10,-20,-20, 10, 10,  5,
@@ -368,8 +427,7 @@ object ChessAi {
     }
 
     /**
-     * Picks the best legal move for [state.turn] using minimax with alpha-beta pruning
-     * at the requested player difficulty (Easy = depth 1, Medium = depth 2, Hard = depth 3).
+     * Picks a legal move for [state.turn] driven by [difficulty.strength] (Easy=25, Medium=60, Hard=100).
      */
     fun chooseMove(
         state: ChessState,
@@ -377,21 +435,17 @@ object ChessAi {
         recentPositionKeys: Map<String, Int> = emptyMap(),
         random: Random = Random.Default
     ): ChessMove? {
-        val tolerance = if (difficulty == AiDifficulty.EASY) 12 else 4
-        return chooseMoveInternal(
+        return chooseMoveWithStrength(
             state = state,
-            depth = difficulty.depth,
-            baseTolerance = tolerance,
-            quiescenceDepth = 0,
+            strength = difficulty.strength,
             recentPositionKeys = recentPositionKeys,
             random = random
         )
     }
 
     /**
-     * Picks a live AI move calibrated to Demo level 1..10.
-     * Uses fresh opening exploration on early moves so every computer-vs-computer game
-     * unfolds differently, while playing carefully with deeper search at higher levels.
+     * Picks a live AI move for Computer vs Computer level 1..10 using the same 10..100 strength scale
+     * (Level 1 = 10%, Level 2 = 20%, ..., Level 10 = 100%).
      */
     fun chooseMoveForDemoLevel(
         state: ChessState,
@@ -399,43 +453,191 @@ object ChessAi {
         recentPositionKeys: Map<String, Int> = emptyMap(),
         random: Random = Random.Default
     ): ChessMove? {
-        val clamped = level.coerceIn(1, 10)
-        val depth = when {
-            clamped <= 2 -> 1
-            clamped <= 6 -> 2
-            else -> 3
-        }
-        val baseTolerance = when (clamped) {
-            1 -> 55
-            2 -> 32
-            3 -> 22
-            4 -> 16
-            5 -> 11
-            6 -> 7
-            7 -> 5
-            8 -> 3
-            9 -> 2
-            else -> 1
-        }
-        // Broaden opening tie-break slightly during the first 3 moves so no two demos replay the same opening.
-        val effectiveTolerance = if (state.fullMoveNumber <= 3) {
-            max(baseTolerance, 28)
-        } else {
-            baseTolerance
-        }
-        val qDepth = when {
-            clamped >= 10 -> 2
-            clamped >= 9 -> 1
-            else -> 0
-        }
-        return chooseMoveInternal(
+        return chooseMoveWithStrength(
             state = state,
-            depth = depth,
-            baseTolerance = effectiveTolerance,
-            quiescenceDepth = qDepth,
+            strength = strengthForDemoLevel(level),
             recentPositionKeys = recentPositionKeys,
             random = random
         )
+    }
+
+    /**
+     * Unified move selector parameterized by [strength] in 10..100.
+     * Controls both random-move frequency and search/quiescence depth together,
+     * and selects a fresh opening every game (sound at high strength, optionally careless at low strength).
+     */
+    fun chooseMoveWithStrength(
+        state: ChessState,
+        strength: Int,
+        recentPositionKeys: Map<String, Int> = emptyMap(),
+        random: Random = Random.Default
+    ): ChessMove? {
+        val legalMoves = ChessEngine.allLegalMoves(state)
+        if (legalMoves.isEmpty()) return null
+        if (legalMoves.size == 1) return legalMoves.first()
+
+        val clampedStrength = strength.coerceIn(10, 100)
+        val randomProb = randomMoveProbabilityForStrength(clampedStrength)
+
+        // 1. Fresh opening selection whenever the position is in the classical opening book.
+        val posKey = state.positionKey()
+        val bookCandidates = openingBook[posKey]
+        if (!bookCandidates.isNullOrEmpty()) {
+            val openingMove = selectOpeningMove(
+                posKey = posKey,
+                isInitialPosition = state.fullMoveNumber == 1 && state.turn == PieceColor.WHITE,
+                legalMoves = legalMoves,
+                bookUcis = bookCandidates,
+                strength = clampedStrength,
+                randomProb = randomProb,
+                random = random
+            )
+            if (openingMove != null) return openingMove
+        }
+
+        // 2. Strength-controlled random legal move chance (almost random at 10%, 0% at 100%).
+        if (randomProb > 0.0 && random.nextDouble() < randomProb) {
+            // Medium+ (strength >= 55) still takes an obvious checkmate-in-1 if on the board.
+            if (clampedStrength >= 55) {
+                val mateInOne = legalMoves.firstOrNull { ChessEngine.applyMove(state, it).status is GameStatus.Checkmate }
+                if (mateInOne != null) return mateInOne
+            }
+            return legalMoves[random.nextInt(legalMoves.size)]
+        }
+
+        // 3. Strength-controlled minimax + quiescence search.
+        val nonKingPieces = state.board.count { it != null && it.type != PieceType.KING }
+        val depth = searchDepthForStrength(clampedStrength, nonKingPieces)
+        val qDepth = quiescenceDepthForStrength(clampedStrength)
+        val evalNoise = when {
+            clampedStrength >= 100 -> 0
+            clampedStrength >= 90 -> 8
+            clampedStrength >= 80 -> 15
+            clampedStrength >= 70 -> 24
+            clampedStrength >= 60 -> 38
+            clampedStrength >= 50 -> 58
+            clampedStrength >= 40 -> 85
+            clampedStrength >= 30 -> 115
+            clampedStrength >= 20 -> 145
+            else -> 180
+        }
+
+        return chooseMoveInternal(
+            state = state,
+            depth = depth,
+            baseTolerance = if (clampedStrength >= 100) 0 else max(2, evalNoise / 5),
+            quiescenceDepth = qDepth,
+            recentPositionKeys = recentPositionKeys,
+            random = random,
+            evalNoise = evalNoise
+        )
+    }
+
+    private fun selectOpeningMove(
+        posKey: String,
+        isInitialPosition: Boolean,
+        legalMoves: List<ChessMove>,
+        bookUcis: List<String>,
+        strength: Int,
+        randomProb: Double,
+        random: Random
+    ): ChessMove? {
+        val legalByUci = legalMoves.associateBy { moveUci(it) }
+        val soundMoves = bookUcis.mapNotNull { legalByUci[it] }
+        if (soundMoves.isEmpty()) return null
+
+        // Low strength (< 55) may play a careless random legal opening move; higher strength stays sound.
+        val playCarelessOpening = strength < 55 && random.nextDouble() < randomProb
+        val candidatePool = if (playCarelessOpening) legalMoves else soundMoves
+
+        val chosen = synchronized(openingHistoryLock) {
+            val lastChoice = lastOpeningChoiceByKey[posKey]
+            val filtered = if (isInitialPosition) {
+                candidatePool.filterNot { moveUci(it) in recentInitialOpenings }
+                    .ifEmpty { candidatePool.filterNot { moveUci(it) == lastChoice } }
+                    .ifEmpty { candidatePool }
+            } else {
+                candidatePool.filterNot { moveUci(it) == lastChoice }
+                    .ifEmpty { candidatePool }
+            }
+            val pick = filtered[random.nextInt(filtered.size)]
+            val pickUci = moveUci(pick)
+            lastOpeningChoiceByKey[posKey] = pickUci
+            if (isInitialPosition) {
+                recentInitialOpenings.addLast(pickUci)
+                val maxRecent = min(4, max(1, candidatePool.size - 1))
+                while (recentInitialOpenings.size > maxRecent) {
+                    recentInitialOpenings.removeFirst()
+                }
+            }
+            pick
+        }
+        return chosen
+    }
+
+    private fun moveUci(move: ChessMove): String =
+        "${move.from.toAlgebraic()}${move.to.toAlgebraic()}"
+
+    private fun buildOpeningBook(): Map<String, List<String>> {
+        val book = mutableMapOf<String, MutableList<String>>()
+        val start = ChessEngine.initialState()
+
+        fun register(prefixUcis: List<String>, replies: List<String>) {
+            var state = start
+            for (uci in prefixUcis) {
+                val move = ChessEngine.allLegalMoves(state).firstOrNull { moveUci(it) == uci } ?: return
+                state = ChessEngine.applyMove(state, move)
+            }
+            val legalUcis = ChessEngine.allLegalMoves(state).map { moveUci(it) }.toSet()
+            val validReplies = replies.filter { it in legalUcis }
+            if (validReplies.isNotEmpty()) {
+                val list = book.getOrPut(state.positionKey()) { mutableListOf() }
+                for (r in validReplies) {
+                    if (r !in list) list.add(r)
+                }
+            }
+        }
+
+        // Move 1 for White: 7 diverse sound classical openings
+        register(emptyList(), listOf("e2e4", "d2d4", "c2c4", "g1f3", "b2b3", "g2g3", "b1c3"))
+
+        // Move 1 replies for Black against each sound White opening
+        register(listOf("e2e4"), listOf("e7e5", "c7c5", "e7e6", "c7c6", "d7d6", "g8f6"))
+        register(listOf("d2d4"), listOf("d7d5", "g8f6", "e7e6", "f7f5", "c7c5"))
+        register(listOf("c2c4"), listOf("e7e5", "g8f6", "c7c5", "e7e6", "c7c6"))
+        register(listOf("g1f3"), listOf("d7d5", "g8f6", "c7c5", "e7e6", "b8c6"))
+        register(listOf("b2b3"), listOf("e7e5", "d7d5", "g8f6", "c7c5"))
+        register(listOf("g2g3"), listOf("d7d5", "e7e5", "g8f6", "c7c5"))
+        register(listOf("b1c3"), listOf("d7d5", "e7e5", "g8f6", "c7c5"))
+
+        // Move 2 and Move 3 sound continuations
+        register(listOf("e2e4", "e7e5"), listOf("g1f3", "f1c4", "b1c3", "d2d4"))
+        register(listOf("e2e4", "e7e5", "g1f3"), listOf("b8c6", "g8f6", "d7d6"))
+        register(listOf("e2e4", "e7e5", "g1f3", "b8c6"), listOf("f1b5", "f1c4", "d2d4", "b1c3"))
+        register(listOf("e2e4", "c7c5"), listOf("g1f3", "b1c3", "c2c3", "d2d4"))
+        register(listOf("e2e4", "c7c5", "g1f3"), listOf("d7d6", "b8c6", "e7e6"))
+        register(listOf("e2e4", "e7e6"), listOf("d2d4", "g1f3", "b1c3"))
+        register(listOf("e2e4", "e7e6", "d2d4"), listOf("d7d5"))
+        register(listOf("e2e4", "c7c6"), listOf("d2d4", "b1c3", "g1f3"))
+        register(listOf("e2e4", "c7c6", "d2d4"), listOf("d7d5"))
+
+        register(listOf("d2d4", "d7d5"), listOf("c2c4", "g1f3", "c1f4", "b1c3"))
+        register(listOf("d2d4", "d7d5", "c2c4"), listOf("e7e6", "c7c6", "d5c4"))
+        register(listOf("d2d4", "g8f6"), listOf("c2c4", "g1f3", "c1f4", "b1c3"))
+        register(listOf("d2d4", "g8f6", "c2c4"), listOf("e7e6", "g7g6", "c7c5"))
+        register(listOf("d2d4", "e7e6"), listOf("c2c4", "g1f3", "c1f4"))
+
+        register(listOf("c2c4", "e7e5"), listOf("b1c3", "g2g3", "g1f3"))
+        register(listOf("c2c4", "g8f6"), listOf("b1c3", "g1f3", "g2g3"))
+        register(listOf("c2c4", "c7c5"), listOf("b1c3", "g1f3", "g2g3"))
+
+        register(listOf("g1f3", "d7d5"), listOf("d2d4", "g2g3", "c2c4", "b2b3"))
+        register(listOf("g1f3", "g8f6"), listOf("c2c4", "g2g3", "d2d4", "b2b3"))
+        register(listOf("b2b3", "e7e5"), listOf("c1b2", "e2e3", "g1f3"))
+        register(listOf("g2g3", "d7d5"), listOf("f1g2", "g1f3", "d2d3"))
+        register(listOf("b1c3", "d7d5"), listOf("e2e4", "d2d4", "g1f3"))
+
+        return book
     }
 
     /**
@@ -753,7 +955,8 @@ object ChessAi {
         quiescenceDepth: Int,
         recentPositionKeys: Map<String, Int>,
         random: Random,
-        useMopUp: Boolean = false
+        useMopUp: Boolean = false,
+        evalNoise: Int = 0
     ): ChessMove? {
         val legalMoves = ChessEngine.allLegalMoves(state)
         if (legalMoves.isEmpty()) return null
@@ -767,9 +970,9 @@ object ChessAi {
 
         for (move in orderedMoves) {
             val nextState = ChessEngine.applyMove(state, move)
-            // Keep root search window strictly wider than tie-break tolerance so a cutoff
-            // can never falsely tie bestScore.
-            val currentTol = if (abs(bestScore) >= MATE_SCORE / 2) 0 else baseTolerance
+            // Keep root search window strictly wider than tie-break tolerance + eval noise
+            // so an alpha-beta cutoff can never distort noisy candidate scoring.
+            val currentTol = if (abs(bestScore) >= MATE_SCORE / 2) 0 else (baseTolerance + evalNoise)
             val rootAlpha = if (maximizing && bestScore > -INF / 2) bestScore - currentTol - 1 else -INF
             val rootBeta = if (!maximizing && bestScore < INF / 2) bestScore + currentTol + 1 else INF
 
@@ -788,6 +991,11 @@ object ChessAi {
             val repeats = recentPositionKeys[nextState.positionKey()] ?: 0
             if (repeats > 0 && score in -(MATE_SCORE / 2)..(MATE_SCORE / 2)) {
                 score += if (maximizing) -60 * repeats else 60 * repeats
+            }
+
+            // Apply strength-controlled root evaluation noise on non-mate positions.
+            if (evalNoise > 0 && abs(score) < MATE_SCORE / 2) {
+                score += random.nextInt(-evalNoise, evalNoise + 1)
             }
 
             topCandidates.add(move to score)

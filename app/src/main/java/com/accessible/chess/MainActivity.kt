@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: ChessViewModel by viewModels()
     private lateinit var settingsStorage: SettingsStorage
     private lateinit var audioController: ChessAudioController
+    private lateinit var backgroundMusicPlayer: BackgroundMusicPlayer
 
     private var receiversRegistered = false
 
@@ -51,6 +52,10 @@ class MainActivity : ComponentActivity() {
         val savedSounds = settingsStorage.loadSoundChoices()
         val savedCustomSounds = settingsStorage.loadCustomSounds()
         val savedMoveExplanation = settingsStorage.loadMoveExplanationEnabled()
+        val savedBgMusicTracks = settingsStorage.loadBackgroundMusicTracks()
+        val savedBgMusicEnabled = settingsStorage.loadBackgroundMusicEnabled()
+        val savedBgMusicVolume = settingsStorage.loadBackgroundMusicVolume()
+        val savedBgMusicTrackId = settingsStorage.loadBackgroundMusicTrackId()
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
@@ -58,7 +63,19 @@ class MainActivity : ComponentActivity() {
             voiceName = savedVoice,
             soundChoices = savedSounds,
             customSounds = savedCustomSounds,
-            moveExplanationEnabled = savedMoveExplanation
+            moveExplanationEnabled = savedMoveExplanation,
+            bgMusicTracks = savedBgMusicTracks,
+            bgMusicEnabled = savedBgMusicEnabled,
+            bgMusicVolume = savedBgMusicVolume,
+            bgMusicSelectedTrackId = savedBgMusicTrackId
+        )
+
+        backgroundMusicPlayer = BackgroundMusicPlayer(this)
+        val initialBgState = viewModel.uiState.value
+        backgroundMusicPlayer.applySavedState(
+            enabled = initialBgState.bgMusicEnabled,
+            trackUri = initialBgState.savedBgMusicTrack?.uri,
+            volume = initialBgState.bgMusicVolume
         )
 
         audioController = ChessAudioController(
@@ -121,6 +138,28 @@ class MainActivity : ComponentActivity() {
                     // If the user cancels (uri == null), keep the current sound unchanged.
                 }
 
+                // Zero-permission Android system document picker for background music tracks.
+                val bgMusicFilePicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri: Uri? ->
+                    if (uri != null) {
+                        try {
+                            contentResolver.takePersistableUriPermission(
+                                uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                        } catch (_: Throwable) {
+                        }
+                        val displayName = resolveAudioDisplayName(uri)
+                        val (entry, updatedTracks) = viewModel.addBackgroundMusicTrack(
+                            uri = uri.toString(),
+                            displayName = displayName
+                        )
+                        settingsStorage.saveBackgroundMusicTracks(updatedTracks)
+                        backgroundMusicPlayer.play(entry.uri, viewModel.uiState.value.draftBgMusicVolume)
+                    }
+                }
+
                 // Dispatch game speech and sound cues once per event.
                 LaunchedEffect(viewModel) {
                     viewModel.audioEvents.collect { event ->
@@ -167,6 +206,75 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenSoundSettings = viewModel::openSoundSettings,
                     onBackFromSoundSettings = viewModel::openSettings,
+                    onOpenBackgroundMusicSettings = {
+                        viewModel.openBackgroundMusicSettings(currentlyPlaying = backgroundMusicPlayer.isPlaying)
+                    },
+                    onToggleBgMusicEnabled = { enabled ->
+                        val (shouldPlay, uri) = viewModel.setDraftBgMusicEnabled(enabled)
+                        if (shouldPlay && uri != null) {
+                            backgroundMusicPlayer.play(uri, viewModel.uiState.value.draftBgMusicVolume)
+                        } else {
+                            backgroundMusicPlayer.stop()
+                        }
+                    },
+                    onChangeBgMusicVolume = { volume ->
+                        val clamped = viewModel.setDraftBgMusicVolume(volume)
+                        backgroundMusicPlayer.setVolume(clamped)
+                    },
+                    onToggleBgMusicPlayPause = {
+                        val (shouldPlay, uri) = viewModel.toggleDraftBgMusicPlayPause()
+                        if (shouldPlay && uri != null) {
+                            backgroundMusicPlayer.play(uri, viewModel.uiState.value.draftBgMusicVolume)
+                        } else {
+                            backgroundMusicPlayer.pause()
+                        }
+                    },
+                    onTapBgMusicTrack = { trackId ->
+                        val (shouldPlay, uri) = viewModel.tapDraftBgMusicTrack(trackId)
+                        if (shouldPlay && uri != null) {
+                            backgroundMusicPlayer.play(uri, viewModel.uiState.value.draftBgMusicVolume)
+                        } else {
+                            backgroundMusicPlayer.pause()
+                        }
+                    },
+                    onRemoveBgMusicTrack = { trackId ->
+                        val (updatedList, savedCleared, stopNow) = viewModel.removeBackgroundMusicTrack(trackId)
+                        settingsStorage.saveBackgroundMusicTracks(updatedList)
+                        if (savedCleared) {
+                            settingsStorage.saveBackgroundMusicTrackId(null)
+                            settingsStorage.saveBackgroundMusicEnabled(false)
+                        }
+                        if (stopNow) {
+                            backgroundMusicPlayer.stop()
+                        }
+                    },
+                    onChooseBgMusicFromFile = {
+                        try {
+                            bgMusicFilePicker.launch(arrayOf("audio/*"))
+                        } catch (_: Throwable) {
+                        }
+                    },
+                    onSaveBgMusicSettings = {
+                        val (savedEnabled, savedVolume, savedTrackId) = viewModel.confirmSaveBackgroundMusicSettings()
+                        settingsStorage.saveBackgroundMusicEnabled(savedEnabled)
+                        settingsStorage.saveBackgroundMusicVolume(savedVolume)
+                        settingsStorage.saveBackgroundMusicTrackId(savedTrackId)
+                        val savedTrack = viewModel.uiState.value.savedBgMusicTrack
+                        backgroundMusicPlayer.applySavedState(
+                            enabled = savedEnabled,
+                            trackUri = savedTrack?.uri,
+                            volume = savedVolume
+                        )
+                    },
+                    onBackFromBgMusicSettings = {
+                        viewModel.closeBackgroundMusicSettingsWithoutSaving()
+                        val saved = viewModel.uiState.value
+                        backgroundMusicPlayer.applySavedState(
+                            enabled = saved.bgMusicEnabled,
+                            trackUri = saved.savedBgMusicTrack?.uri,
+                            volume = saved.bgMusicVolume
+                        )
+                    },
                     onOpenSoundPicker = viewModel::openSoundPicker,
                     onSelectBuiltInSound = { event, index ->
                         val choice = SoundChoice.BuiltIn(index)
@@ -244,12 +352,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (::backgroundMusicPlayer.isInitialized) {
+            backgroundMusicPlayer.onAppForegrounded()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         // Immediately reflect TTS engines or voices installed/removed while outside the app.
         if (::audioController.isInitialized) {
             audioController.refreshEnginesAndVoices()
         }
+    }
+
+    override fun onStop() {
+        if (::backgroundMusicPlayer.isInitialized && !isChangingConfigurations) {
+            backgroundMusicPlayer.onAppBackgrounded()
+        }
+        super.onStop()
     }
 
     private fun registerTtsChangeReceivers() {
@@ -326,6 +448,9 @@ class MainActivity : ComponentActivity() {
             receiversRegistered = false
         }
         super.onDestroy()
+        if (::backgroundMusicPlayer.isInitialized) {
+            backgroundMusicPlayer.release()
+        }
         if (::audioController.isInitialized) {
             audioController.release()
         }

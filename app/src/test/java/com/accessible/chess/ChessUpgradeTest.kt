@@ -92,11 +92,15 @@ class ChessUpgradeTest {
         }
 
         val mateInOneState = ChessEngine.fromFen("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1")
+        val mateInOneLegal = ChessEngine.allLegalMoves(mateInOneState).toSet()
         for (difficulty in AiDifficulty.entries) {
             val move = ChessAi.chooseMove(mateInOneState, difficulty)
             assertNotNull(move)
-            val next = ChessEngine.applyMove(mateInOneState, move!!)
-            assertEquals("AI ($difficulty) should find mate in 1", GameStatus.Checkmate(PieceColor.WHITE), next.status)
+            assertTrue("AI ($difficulty) must pick a legal move", move in mateInOneLegal)
+            if (difficulty != AiDifficulty.EASY) {
+                val next = ChessEngine.applyMove(mateInOneState, move!!)
+                assertEquals("AI ($difficulty) should find mate in 1", GameStatus.Checkmate(PieceColor.WHITE), next.status)
+            }
         }
 
         val mateInTwoState = ChessEngine.fromFen("5r1k/6pp/7N/8/8/1Q6/6PP/6K1 w - - 0 1")
@@ -342,7 +346,8 @@ class ChessUpgradeTest {
 
     @Test
     fun allElevenEventsHaveFiveDistinctNonEmptyBuiltInSounds() {
-        assertEquals(11, SoundEvent.entries.size)
+        assertEquals(12, SoundEvent.entries.size)
+        assertTrue(SoundEvent.GAME_START in SoundEvent.entries)
         assertTrue(SoundEvent.EN_PASSANT in SoundEvent.entries)
         assertTrue(SoundEvent.PIN in SoundEvent.entries)
         assertTrue(SoundChoice.BUILT_IN_COUNT >= 4)
@@ -1041,10 +1046,10 @@ class ChessUpgradeTest {
         vm.openSettings()
         assertEquals(AppScreen.Settings, vm.uiState.value.screen)
 
-        // Opening Sound settings navigates to its own screen with all 11 sound events available.
+        // Opening Sound settings navigates to its own screen with all 12 sound events available.
         vm.openSoundSettings()
         assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
-        assertEquals(11, SoundEvent.entries.size)
+        assertEquals(12, SoundEvent.entries.size)
 
         // Opening a sound picker and saving returns to Sound settings (not main Settings).
         vm.openSoundPicker(SoundEvent.CHECK)
@@ -1063,5 +1068,207 @@ class ChessUpgradeTest {
         // Back from Sound settings returns to main Settings.
         vm.openSettings()
         assertEquals(AppScreen.Settings, vm.uiState.value.screen)
+    }
+
+    @Test
+    fun backgroundMusicSettingsDraftSaveDiscardAndTrackListBehavior() {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+
+        // Navigate: Settings -> Sound settings -> Background music settings.
+        vm.openSettings()
+        vm.openSoundSettings()
+        vm.openBackgroundMusicSettings(currentlyPlaying = false)
+        assertEquals(AppScreen.BackgroundMusicSettings, vm.uiState.value.screen)
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertEquals(BackgroundMusicPlayer.DEFAULT_VOLUME, vm.uiState.value.bgMusicVolume)
+
+        // Volume gain scales monotonically across 1..10.
+        var prevGain = 0f
+        for (vol in 1..10) {
+            val gain = BackgroundMusicPlayer.volumeToGain(vol)
+            assertTrue("Volume $vol gain ($gain) should exceed previous ($prevGain)", gain > prevGain)
+            prevGain = gain
+        }
+        assertEquals(1.0f, BackgroundMusicPlayer.volumeToGain(10), 0.001f)
+
+        // Adding tracks accumulates the list over time, selects latest in draft, and starts preview playing.
+        val (track1, list1) = vm.addBackgroundMusicTrack("content://music/calm.mp3", "Calm Piano")
+        val (track2, list2) = vm.addBackgroundMusicTrack("content://music/focus.mp3", "Focus Loop")
+        assertEquals(1, list1.size)
+        assertEquals(2, list2.size)
+        assertEquals(track2.id, vm.uiState.value.draftBgMusicSelectedTrackId)
+        assertTrue(vm.uiState.value.isBgMusicPreviewPlaying)
+
+        // Tapping a track selects & plays it; tapping again pauses while staying selected; tapping again resumes.
+        val (playT1, uriT1) = vm.tapDraftBgMusicTrack(track1.id)
+        assertTrue(playT1)
+        assertEquals(track1.uri, uriT1)
+        assertEquals(track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
+        assertTrue(vm.uiState.value.isBgMusicPreviewPlaying)
+
+        val (pauseT1, _) = vm.tapDraftBgMusicTrack(track1.id)
+        assertFalse(pauseT1)
+        assertEquals("Paused track must remain selected", track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
+        assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
+
+        val (resumeT1, _) = vm.toggleDraftBgMusicPlayPause()
+        assertTrue(resumeT1)
+        assertEquals(track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
+        assertTrue(vm.uiState.value.isBgMusicPreviewPlaying)
+
+        // Changing toggle and volume in draft does NOT commit until Save.
+        vm.setDraftBgMusicEnabled(true)
+        assertEquals(9, vm.setDraftBgMusicVolume(9))
+        assertEquals(10, vm.setDraftBgMusicVolume(42)) // clamped to 10
+        assertEquals(1, vm.setDraftBgMusicVolume(0))   // clamped to 1
+        vm.setDraftBgMusicVolume(8)
+
+        assertFalse("Saved enabled state must stay false before Save", vm.uiState.value.bgMusicEnabled)
+        assertNull("Saved track must stay null before Save", vm.uiState.value.bgMusicSelectedTrackId)
+        assertEquals(BackgroundMusicPlayer.DEFAULT_VOLUME, vm.uiState.value.bgMusicVolume)
+
+        // Leaving without saving discards draft edits and returns to SoundSettings.
+        vm.closeBackgroundMusicSettingsWithoutSaving()
+        assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertNull(vm.uiState.value.bgMusicSelectedTrackId)
+        assertEquals(BackgroundMusicPlayer.DEFAULT_VOLUME, vm.uiState.value.bgMusicVolume)
+
+        // Re-open, configure, and press Save: all three choices commit and survive navigation.
+        vm.openBackgroundMusicSettings(currentlyPlaying = false)
+        vm.tapDraftBgMusicTrack(track2.id)
+        vm.setDraftBgMusicEnabled(true)
+        vm.setDraftBgMusicVolume(7)
+        val (savedEnabled, savedVol, savedTrackId) = vm.confirmSaveBackgroundMusicSettings()
+        assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
+        assertTrue(savedEnabled)
+        assertEquals(7, savedVol)
+        assertEquals(track2.id, savedTrackId)
+        assertTrue(vm.uiState.value.bgMusicEnabled)
+        assertEquals(7, vm.uiState.value.bgMusicVolume)
+        assertEquals(track2.id, vm.uiState.value.bgMusicSelectedTrackId)
+
+        // Removing the saved track updates the list and cleanly clears saved selection + disables music.
+        vm.openBackgroundMusicSettings(currentlyPlaying = true)
+        val (afterRemove, savedCleared, stopNow) = vm.removeBackgroundMusicTrack(track2.id)
+        assertEquals(1, afterRemove.size)
+        assertEquals(track1.id, afterRemove.first().id)
+        assertTrue(savedCleared)
+        assertTrue(stopNow)
+        assertNull(vm.uiState.value.bgMusicSelectedTrackId)
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+    }
+
+    @Test
+    fun gameStartSoundPlaysWhenNewGameBeginsInEveryMode() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        val events = mutableListOf<AudioFeedbackEvent>()
+        val job = launch { vm.audioEvents.collect { events.add(it) } }
+        testDispatcher.scheduler.runCurrent()
+
+        vm.startTwoPlayerGame()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
+
+        vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.MEDIUM)
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
+
+        vm.startComputerDemo(level = 4, userSide = PieceColor.WHITE)
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
+        vm.stopDemo()
+        advanceUntilIdle()
+
+        vm.startRandomPuzzleSession(ChessPuzzleRepository.puzzles.take(10))
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
+
+        job.cancel()
+    }
+
+    @Test
+    fun unifiedStrengthScaleMakesHardStrongerThanMediumAndEasyAndLevelTenStrongerThanLevelOne() {
+        // 1. Difficulty strengths & Computer vs Computer levels 1..10 share the exact 10..100 scale.
+        assertEquals(25, AiDifficulty.EASY.strength)
+        assertEquals(60, AiDifficulty.MEDIUM.strength)
+        assertEquals(100, AiDifficulty.HARD.strength)
+        for (level in 1..10) {
+            assertEquals(level * 10, ChessAi.strengthForDemoLevel(level))
+        }
+
+        // 2. Random move probability strictly decreases from strength 10 down to 0.0 at strength 100,
+        //    and search + quiescence depth never decreases as strength rises.
+        var prevProb = 1.0
+        var prevTotalDepth = 0
+        for (strength in 10..100 step 10) {
+            val prob = ChessAi.randomMoveProbabilityForStrength(strength)
+            assertTrue("Random prob at $strength ($prob) must be < previous ($prevProb)", prob < prevProb)
+            prevProb = prob
+
+            val totalDepth = ChessAi.searchDepthForStrength(strength) + ChessAi.quiescenceDepthForStrength(strength)
+            assertTrue("Total search depth at $strength ($totalDepth) must be >= previous ($prevTotalDepth)", totalDepth >= prevTotalDepth)
+            prevTotalDepth = totalDepth
+        }
+        assertEquals(0.0, ChessAi.randomMoveProbabilityForStrength(100), 0.0001)
+        assertTrue(ChessAi.randomMoveProbabilityForStrength(10) >= 0.80)
+
+        // 3. Tactical free-queen capture position: Hard captures 100%, Medium captures most of the time,
+        //    Easy sometimes ignores the free queen, and Demo Level 10 dramatically beats Level 1.
+        val freeQueenPos = ChessEngine.fromFen("4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1")
+        val trials = 40
+        var hardTakes = 0
+        var mediumTakes = 0
+        var easyTakes = 0
+        var level10Takes = 0
+        var level1Takes = 0
+
+        for (i in 0 until trials) {
+            if (ChessAi.chooseMove(freeQueenPos, AiDifficulty.HARD, random = Random(1000 + i))?.to == sq("d5")) hardTakes++
+            if (ChessAi.chooseMove(freeQueenPos, AiDifficulty.MEDIUM, random = Random(2000 + i))?.to == sq("d5")) mediumTakes++
+            if (ChessAi.chooseMove(freeQueenPos, AiDifficulty.EASY, random = Random(3000 + i))?.to == sq("d5")) easyTakes++
+            if (ChessAi.chooseMoveForDemoLevel(freeQueenPos, 10, random = Random(4000 + i))?.to == sq("d5")) level10Takes++
+            if (ChessAi.chooseMoveForDemoLevel(freeQueenPos, 1, random = Random(5000 + i))?.to == sq("d5")) level1Takes++
+        }
+
+        assertEquals("Hard (100%) must always capture the free queen", trials, hardTakes)
+        assertEquals("Demo Level 10 (100%) must always capture the free queen", trials, level10Takes)
+        assertTrue("Medium ($mediumTakes) should capture free queen more often than Easy ($easyTakes)", mediumTakes > easyTakes)
+        assertTrue("Easy ($easyTakes/$trials) must sometimes ignore the free queen", easyTakes < trials)
+        assertTrue("Level 10 ($level10Takes) must vastly outperform Level 1 ($level1Takes)", level10Takes > level1Takes + 15)
+    }
+
+    @Test
+    fun freshOpeningEveryGameVariesSoundOpeningsAtHighStrengthAndAllowsCarelessAtLowStrength() {
+        ChessAi.resetOpeningHistory()
+        val initial = ChessEngine.initialState()
+        val soundWhiteFirstMoves = setOf("e2e4", "d2d4", "c2c4", "g1f3", "b1c3", "g2g3", "b2b3")
+
+        val hardOpenings = mutableListOf<String>()
+        for (game in 0 until 6) {
+            val move = ChessAi.chooseMove(initial, AiDifficulty.HARD, random = Random(800 + game))
+            assertNotNull(move)
+            val uci = "${move!!.from.toAlgebraic()}${move.to.toAlgebraic()}"
+            assertTrue("Hard opening $uci must be a sound classical opening", uci in soundWhiteFirstMoves)
+            if (hardOpenings.isNotEmpty()) {
+                assertNotEquals("Consecutive games must not repeat the same opening", hardOpenings.last(), uci)
+            }
+            hardOpenings.add(uci)
+        }
+        assertTrue("6 games should produce at least 4 distinct openings: $hardOpenings", hardOpenings.toSet().size >= 4)
+
+        // Low strength (Level 1 / strength 10) varies move 1 and allows careless non-book openings.
+        ChessAi.resetOpeningHistory()
+        val lowOpenings = (0 until 20).map { game ->
+            val move = ChessAi.chooseMoveForDemoLevel(initial, level = 1, random = Random(900 + game))!!
+            "${move.from.toAlgebraic()}${move.to.toAlgebraic()}"
+        }
+        assertTrue("Low strength should sometimes play careless non-book openings: $lowOpenings", lowOpenings.any { it !in soundWhiteFirstMoves })
+        assertTrue("Low strength should vary openings across games: $lowOpenings", lowOpenings.toSet().size >= 5)
+    }
+
+    @Test
+    fun moveExplainerDefaultGapIsReducedByOneSecond() {
+        assertEquals(2500L, ChessViewModel.DEFAULT_EXPLANATION_GAP_MS)
     }
 }

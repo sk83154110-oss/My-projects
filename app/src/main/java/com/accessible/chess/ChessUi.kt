@@ -183,6 +183,15 @@ fun AccessibleChessApp(
     onPlaySample: () -> Unit,
     onOpenSoundSettings: () -> Unit = {},
     onBackFromSoundSettings: () -> Unit = {},
+    onOpenBackgroundMusicSettings: () -> Unit = {},
+    onToggleBgMusicEnabled: (Boolean) -> Unit = {},
+    onChangeBgMusicVolume: (Int) -> Unit = {},
+    onToggleBgMusicPlayPause: () -> Unit = {},
+    onTapBgMusicTrack: (String) -> Unit = {},
+    onRemoveBgMusicTrack: (String) -> Unit = {},
+    onChooseBgMusicFromFile: () -> Unit = {},
+    onSaveBgMusicSettings: () -> Unit = {},
+    onBackFromBgMusicSettings: () -> Unit = {},
     onOpenSoundPicker: (SoundEvent) -> Unit,
     onSelectBuiltInSound: (SoundEvent, Int) -> Unit,
     onSelectCustomSound: (SoundEvent, CustomSoundEntry) -> Unit,
@@ -262,8 +271,24 @@ fun AccessibleChessApp(
         AppScreen.SoundSettings -> SoundSettingsScreen(
             soundChoices = uiState.soundChoices,
             customSounds = uiState.customSounds,
+            onOpenBackgroundMusicSettings = onOpenBackgroundMusicSettings,
             onOpenSoundPicker = onOpenSoundPicker,
             onBack = onBackFromSoundSettings
+        )
+        AppScreen.BackgroundMusicSettings -> BackgroundMusicSettingsScreen(
+            draftEnabled = uiState.draftBgMusicEnabled,
+            draftVolume = uiState.draftBgMusicVolume,
+            draftSelectedTrackId = uiState.draftBgMusicSelectedTrackId,
+            isPreviewPlaying = uiState.isBgMusicPreviewPlaying,
+            tracks = uiState.bgMusicTracks,
+            onToggleEnabled = onToggleBgMusicEnabled,
+            onVolumeChange = onChangeBgMusicVolume,
+            onTogglePlayPause = onToggleBgMusicPlayPause,
+            onTapTrack = onTapBgMusicTrack,
+            onRemoveTrack = onRemoveBgMusicTrack,
+            onChooseFromFile = onChooseBgMusicFromFile,
+            onSave = onSaveBgMusicSettings,
+            onBack = onBackFromBgMusicSettings
         )
         is AppScreen.SoundPicker -> SoundPickerScreen(
             event = screen.event,

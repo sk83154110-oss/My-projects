@@ -27,6 +27,7 @@ sealed interface AppScreen {
     data object DemoSetup : AppScreen
     data object Settings : AppScreen
     data object SoundSettings : AppScreen
+    data object BackgroundMusicSettings : AppScreen
     data class SoundPicker(val event: SoundEvent) : AppScreen
     data object Board : AppScreen
 }
@@ -72,6 +73,14 @@ data class ChessUiState(
     val soundChoices: Map<SoundEvent, SoundChoice> = SoundEvent.entries.associateWith { SoundChoice.DEFAULT },
     val customSounds: Map<SoundEvent, List<CustomSoundEntry>> = SoundEvent.entries.associateWith { emptyList() },
     val draftSoundChoice: SoundChoice? = null,
+    val bgMusicTracks: List<CustomSoundEntry> = emptyList(),
+    val bgMusicEnabled: Boolean = false,
+    val bgMusicVolume: Int = BackgroundMusicPlayer.DEFAULT_VOLUME,
+    val bgMusicSelectedTrackId: String? = null,
+    val draftBgMusicEnabled: Boolean = false,
+    val draftBgMusicVolume: Int = BackgroundMusicPlayer.DEFAULT_VOLUME,
+    val draftBgMusicSelectedTrackId: String? = null,
+    val isBgMusicPreviewPlaying: Boolean = false,
     val gameState: ChessState = ChessEngine.initialState(),
     val selectedSquare: Square? = null,
     val legalMovesForSelection: List<ChessMove> = emptyList(),
@@ -93,6 +102,12 @@ data class ChessUiState(
     val availableUpdate: AppUpdateInfo? = null,
     val isCheckingForUpdates: Boolean = false
 ) {
+    val savedBgMusicTrack: CustomSoundEntry?
+        get() = bgMusicTracks.firstOrNull { it.id == bgMusicSelectedTrackId }
+
+    val draftBgMusicTrack: CustomSoundEntry?
+        get() = bgMusicTracks.firstOrNull { it.id == draftBgMusicSelectedTrackId }
+
     /** Uses Hindi only when Hindi is selected and the chosen TTS voice supports Hindi. */
     val effectiveLanguage: AppLanguage
         get() = if (selectedLanguage == AppLanguage.HINDI && voiceSupportsHindi) {
@@ -138,7 +153,7 @@ class ChessViewModel @JvmOverloads constructor(
         AppUpdateChecker.checkForUpdate(installedCode)
     },
     private val awaitSpeechCompletionInDemo: Boolean = (demoMoveIntervalOverrideMs == null),
-    private val explanationGapMs: Long = demoMoveIntervalOverrideMs ?: 3500L,
+    private val explanationGapMs: Long = demoMoveIntervalOverrideMs ?: DEFAULT_EXPLANATION_GAP_MS,
     private val speechCompletionTimeoutMs: Long = 20_000L
 ) : ViewModel() {
 
@@ -241,7 +256,11 @@ class ChessViewModel @JvmOverloads constructor(
         voiceName: String?,
         soundChoices: Map<SoundEvent, SoundChoice>,
         customSounds: Map<SoundEvent, List<CustomSoundEntry>> = emptyMap(),
-        moveExplanationEnabled: Boolean = true
+        moveExplanationEnabled: Boolean = true,
+        bgMusicTracks: List<CustomSoundEntry> = emptyList(),
+        bgMusicEnabled: Boolean = false,
+        bgMusicVolume: Int = BackgroundMusicPlayer.DEFAULT_VOLUME,
+        bgMusicSelectedTrackId: String? = null
     ) {
         val normalizedCustom = SoundEvent.entries.associateWith { event ->
             customSounds[event].orEmpty()
@@ -255,6 +274,11 @@ class ChessViewModel @JvmOverloads constructor(
                 saved
             }
         }
+        val validBgTrackId = bgMusicSelectedTrackId?.takeIf { id -> bgMusicTracks.any { it.id == id } }
+        val clampedBgVolume = bgMusicVolume.coerceIn(
+            BackgroundMusicPlayer.MIN_VOLUME,
+            BackgroundMusicPlayer.MAX_VOLUME
+        )
         _uiState.update {
             it.copy(
                 selectedLanguage = language,
@@ -262,7 +286,15 @@ class ChessViewModel @JvmOverloads constructor(
                 selectedVoiceName = voiceName,
                 soundChoices = normalizedChoices,
                 customSounds = normalizedCustom,
-                moveExplanationEnabled = moveExplanationEnabled
+                moveExplanationEnabled = moveExplanationEnabled,
+                bgMusicTracks = bgMusicTracks,
+                bgMusicEnabled = bgMusicEnabled && validBgTrackId != null,
+                bgMusicVolume = clampedBgVolume,
+                bgMusicSelectedTrackId = validBgTrackId,
+                draftBgMusicEnabled = bgMusicEnabled && validBgTrackId != null,
+                draftBgMusicVolume = clampedBgVolume,
+                draftBgMusicSelectedTrackId = validBgTrackId,
+                isBgMusicPreviewPlaying = bgMusicEnabled && validBgTrackId != null
             )
         }
     }
@@ -406,6 +438,173 @@ class ChessViewModel @JvmOverloads constructor(
             it.copy(
                 screen = AppScreen.SoundSettings,
                 draftSoundChoice = null
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Background Music Settings (Draft Until Save, Persistent Track List)
+    // ------------------------------------------------------------------------
+
+    fun openBackgroundMusicSettings(currentlyPlaying: Boolean = _uiState.value.bgMusicEnabled) {
+        _uiState.update { state ->
+            state.copy(
+                screen = AppScreen.BackgroundMusicSettings,
+                draftBgMusicEnabled = state.bgMusicEnabled,
+                draftBgMusicVolume = state.bgMusicVolume,
+                draftBgMusicSelectedTrackId = state.bgMusicSelectedTrackId,
+                isBgMusicPreviewPlaying = currentlyPlaying && state.bgMusicSelectedTrackId != null
+            )
+        }
+    }
+
+    /**
+     * Toggles the draft on/off switch and returns (shouldPlay, trackUri) for immediate audio control.
+     * Nothing is persisted until [confirmSaveBackgroundMusicSettings] is called.
+     */
+    fun setDraftBgMusicEnabled(enabled: Boolean): Pair<Boolean, String?> {
+        val cur = _uiState.value
+        val resolvedTrackId = if (enabled) {
+            cur.draftBgMusicSelectedTrackId ?: cur.bgMusicTracks.firstOrNull()?.id
+        } else {
+            cur.draftBgMusicSelectedTrackId
+        }
+        val track = cur.bgMusicTracks.firstOrNull { it.id == resolvedTrackId }
+        val shouldPlay = enabled && track != null
+        _uiState.update {
+            it.copy(
+                draftBgMusicEnabled = enabled,
+                draftBgMusicSelectedTrackId = resolvedTrackId,
+                isBgMusicPreviewPlaying = shouldPlay
+            )
+        }
+        return shouldPlay to track?.uri
+    }
+
+    /** Updates draft volume (1..10). Nothing is persisted until Save. */
+    fun setDraftBgMusicVolume(volume: Int): Int {
+        val clamped = volume.coerceIn(
+            BackgroundMusicPlayer.MIN_VOLUME,
+            BackgroundMusicPlayer.MAX_VOLUME
+        )
+        _uiState.update { it.copy(draftBgMusicVolume = clamped) }
+        return clamped
+    }
+
+    /**
+     * Tapping a track selects it and plays it. Tapping the currently playing track pauses it
+     * while keeping it selected; tapping it again resumes playback.
+     * Returns (shouldPlay, trackUri).
+     */
+    fun tapDraftBgMusicTrack(trackId: String): Pair<Boolean, String?> {
+        val cur = _uiState.value
+        val track = cur.bgMusicTracks.firstOrNull { it.id == trackId } ?: return false to null
+        val isSameAndPlaying = cur.draftBgMusicSelectedTrackId == trackId && cur.isBgMusicPreviewPlaying
+        val shouldPlay = !isSameAndPlaying
+        _uiState.update {
+            it.copy(
+                draftBgMusicSelectedTrackId = trackId,
+                isBgMusicPreviewPlaying = shouldPlay
+            )
+        }
+        return shouldPlay to track.uri
+    }
+
+    /** Toggles Play/Pause for the currently selected draft track (or first track if none selected). */
+    fun toggleDraftBgMusicPlayPause(): Pair<Boolean, String?> {
+        val cur = _uiState.value
+        if (cur.isBgMusicPreviewPlaying) {
+            _uiState.update { it.copy(isBgMusicPreviewPlaying = false) }
+            return false to cur.draftBgMusicTrack?.uri
+        }
+        val trackId = cur.draftBgMusicSelectedTrackId ?: cur.bgMusicTracks.firstOrNull()?.id ?: return false to null
+        val track = cur.bgMusicTracks.firstOrNull { it.id == trackId } ?: return false to null
+        _uiState.update {
+            it.copy(
+                draftBgMusicSelectedTrackId = trackId,
+                isBgMusicPreviewPlaying = true
+            )
+        }
+        return true to track.uri
+    }
+
+    /** Permanently adds a chosen music file to the track list, selects it in draft, and starts playing. */
+    fun addBackgroundMusicTrack(
+        uri: String,
+        displayName: String
+    ): Pair<CustomSoundEntry, List<CustomSoundEntry>> {
+        val entry = CustomSoundEntry(
+            id = "bgm_${UUID.randomUUID()}",
+            uri = uri,
+            displayName = displayName.ifBlank { "Music track" }
+        )
+        val updatedList = _uiState.value.bgMusicTracks + entry
+        _uiState.update {
+            it.copy(
+                bgMusicTracks = updatedList,
+                draftBgMusicSelectedTrackId = entry.id,
+                isBgMusicPreviewPlaying = true
+            )
+        }
+        return entry to updatedList
+    }
+
+    /**
+     * Removes a track from the user's background music list.
+     * Returns (updatedList, savedTrackCleared, stopPlaybackNow).
+     */
+    fun removeBackgroundMusicTrack(trackId: String): Triple<List<CustomSoundEntry>, Boolean, Boolean> {
+        val cur = _uiState.value
+        val updatedList = cur.bgMusicTracks.filterNot { it.id == trackId }
+        val draftRemoved = cur.draftBgMusicSelectedTrackId == trackId
+        val savedRemoved = cur.bgMusicSelectedTrackId == trackId
+        _uiState.update {
+            it.copy(
+                bgMusicTracks = updatedList,
+                draftBgMusicSelectedTrackId = if (draftRemoved) null else it.draftBgMusicSelectedTrackId,
+                isBgMusicPreviewPlaying = if (draftRemoved) false else it.isBgMusicPreviewPlaying,
+                bgMusicSelectedTrackId = if (savedRemoved) null else it.bgMusicSelectedTrackId,
+                bgMusicEnabled = if (savedRemoved) false else it.bgMusicEnabled
+            )
+        }
+        return Triple(updatedList, savedRemoved, draftRemoved || savedRemoved)
+    }
+
+    /**
+     * Commits draft background music on/off, volume, and selected track, then returns to Sound settings.
+     * Returns (savedEnabled, savedVolume, savedTrackId).
+     */
+    fun confirmSaveBackgroundMusicSettings(): Triple<Boolean, Int, String?> {
+        val cur = _uiState.value
+        val validTrackId = cur.draftBgMusicSelectedTrackId?.takeIf { id ->
+            cur.bgMusicTracks.any { it.id == id }
+        }
+        val savedEnabled = cur.draftBgMusicEnabled
+        val savedVolume = cur.draftBgMusicVolume.coerceIn(
+            BackgroundMusicPlayer.MIN_VOLUME,
+            BackgroundMusicPlayer.MAX_VOLUME
+        )
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.SoundSettings,
+                bgMusicEnabled = savedEnabled,
+                bgMusicVolume = savedVolume,
+                bgMusicSelectedTrackId = validTrackId,
+                isBgMusicPreviewPlaying = savedEnabled && validTrackId != null
+            )
+        }
+        return Triple(savedEnabled, savedVolume, validTrackId)
+    }
+
+    /** Discards unsaved draft background music edits and returns to Sound settings. */
+    fun closeBackgroundMusicSettingsWithoutSaving() {
+        _uiState.update { state ->
+            state.copy(
+                screen = AppScreen.SoundSettings,
+                draftBgMusicEnabled = state.bgMusicEnabled,
+                draftBgMusicVolume = state.bgMusicVolume,
+                draftBgMusicSelectedTrackId = state.bgMusicSelectedTrackId,
+                isBgMusicPreviewPlaying = state.bgMusicEnabled && state.savedBgMusicTrack != null
             )
         }
     }
@@ -603,7 +802,7 @@ class ChessViewModel @JvmOverloads constructor(
                 lastAnnouncement = message
             )
         }
-        emitFeedback(message, SoundCue.Event(SoundEvent.PIECE_MOVE))
+        emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START))
     }
 
     fun startVsComputerGame(humanColor: PieceColor, difficulty: AiDifficulty) {
@@ -632,7 +831,7 @@ class ChessViewModel @JvmOverloads constructor(
                 lastAnnouncement = message
             )
         }
-        emitFeedback(message, SoundCue.Event(SoundEvent.PIECE_MOVE))
+        emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START))
 
         if (humanColor == PieceColor.BLACK) {
             scheduleComputerTurn(difficulty, initialDelayMs = aiDelayMs)
@@ -674,7 +873,7 @@ class ChessViewModel @JvmOverloads constructor(
                 lastAnnouncement = message
             )
         }
-        emitFeedback(message, SoundCue.Event(SoundEvent.PIECE_MOVE))
+        emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START))
         launchLiveDemoLoop(clampedLevel, userSide, pattern = null)
     }
 
@@ -723,7 +922,7 @@ class ChessViewModel @JvmOverloads constructor(
                 lastAnnouncement = message
             )
         }
-        emitFeedback(message, SoundCue.Event(SoundEvent.PIECE_MOVE))
+        emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START))
         launchLiveDemoLoop(clampedLevel, userSide, pattern = pattern)
     }
 
@@ -844,7 +1043,7 @@ class ChessViewModel @JvmOverloads constructor(
                 lastAnnouncement = announcement
             )
         }
-        emitFeedback(announcement, SoundCue.Event(SoundEvent.PIECE_MOVE))
+        emitFeedback(announcement, SoundCue.Event(SoundEvent.GAME_START))
     }
 
     fun nextPuzzle() {
@@ -1304,7 +1503,7 @@ class ChessViewModel @JvmOverloads constructor(
     /**
      * Runs live, unscripted AI-vs-AI thinking from the current board position.
      * When "Move explanation" is enabled, waits for the explanation to finish speaking plus
-     * a 3.5-second gap before the next side moves automatically.
+     * a 2.5-second gap before the next side moves automatically.
      */
     private fun launchLiveDemoLoop(level: Int, userSide: PieceColor, pattern: DemoPattern?) {
         val stepDelayMs = demoMoveIntervalOverrideMs ?: ChessAi.demoMoveDelayMsForLevel(level)
@@ -1392,7 +1591,7 @@ class ChessViewModel @JvmOverloads constructor(
                     break
                 }
 
-                // Wait for the move explanation to finish speaking + 3.5s gap when enabled,
+                // Wait for the move explanation to finish speaking + 2.5s gap when enabled,
                 // or continue at normal fast demo speed when disabled.
                 if (speechDone != null) {
                     if (awaitSpeechCompletionInDemo) {
@@ -1550,5 +1749,9 @@ class ChessViewModel @JvmOverloads constructor(
         cancelEngineJob()
         updateJob?.cancel()
         super.onCleared()
+    }
+
+    companion object {
+        internal const val DEFAULT_EXPLANATION_GAP_MS = 2500L
     }
 }
