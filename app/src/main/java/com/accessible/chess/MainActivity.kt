@@ -165,6 +165,8 @@ class MainActivity : ComponentActivity() {
                     onPlaySample = {
                         audioController.playSample()
                     },
+                    onOpenSoundSettings = viewModel::openSoundSettings,
+                    onBackFromSoundSettings = viewModel::openSettings,
                     onOpenSoundPicker = viewModel::openSoundPicker,
                     onSelectBuiltInSound = { event, index ->
                         val choice = SoundChoice.BuiltIn(index)

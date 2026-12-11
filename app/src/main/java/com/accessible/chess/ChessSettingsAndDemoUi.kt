@@ -78,15 +78,13 @@ internal fun SettingsScreen(
     availableEngines: List<TtsEngineOption>,
     selectedVoiceName: String?,
     availableVoices: List<TtsVoiceOption>,
-    soundChoices: Map<SoundEvent, SoundChoice>,
-    customSounds: Map<SoundEvent, List<CustomSoundEntry>>,
     moveExplanationEnabled: Boolean = true,
     isCheckingForUpdates: Boolean = false,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
     onPlaySample: () -> Unit,
-    onOpenSoundPicker: (SoundEvent) -> Unit,
+    onOpenSoundSettings: () -> Unit,
     onToggleMoveExplanation: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
@@ -209,7 +207,7 @@ internal fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Sounds section with per-event sound pickers
+                // Sounds section opening the dedicated Sound settings page
                 Text(
                     text = "Sounds",
                     color = HighContrastPalette.AccentGold,
@@ -218,18 +216,43 @@ internal fun SettingsScreen(
                     modifier = Modifier.semantics { heading() }
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (event in SoundEvent.entries) {
-                        val choice = soundChoices[event] ?: SoundChoice.DEFAULT
-                        val currentLabel = soundChoiceDisplayLabel(
-                            choice = choice,
-                            customSounds = customSounds[event].orEmpty()
+                Button(
+                    onClick = onOpenSoundSettings,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.Surface,
+                        contentColor = HighContrastPalette.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .testTag("settings_sound_settings")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentGold,
+                            modifier = Modifier.size(22.dp)
                         )
-                        SoundEventRowButton(
-                            eventLabel = event.label,
-                            currentSoundLabel = currentLabel,
-                            tag = "settings_sound_${event.key}",
-                            onClick = { onOpenSoundPicker(event) }
+                        Text(
+                            text = "Sound settings",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextSecondary,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -325,6 +348,64 @@ internal fun SettingsScreen(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Dedicated Sound Settings Screen (All 11 Game Sound Events)
+// ============================================================================
+
+@Composable
+internal fun SoundSettingsScreen(
+    soundChoices: Map<SoundEvent, SoundChoice>,
+    customSounds: Map<SoundEvent, List<CustomSoundEntry>>,
+    onOpenSoundPicker: (SoundEvent) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ScreenBackHeader(
+                    title = "Sound settings",
+                    backTag = "sound_settings_back",
+                    onBack = onBack
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (event in SoundEvent.entries) {
+                        val choice = soundChoices[event] ?: SoundChoice.DEFAULT
+                        val currentLabel = soundChoiceDisplayLabel(
+                            choice = choice,
+                            customSounds = customSounds[event].orEmpty()
+                        )
+                        SoundEventRowButton(
+                            eventLabel = event.label,
+                            currentSoundLabel = currentLabel,
+                            tag = "settings_sound_${event.key}",
+                            onClick = { onOpenSoundPicker(event) }
+                        )
+                    }
                 }
             }
         }
@@ -791,12 +872,6 @@ internal fun DemoSetupScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    val headingTitle = if (selectedLanguage == AppLanguage.HINDI) {
-        "कंप्यूटर बनाम कंप्यूटर"
-    } else {
-        "Computer vs Computer"
-    }
-
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = HighContrastPalette.Background,
@@ -817,7 +892,7 @@ internal fun DemoSetupScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 ScreenBackHeader(
-                    title = headingTitle,
+                    title = "Computer vs Computer",
                     backTag = "demo_setup_back",
                     onBack = onBack
                 )

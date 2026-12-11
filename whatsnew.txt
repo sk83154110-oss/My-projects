@@ -1,1 +1,1 @@
-Added a Hint button in games, a cleaner level menu, and more natural Hindi move explanations.
+Fixed Hindi grammar in move explanations, kept the Computer vs Computer name in English, and gave sound settings their own page.

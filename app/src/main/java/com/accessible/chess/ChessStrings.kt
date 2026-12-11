@@ -254,9 +254,9 @@ object ChessStrings {
 
     fun demoStarted(level: Int, userSide: PieceColor, lang: AppLanguage): String = when (lang) {
         AppLanguage.ENGLISH ->
-            "Computer vs Computer, level $level. You chose ${userSide.label}. White to move."
+            "Computer vs Computer, Level $level. You chose ${userSide.label}. White to move."
         AppLanguage.HINDI ->
-            "कंप्यूटर बनाम कंप्यूटर, स्तर $level। आपने ${colorName(userSide, lang)} चुना। अब सफ़ेद की चाल है।"
+            "Computer vs Computer, Level $level। आपने ${colorName(userSide, lang)} चुना। अब सफ़ेद की चाल है।"
     }
 
     fun patternDemoStarted(pattern: DemoPattern, userSide: PieceColor, turn: PieceColor, lang: AppLanguage): String = when (pattern) {

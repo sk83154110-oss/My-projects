@@ -818,7 +818,7 @@ class ChessUpgradeTest {
         val qCheckHi = ChessMoveExplainer.explainMove(queenCheckPos, qCheckMove, afterQCheck, AppLanguage.HINDI)
         assertTrue("Expected feminine 'रानी ... गई': $qCheckHi", qCheckHi.contains("सफ़ेद रानी डी 2 से ई 2 पर गई।"))
         assertFalse("Must never say 'रानी गया': $qCheckHi", qCheckHi.contains("गया"))
-        assertTrue("Expected completed past check verb 'दे दिया है' and 'काले राजा को': $qCheckHi", qCheckHi.contains("काले राजा को शह दे दिया है।"))
+        assertTrue("Expected ergative completed past check verb 'इसने ... शह दे दिया है': $qCheckHi", qCheckHi.contains("इसने काले राजा को शह दे दिया है।"))
         assertTrue("Expected 'अब काले राजा को': $qCheckHi", qCheckHi.contains("अब काले राजा को शह से बचना होगा।"))
 
         // 2. Black queen moving uses "काली रानी ... गई।" and never "काली को" or "काला को".
@@ -902,24 +902,24 @@ class ChessUpgradeTest {
 
     @Test
     fun hindiMoveExplanationsUseCompletedPastTenseAndPresentContinuousForDefense() {
-        // 1. Open path (e2->e3) uses completed past tense "खोल दिया है।".
+        // 1. Open path (e2->e3) uses ergative completed past tense "इसने ... खोल दिया है।".
         val start = ChessEngine.initialState()
         val e2e3 = ChessEngine.legalMovesFrom(start, sq("e2")).first { it.to == sq("e3") }
         val afterE3 = ChessEngine.applyMove(start, e2e3)
         val e3Reason = ChessMoveExplainer.explainMoveReason(start, e2e3, afterE3, AppLanguage.HINDI)
-        assertEquals("क्योंकि यह ऊँट के लिए रास्ता खोल दिया है।", e3Reason)
+        assertEquals("क्योंकि इसने ऊँट के लिए रास्ता खोल दिया है।", e3Reason)
         assertTrue(ChessMoveExplainer.explainMove(start, e2e3, afterE3, AppLanguage.HINDI).contains(e3Reason))
 
-        // 2. Capture by queen uses completed past tense "मार दिया है।" (not "मारती है").
+        // 2. Capture by queen uses ergative completed past tense "इसने ... मार दिया है।" (not "मारती है").
         val capPos = ChessEngine.fromFen("4k3/8/8/3p4/8/8/3Q4/4K3 w - - 0 1")
         val capMove = ChessEngine.legalMovesFrom(capPos, sq("d2")).first { it.to == sq("d5") }
         val afterCap = ChessEngine.applyMove(capPos, capMove)
         assertEquals(
-            "क्योंकि यह काले प्यादे को मार दिया है।",
+            "क्योंकि इसने काले प्यादे को मार दिया है।",
             ChessMoveExplainer.explainMoveReason(capPos, capMove, afterCap, AppLanguage.HINDI)
         )
 
-        // 3. King escaping check uses completed past tense "निकल गया।".
+        // 3. King escaping check keeps intransitive completed past tense "निकल गया।".
         val inCheck = ChessEngine.fromFen("4k3/8/8/8/8/8/4r3/4K3 w - - 0 1")
         val escapeMove = ChessEngine.legalMovesFrom(inCheck, sq("e1")).first { it.to == sq("f1") }
         val afterEscape = ChessEngine.applyMove(inCheck, escapeMove)
@@ -928,7 +928,7 @@ class ChessUpgradeTest {
             ChessMoveExplainer.explainMoveReason(inCheck, escapeMove, afterEscape, AppLanguage.HINDI)
         )
 
-        // 4. Ongoing protection keeps present continuous "रक्षा कर रहा है।".
+        // 4. Ongoing protection keeps present continuous "यह ... रक्षा कर रहा है।".
         val defPos = ChessEngine.fromFen("4k3/8/8/3r4/8/3P4/8/4KB2 w - - 0 1")
         val defMove = ChessEngine.legalMovesFrom(defPos, sq("f1")).first { it.to == sq("e2") }
         val afterDef = ChessEngine.applyMove(defPos, defMove)
@@ -937,14 +937,41 @@ class ChessUpgradeTest {
             ChessMoveExplainer.explainMoveReason(defPos, defMove, afterDef, AppLanguage.HINDI)
         )
 
-        // 5. Centre control by knight b1->c3 produces exact Hindi suggestion + reason with Latin squares.
+        // 5. Centre control by knight b1->c3 produces exact ergative Hindi suggestion + reason with Latin squares.
         val nb1c3 = ChessEngine.legalMovesFrom(start, sq("b1")).first { it.to == sq("c3") }
         val afterNc3 = ChessEngine.applyMove(start, nb1c3)
         val nc3Reason = ChessMoveExplainer.explainMoveReason(start, nb1c3, afterNc3, AppLanguage.HINDI)
-        assertEquals("क्योंकि यह बोर्ड के बीच पर नियंत्रण ले लिया है।", nc3Reason)
+        assertEquals("क्योंकि इसने बोर्ड के बीच पर नियंत्रण बना लिया है।", nc3Reason)
         assertEquals(
-            "सुझाव। घोड़ा b1 से c3 चलें। क्योंकि यह बोर्ड के बीच पर नियंत्रण ले लिया है।",
+            "सुझाव। घोड़ा b1 से c3 चलें। क्योंकि इसने बोर्ड के बीच पर नियंत्रण बना लिया है।",
             ChessStrings.liveGameHint(nb1c3, afterNc3, nc3Reason, AppLanguage.HINDI)
+        )
+
+        // 6. Attacking an enemy piece uses ergative completed past tense "इसने ... पर हमला कर दिया है।".
+        val atkPos = ChessEngine.fromFen("4k3/8/3r4/8/8/8/5N2/4K3 w - - 0 1")
+        val atkMove = ChessEngine.legalMovesFrom(atkPos, sq("f2")).first { it.to == sq("e4") }
+        val afterAtk = ChessEngine.applyMove(atkPos, atkMove)
+        assertEquals(
+            "क्योंकि इसने काले हाथी पर हमला कर दिया है।",
+            ChessMoveExplainer.explainMoveReason(atkPos, atkMove, afterAtk, AppLanguage.HINDI)
+        )
+
+        // 7. Pinning an enemy piece uses ergative completed past tense "इसने ... पिन कर दिया है।".
+        val pinPos = ChessEngine.fromFen("4k3/4n3/8/8/8/8/8/R6K w - - 0 1")
+        val pinMove = ChessEngine.legalMovesFrom(pinPos, sq("a1")).first { it.to == sq("e1") }
+        val afterPin = ChessEngine.applyMove(pinPos, pinMove)
+        assertEquals(
+            "क्योंकि इसने काले घोड़े को राजा के सामने पिन कर दिया है।",
+            ChessMoveExplainer.explainMoveReason(pinPos, pinMove, afterPin, AppLanguage.HINDI)
+        )
+
+        // 8. Non-king blocking check uses ergative completed past tense "इसने राजा को शह से बचा दिया है।".
+        val blockCheckPos = ChessEngine.fromFen("4k3/8/8/4r3/8/8/3R4/4K3 w - - 0 1")
+        val blockMove = ChessEngine.legalMovesFrom(blockCheckPos, sq("d2")).first { it.to == sq("e2") }
+        val afterBlock = ChessEngine.applyMove(blockCheckPos, blockMove)
+        assertEquals(
+            "क्योंकि इसने राजा को शह से बचा दिया है।",
+            ChessMoveExplainer.explainMoveReason(blockCheckPos, blockMove, afterBlock, AppLanguage.HINDI)
         )
     }
 
@@ -993,14 +1020,48 @@ class ChessUpgradeTest {
         testDispatcher.scheduler.runCurrent()
         assertEquals(ChessStrings.waitForComputer(AppLanguage.HINDI), events.last().speech)
 
-        // 4. Renamed Computer vs Computer announcement omits "Demo"/"डेमो", teaching demos keep it.
+        // 4. Computer vs Computer stays in English in both languages; teaching demos stay localized.
         assertEquals(
-            "कंप्यूटर बनाम कंप्यूटर, स्तर 5। आपने सफ़ेद चुना। अब सफ़ेद की चाल है।",
+            "Computer vs Computer, Level 5। आपने सफ़ेद चुना। अब सफ़ेद की चाल है।",
             ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.HINDI)
+        )
+        assertEquals(
+            "Computer vs Computer, Level 5. You chose white. White to move.",
+            ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH)
         )
         assertFalse(ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH).contains("demo", ignoreCase = true))
         assertTrue(ChessStrings.patternDemoStarted(DemoPattern.CHECKMATE, PieceColor.WHITE, PieceColor.WHITE, AppLanguage.HINDI).contains("डेमो"))
 
         job.cancel()
+    }
+
+    @Test
+    fun soundSettingsHasDedicatedPageAndReturnsFromSoundPicker() {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        vm.openSettings()
+        assertEquals(AppScreen.Settings, vm.uiState.value.screen)
+
+        // Opening Sound settings navigates to its own screen with all 11 sound events available.
+        vm.openSoundSettings()
+        assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
+        assertEquals(11, SoundEvent.entries.size)
+
+        // Opening a sound picker and saving returns to Sound settings (not main Settings).
+        vm.openSoundPicker(SoundEvent.CHECK)
+        assertEquals(AppScreen.SoundPicker(SoundEvent.CHECK), vm.uiState.value.screen)
+        vm.selectDraftSound(SoundChoice.BuiltIn(2))
+        val saved = vm.confirmSaveSoundChoice()
+        assertEquals(SoundEvent.CHECK to SoundChoice.BuiltIn(2), saved)
+        assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
+        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.soundChoices[SoundEvent.CHECK])
+
+        // Canceling out of SoundPicker also returns to Sound settings.
+        vm.openSoundPicker(SoundEvent.WIN)
+        vm.closeSoundPickerWithoutSaving()
+        assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
+
+        // Back from Sound settings returns to main Settings.
+        vm.openSettings()
+        assertEquals(AppScreen.Settings, vm.uiState.value.screen)
     }
 }

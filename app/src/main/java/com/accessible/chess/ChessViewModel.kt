@@ -26,6 +26,7 @@ sealed interface AppScreen {
     data object VsComputerSetup : AppScreen
     data object DemoSetup : AppScreen
     data object Settings : AppScreen
+    data object SoundSettings : AppScreen
     data class SoundPicker(val event: SoundEvent) : AppScreen
     data object Board : AppScreen
 }
@@ -303,6 +304,15 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openSoundSettings() {
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.SoundSettings,
+                draftSoundChoice = null
+            )
+        }
+    }
+
     fun openSoundPicker(event: SoundEvent) {
         val current = _uiState.value.soundChoices[event] ?: SoundChoice.DEFAULT
         _uiState.update {
@@ -377,13 +387,13 @@ class ChessViewModel @JvmOverloads constructor(
         return updatedList to newSavedChoice
     }
 
-    /** Saves the currently selected draft sound for the active SoundPicker event and returns to Settings. */
+    /** Saves the currently selected draft sound for the active SoundPicker event and returns to Sound settings. */
     fun confirmSaveSoundChoice(): Pair<SoundEvent, SoundChoice>? {
         val screen = _uiState.value.screen as? AppScreen.SoundPicker ?: return null
         val chosen = _uiState.value.draftSoundChoice ?: SoundChoice.DEFAULT
         _uiState.update {
             it.copy(
-                screen = AppScreen.Settings,
+                screen = AppScreen.SoundSettings,
                 soundChoices = it.soundChoices + (screen.event to chosen),
                 draftSoundChoice = null
             )
@@ -394,7 +404,7 @@ class ChessViewModel @JvmOverloads constructor(
     fun closeSoundPickerWithoutSaving() {
         _uiState.update {
             it.copy(
-                screen = AppScreen.Settings,
+                screen = AppScreen.SoundSettings,
                 draftSoundChoice = null
             )
         }

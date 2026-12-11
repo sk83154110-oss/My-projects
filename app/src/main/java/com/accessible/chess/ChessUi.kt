@@ -181,6 +181,8 @@ fun AccessibleChessApp(
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
     onPlaySample: () -> Unit,
+    onOpenSoundSettings: () -> Unit = {},
+    onBackFromSoundSettings: () -> Unit = {},
     onOpenSoundPicker: (SoundEvent) -> Unit,
     onSelectBuiltInSound: (SoundEvent, Int) -> Unit,
     onSelectCustomSound: (SoundEvent, CustomSoundEntry) -> Unit,
@@ -246,18 +248,22 @@ fun AccessibleChessApp(
             availableEngines = uiState.availableEngines,
             selectedVoiceName = uiState.selectedVoiceName,
             availableVoices = uiState.availableVoices,
-            soundChoices = uiState.soundChoices,
-            customSounds = uiState.customSounds,
             moveExplanationEnabled = uiState.moveExplanationEnabled,
             isCheckingForUpdates = uiState.isCheckingForUpdates,
             onSelectLanguage = onSelectLanguage,
             onSelectEngine = onSelectEngine,
             onSelectVoice = onSelectVoice,
             onPlaySample = onPlaySample,
-            onOpenSoundPicker = onOpenSoundPicker,
+            onOpenSoundSettings = onOpenSoundSettings,
             onToggleMoveExplanation = onToggleMoveExplanation,
             onCheckForUpdates = onCheckForUpdates,
             onBack = onBackToStart
+        )
+        AppScreen.SoundSettings -> SoundSettingsScreen(
+            soundChoices = uiState.soundChoices,
+            customSounds = uiState.customSounds,
+            onOpenSoundPicker = onOpenSoundPicker,
+            onBack = onBackFromSoundSettings
         )
         is AppScreen.SoundPicker -> SoundPickerScreen(
             event = screen.event,
@@ -471,7 +477,7 @@ private fun StartModeScreen(
             )
 
             ModeCardButton(
-                title = if (selectedLanguage == AppLanguage.HINDI) "कंप्यूटर बनाम कंप्यूटर" else "Computer vs Computer",
+                title = "Computer vs Computer",
                 icon = Icons.Rounded.AutoAwesome,
                 accentColor = HighContrastPalette.AccentGreen,
                 tag = "mode_demo",
