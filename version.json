@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "1.4",
-  "whatsNew": "Added a Hint button in games, a cleaner level menu, and more natural Hindi move explanations.",
+  "versionCode": 5,
+  "versionName": "1.5",
+  "whatsNew": "Fixed Hindi grammar in move explanations, kept the Computer vs Computer name in English, and gave sound settings their own page.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
