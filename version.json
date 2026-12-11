@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "1.5",
-  "whatsNew": "Fixed Hindi grammar in move explanations, kept the Computer vs Computer name in English, and gave sound settings their own page.",
+  "versionCode": 6,
+  "versionName": "1.6",
+  "whatsNew": "Added background music with its own settings page, a game start sound, real difficulty levels, and a different opening every game.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
