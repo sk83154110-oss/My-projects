@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.7",
-  "whatsNew": "Sound settings got a separate preview button, background music restarts with a new game, puzzles need solving before the next one, and voices are filtered by language.",
+  "versionCode": 8,
+  "versionName": "1.8",
+  "whatsNew": "New game button removed from every screen.\nA sound preview now turns the background music off while it plays.\nEnglish voices limited to US, UK and India, matching the chosen variant.\nEnglish grammar and tense fixed in announcements.\nWhat's new now shown as a list, one change per swipe.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
