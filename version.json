@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.6",
-  "whatsNew": "Added background music with its own settings page, a game start sound, real difficulty levels, and a different opening every game.",
+  "versionCode": 7,
+  "versionName": "1.7",
+  "whatsNew": "Sound settings got a separate preview button, background music restarts with a new game, puzzles need solving before the next one, and voices are filtered by language.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
