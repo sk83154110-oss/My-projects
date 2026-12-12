@@ -1,1 +1,1 @@
-Added background music with its own settings page, a game start sound, real difficulty levels, and a different opening every game.
+Sound settings got a separate preview button, background music restarts with a new game, puzzles need solving before the next one, and voices are filtered by language.

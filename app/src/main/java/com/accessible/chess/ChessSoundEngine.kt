@@ -883,6 +883,16 @@ class ChessSoundPlayer(context: Context) {
     private var activeMediaPlayer: MediaPlayer? = null
 
     @Volatile
+    private var previewMediaPlayer: MediaPlayer? = null
+
+    @Volatile
+    private var previewAudioTrack: AudioTrack? = null
+
+    private val previewGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val previewExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    @Volatile
     private var released = false
 
     fun playCue(cue: SoundCue, eventChoices: Map<SoundEvent, SoundChoice>) {
@@ -921,6 +931,177 @@ class ChessSoundPlayer(context: Context) {
                     }
                 } catch (_: Throwable) {
                 }
+            }
+        }
+    }
+
+    /**
+     * Starts an interruptible preview for a single sound choice in Sound Settings.
+     * Calls [onFinished] on the main thread when playback completes naturally.
+     */
+    fun startPreview(event: SoundEvent, choice: SoundChoice, onFinished: () -> Unit) {
+        if (released) {
+            mainHandler.post(onFinished)
+            return
+        }
+        stopPreview()
+        val gen = previewGeneration.incrementAndGet()
+
+        when (choice) {
+            is SoundChoice.BuiltIn -> {
+                val pcm = eventCache.getOrPut(event to choice.index) {
+                    ChessSoundSynthesizer.synthesizeEvent(event, choice.index)
+                }
+                try {
+                    previewExecutor.execute {
+                        if (released || previewGeneration.get() != gen) return@execute
+                        playPreviewPcmBlocking(pcm, gen)
+                        if (!released && previewGeneration.get() == gen) {
+                            mainHandler.post(onFinished)
+                        }
+                    }
+                } catch (_: Throwable) {
+                    mainHandler.post(onFinished)
+                }
+            }
+            is SoundChoice.CustomFile -> {
+                try {
+                    val uri = Uri.parse(choice.uri)
+                    val player = MediaPlayer().apply {
+                        setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                        setDataSource(appContext, uri)
+                        setOnCompletionListener { mp ->
+                            if (previewGeneration.get() == gen) {
+                                stopPreviewPlayerOnly(mp)
+                                mainHandler.post(onFinished)
+                            }
+                        }
+                        setOnErrorListener { mp, _, _ ->
+                            if (previewGeneration.get() == gen) {
+                                stopPreviewPlayerOnly(mp)
+                                mainHandler.post(onFinished)
+                            }
+                            true
+                        }
+                        prepare()
+                        start()
+                    }
+                    if (previewGeneration.get() == gen && !released) {
+                        previewMediaPlayer = player
+                    } else {
+                        stopPreviewPlayerOnly(player)
+                    }
+                } catch (_: Throwable) {
+                    // Fall back to default built-in sound if the custom file cannot be opened.
+                    val fallback = eventCache.getOrPut(event to 0) {
+                        ChessSoundSynthesizer.synthesizeEvent(event, 0)
+                    }
+                    try {
+                        previewExecutor.execute {
+                            if (released || previewGeneration.get() != gen) return@execute
+                            playPreviewPcmBlocking(fallback, gen)
+                            if (!released && previewGeneration.get() == gen) {
+                                mainHandler.post(onFinished)
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        mainHandler.post(onFinished)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Immediately stops any currently playing sound preview. */
+    fun stopPreview() {
+        previewGeneration.incrementAndGet()
+        val mp = previewMediaPlayer
+        previewMediaPlayer = null
+        if (mp != null) {
+            stopPreviewPlayerOnly(mp)
+        }
+        val track = previewAudioTrack
+        previewAudioTrack = null
+        if (track != null) {
+            try {
+                track.pause()
+                track.flush()
+                track.stop()
+                track.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun stopPreviewPlayerOnly(player: MediaPlayer) {
+        if (previewMediaPlayer === player) {
+            previewMediaPlayer = null
+        }
+        try {
+            if (player.isPlaying) {
+                player.stop()
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            player.release()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun playPreviewPcmBlocking(pcm: ShortArray, gen: Long) {
+        var track: AudioTrack? = null
+        try {
+            val byteSize = pcm.size * 2
+            val minBuf = AudioTrack.getMinBufferSize(
+                ChessSoundSynthesizer.SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(byteSize)
+
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(ChessSoundSynthesizer.SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+
+            if (previewGeneration.get() != gen || released) return
+            previewAudioTrack = track
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            val totalMs = (pcm.size * 1000L) / ChessSoundSynthesizer.SAMPLE_RATE + 30L
+            var elapsed = 0L
+            while (elapsed < totalMs && previewGeneration.get() == gen && !released) {
+                val slice = minOf(25L, totalMs - elapsed)
+                Thread.sleep(slice)
+                elapsed += slice
+            }
+        } catch (_: Throwable) {
+        } finally {
+            if (previewAudioTrack === track) {
+                previewAudioTrack = null
+            }
+            try {
+                track?.stop()
+                track?.release()
+            } catch (_: Throwable) {
             }
         }
     }
@@ -1024,7 +1205,12 @@ class ChessSoundPlayer(context: Context) {
 
     fun release() {
         released = true
+        stopPreview()
         stopActiveMediaPlayer()
+        try {
+            previewExecutor.shutdownNow()
+        } catch (_: Throwable) {
+        }
         try {
             executor.shutdownNow()
         } catch (_: Throwable) {

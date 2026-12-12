@@ -1091,33 +1091,47 @@ class ChessUpgradeTest {
         }
         assertEquals(1.0f, BackgroundMusicPlayer.volumeToGain(10), 0.001f)
 
-        // Adding tracks accumulates the list over time, selects latest in draft, and starts preview playing.
+        // Adding tracks accumulates the list over time and selects latest in draft without auto-playing.
         val (track1, list1) = vm.addBackgroundMusicTrack("content://music/calm.mp3", "Calm Piano")
         val (track2, list2) = vm.addBackgroundMusicTrack("content://music/focus.mp3", "Focus Loop")
         assertEquals(1, list1.size)
         assertEquals(2, list2.size)
         assertEquals(track2.id, vm.uiState.value.draftBgMusicSelectedTrackId)
-        assertTrue(vm.uiState.value.isBgMusicPreviewPlaying)
-
-        // Tapping a track selects & plays it; tapping again pauses while staying selected; tapping again resumes.
-        val (playT1, uriT1) = vm.tapDraftBgMusicTrack(track1.id)
-        assertTrue(playT1)
-        assertEquals(track1.uri, uriT1)
-        assertEquals(track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
-        assertTrue(vm.uiState.value.isBgMusicPreviewPlaying)
-
-        val (pauseT1, _) = vm.tapDraftBgMusicTrack(track1.id)
-        assertFalse(pauseT1)
-        assertEquals("Paused track must remain selected", track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
+        assertNull(vm.uiState.value.previewingBgMusicTrackId)
         assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
 
-        val (resumeT1, _) = vm.toggleDraftBgMusicPlayPause()
-        assertTrue(resumeT1)
+        // Tapping a track name only selects it (does not play); tapping selected name again stays selected.
+        vm.selectDraftBgMusicTrack(track1.id)
         assertEquals(track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
+        assertNull(vm.uiState.value.previewingBgMusicTrackId)
+        vm.selectDraftBgMusicTrack(track1.id)
+        assertEquals("Tapping selected track again must keep it selected", track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
+
+        // Separate preview button plays and pauses that one track without changing which track is selected.
+        val (playPreviewT2, uriT2) = vm.toggleBgMusicTrackPreview(track2.id)
+        assertTrue(playPreviewT2)
+        assertEquals(track2.uri, uriT2)
+        assertEquals(track2.id, vm.uiState.value.previewingBgMusicTrackId)
+        assertEquals("Previewing another track must not change selection", track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
+
+        val (pausePreviewT2, _) = vm.toggleBgMusicTrackPreview(track2.id)
+        assertFalse(pausePreviewT2)
+        assertNull(vm.uiState.value.previewingBgMusicTrackId)
+        assertEquals(track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
+
+        // If toggle is OFF and a preview is playing, turning toggle ON pauses preview in place
+        // and starts the chosen background track from the very beginning.
+        val (previewStarted, _) = vm.toggleBgMusicTrackPreview(track2.id)
+        assertTrue(previewStarted)
+        assertFalse(vm.uiState.value.draftBgMusicEnabled)
+        val toggleOnAction = vm.setDraftBgMusicEnabled(true)
+        assertTrue("Turning toggle ON must pause active preview in place", toggleOnAction.pausePreview)
+        assertEquals("Turning toggle ON must start the chosen background track from beginning", track1.uri, toggleOnAction.startMainFromBeginningUri)
+        assertFalse(toggleOnAction.stopMain)
+        assertNull(vm.uiState.value.previewingBgMusicTrackId)
         assertTrue(vm.uiState.value.isBgMusicPreviewPlaying)
 
         // Changing toggle and volume in draft does NOT commit until Save.
-        vm.setDraftBgMusicEnabled(true)
         assertEquals(9, vm.setDraftBgMusicVolume(9))
         assertEquals(10, vm.setDraftBgMusicVolume(42)) // clamped to 10
         assertEquals(1, vm.setDraftBgMusicVolume(0))   // clamped to 1
@@ -1136,7 +1150,7 @@ class ChessUpgradeTest {
 
         // Re-open, configure, and press Save: all three choices commit and survive navigation.
         vm.openBackgroundMusicSettings(currentlyPlaying = false)
-        vm.tapDraftBgMusicTrack(track2.id)
+        vm.selectDraftBgMusicTrack(track2.id)
         vm.setDraftBgMusicEnabled(true)
         vm.setDraftBgMusicVolume(7)
         val (savedEnabled, savedVol, savedTrackId) = vm.confirmSaveBackgroundMusicSettings()
@@ -1169,20 +1183,24 @@ class ChessUpgradeTest {
         vm.startTwoPlayerGame()
         testDispatcher.scheduler.runCurrent()
         assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
+        assertTrue("Starting Two Players must restart background music from beginning", events.last().restartBackgroundMusic)
 
         vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.MEDIUM)
         testDispatcher.scheduler.runCurrent()
         assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
+        assertTrue("Starting Vs Computer must restart background music from beginning", events.last().restartBackgroundMusic)
 
         vm.startComputerDemo(level = 4, userSide = PieceColor.WHITE)
         testDispatcher.scheduler.runCurrent()
         assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
+        assertTrue("Starting Computer vs Computer must restart background music from beginning", events.last().restartBackgroundMusic)
         vm.stopDemo()
         advanceUntilIdle()
 
         vm.startRandomPuzzleSession(ChessPuzzleRepository.puzzles.take(10))
         testDispatcher.scheduler.runCurrent()
         assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
+        assertTrue("Starting a new puzzle session must restart background music from beginning", events.last().restartBackgroundMusic)
 
         job.cancel()
     }
@@ -1270,5 +1288,115 @@ class ChessUpgradeTest {
     @Test
     fun moveExplainerDefaultGapIsReducedByOneSecond() {
         assertEquals(2500L, ChessViewModel.DEFAULT_EXPLANATION_GAP_MS)
+    }
+
+    @Test
+    fun soundPickerRowsSeparateSelectionFromPreviewAndKeepNothingUntilSave() {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        vm.openSoundSettings()
+        vm.openSoundPicker(SoundEvent.PIECE_MOVE)
+
+        // Initially Sound 1 is selected and no preview is playing.
+        assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.draftSoundChoice)
+        assertNull(vm.uiState.value.playingSoundPreviewKey)
+
+        // Tapping another sound selects it and deselects the previous one without starting preview.
+        vm.selectDraftSound(SoundChoice.BuiltIn(2))
+        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.draftSoundChoice)
+        assertNull(vm.uiState.value.playingSoundPreviewKey)
+        // Tapping the already-selected sound again keeps it selected.
+        vm.selectDraftSound(SoundChoice.BuiltIn(2))
+        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.draftSoundChoice)
+        // Nothing stored in saved choices until Save.
+        assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
+
+        // Separate preview button starts and stops preview for a single sound without altering selection.
+        assertTrue(vm.toggleSoundPreview(SoundChoice.BuiltIn(4)))
+        assertEquals(ChessViewModel.soundPreviewKey(SoundChoice.BuiltIn(4)), vm.uiState.value.playingSoundPreviewKey)
+        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.draftSoundChoice)
+
+        // Pausing the preview stops it and resets key to null.
+        assertFalse(vm.toggleSoundPreview(SoundChoice.BuiltIn(4)))
+        assertNull(vm.uiState.value.playingSoundPreviewKey)
+
+        // Leaving without saving discards selection; re-opening & pressing Save stores it permanently.
+        vm.closeSoundPickerWithoutSaving()
+        assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
+
+        vm.openSoundPicker(SoundEvent.PIECE_MOVE)
+        vm.selectDraftSound(SoundChoice.BuiltIn(3))
+        vm.toggleSoundPreview(SoundChoice.BuiltIn(3))
+        val saved = vm.confirmSaveSoundChoice()
+        assertEquals(SoundEvent.PIECE_MOVE to SoundChoice.BuiltIn(3), saved)
+        assertEquals(SoundChoice.BuiltIn(3), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
+        assertNull("Saving must clear any active preview", vm.uiState.value.playingSoundPreviewKey)
+    }
+
+    @Test
+    fun puzzlesGateNextUntilSolvedAndSupportPreviousPuzzleNavigation() {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        val session = ChessPuzzleRepository.puzzles.take(10)
+        vm.startRandomPuzzleSession(customSession = session)
+
+        // On Puzzle 1 (unsolved): both Previous puzzle and Next puzzle are disabled.
+        assertEquals(0, vm.uiState.value.puzzleIndex)
+        assertFalse("Previous puzzle must be disabled on first puzzle", vm.uiState.value.canGoPreviousPuzzle)
+        assertFalse("Next puzzle must be disabled until current puzzle is solved", vm.uiState.value.canGoNextPuzzle)
+
+        // Calling nextPuzzle() or previousPuzzle() while disabled must not move away from Puzzle 1.
+        vm.nextPuzzle()
+        vm.previousPuzzle()
+        assertEquals(0, vm.uiState.value.puzzleIndex)
+
+        // Solve Puzzle 1 (d1 -> d8 checkmate): Next puzzle becomes enabled and advances to Puzzle 2.
+        vm.onSquareTapped(sq("d1"))
+        vm.onSquareTapped(sq("d8"))
+        assertTrue(vm.uiState.value.puzzleSolved)
+        assertTrue(vm.uiState.value.canGoNextPuzzle)
+
+        vm.nextPuzzle()
+        assertEquals(1, vm.uiState.value.puzzleIndex)
+        assertTrue("Previous puzzle must be enabled on puzzle 2", vm.uiState.value.canGoPreviousPuzzle)
+        assertFalse("Next puzzle must be disabled again on unsolved puzzle 2", vm.uiState.value.canGoNextPuzzle)
+
+        // Calling nextPuzzle() on unsolved puzzle 2 stays on puzzle 2.
+        vm.nextPuzzle()
+        assertEquals(1, vm.uiState.value.puzzleIndex)
+
+        // Previous puzzle returns to puzzle 1 (where Previous is disabled again, and Next remains allowed since puzzle 1 was solved).
+        vm.previousPuzzle()
+        assertEquals(0, vm.uiState.value.puzzleIndex)
+        assertFalse(vm.uiState.value.canGoPreviousPuzzle)
+        assertTrue(vm.uiState.value.canGoNextPuzzle)
+    }
+
+    @Test
+    fun voiceListFiltersStrictlyByLanguageAndAutoSelectsMatchingVoice() {
+        val allVoices = listOf(
+            TtsVoiceOption(name = "en-us-1", label = "English (US) · Voice 1", languageCode = "en", supportsHindi = false),
+            TtsVoiceOption(name = "en-gb-1", label = "English (UK) · Voice 1", languageCode = "en-GB", supportsHindi = false),
+            TtsVoiceOption(name = "hi-in-1", label = "Hindi (India) · Voice 1", languageCode = "hi", supportsHindi = true),
+            TtsVoiceOption(name = "hi-in-2", label = "Hindi (India) · Voice 2", languageCode = "hi-IN", supportsHindi = true),
+            TtsVoiceOption(name = "fr-fr-1", label = "French (France) · Voice 1", languageCode = "fr", supportsHindi = false),
+            TtsVoiceOption(name = "es-es-1", label = "Spanish (Spain) · Voice 1", languageCode = "es", supportsHindi = false)
+        )
+
+        val englishOnly = ChessAudioController.filterVoicesForLanguage(allVoices, AppLanguage.ENGLISH)
+        assertEquals(listOf("en-us-1", "en-gb-1"), englishOnly.map { it.name })
+
+        val hindiOnly = ChessAudioController.filterVoicesForLanguage(allVoices, AppLanguage.HINDI)
+        assertEquals(listOf("hi-in-1", "hi-in-2"), hindiOnly.map { it.name })
+
+        // Switching from English voice to Hindi automatically selects a matching Hindi voice.
+        val resolvedHi = ChessAudioController.resolveVoiceForLanguage("en-us-1", allVoices, AppLanguage.HINDI)
+        assertEquals("hi-in-1", resolvedHi?.name)
+
+        // Switching from Hindi voice to English automatically selects a matching English voice.
+        val resolvedEn = ChessAudioController.resolveVoiceForLanguage("hi-in-2", allVoices, AppLanguage.ENGLISH)
+        assertEquals("en-us-1", resolvedEn?.name)
+
+        // Keeping an already-matching voice preserves the user's pick.
+        val keptEn = ChessAudioController.resolveVoiceForLanguage("en-gb-1", allVoices, AppLanguage.ENGLISH)
+        assertEquals("en-gb-1", keptEn?.name)
     }
 }

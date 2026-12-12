@@ -16,7 +16,8 @@ data class AudioFeedbackEvent(
     val followUpSpeech: String? = null,
     val trailingSpeech: String? = null,
     val completionId: Long? = null,
-    val stopOnly: Boolean = false
+    val stopOnly: Boolean = false,
+    val restartBackgroundMusic: Boolean = false
 )
 
 /**
@@ -198,29 +199,21 @@ class ChessAudioController(
         return hindiSupported
     }
 
-    /** Updates announcement language and matches an appropriate voice if installed. */
+    /** Updates announcement language and automatically picks a matching voice if current voice no longer matches. */
     fun selectLanguage(language: AppLanguage): Boolean {
         selectedLanguage = language
         val engine = tts
         if (engine != null && ttsReady) {
-            if (language == AppLanguage.HINDI) {
-                val current = installedVoices.firstOrNull { it.name == selectedVoiceName }
-                if (current == null || !current.locale.language.equals("hi", ignoreCase = true)) {
-                    val hindiVoice = installedVoices.firstOrNull { it.locale.language.equals("hi", ignoreCase = true) }
-                    if (hindiVoice != null) {
-                        selectedVoiceName = hindiVoice.name
-                    }
+            val current = installedVoices.firstOrNull { it.name == selectedVoiceName }
+            if (current == null || !voiceMatchesLanguage(current.locale?.language.orEmpty(), language)) {
+                val matchingVoice = installedVoices.firstOrNull {
+                    voiceMatchesLanguage(it.locale?.language.orEmpty(), language)
                 }
-            } else if (language == AppLanguage.ENGLISH) {
-                val current = installedVoices.firstOrNull { it.name == selectedVoiceName }
-                if (current != null && current.locale.language.equals("hi", ignoreCase = true)) {
-                    val englishVoice = installedVoices.firstOrNull { it.locale.language.equals("en", ignoreCase = true) }
-                    if (englishVoice != null) {
-                        selectedVoiceName = englishVoice.name
-                    }
-                }
+                selectedVoiceName = matchingVoice?.name
             }
             applyVoiceAndLanguage(engine)
+        } else {
+            selectedVoiceName = null
         }
         notifyState()
         return hindiSupported
@@ -238,6 +231,14 @@ class ChessAudioController(
 
     fun previewSoundChoice(event: SoundEvent, choice: SoundChoice) {
         soundPlayer.playEventChoice(event, choice)
+    }
+
+    fun startSoundPreview(event: SoundEvent, choice: SoundChoice, onFinished: () -> Unit) {
+        soundPlayer.startPreview(event, choice, onFinished)
+    }
+
+    fun stopSoundPreview() {
+        soundPlayer.stopPreview()
     }
 
     fun dispatch(event: AudioFeedbackEvent) {
@@ -475,28 +476,37 @@ class ChessAudioController(
     }
 
     private fun applyVoiceAndLanguage(engine: TextToSpeech) {
-        val chosen = installedVoices.firstOrNull { it.name == selectedVoiceName }
+        val matchingVoices = installedVoices.filter {
+            voiceMatchesLanguage(it.locale?.language.orEmpty(), selectedLanguage)
+        }
+
+        // Only reuse the saved/selected voice if it actually matches the selected app language.
+        val chosen = matchingVoices.firstOrNull { it.name == selectedVoiceName }
         if (chosen != null) {
             try {
                 engine.voice = chosen
-                hindiSupported = chosen.locale?.language.equals("hi", ignoreCase = true)
+                hindiSupported = selectedLanguage == AppLanguage.HINDI &&
+                    voiceMatchesLanguage(chosen.locale?.language.orEmpty(), AppLanguage.HINDI)
                 return
             } catch (_: Throwable) {
             }
         }
 
-        // If no saved voice matched, pick a voice for the requested language if installed.
-        if (selectedLanguage == AppLanguage.HINDI) {
-            val hindiVoice = installedVoices.firstOrNull { it.locale?.language.equals("hi", ignoreCase = true) }
-            if (hindiVoice != null) {
-                try {
-                    engine.voice = hindiVoice
-                    selectedVoiceName = hindiVoice.name
-                    hindiSupported = true
-                    return
-                } catch (_: Throwable) {
-                }
+        // Automatically pick a matching voice for the selected language so speech keeps working.
+        val autoMatched = matchingVoices.firstOrNull()
+        if (autoMatched != null) {
+            try {
+                engine.voice = autoMatched
+                selectedVoiceName = autoMatched.name
+                hindiSupported = selectedLanguage == AppLanguage.HINDI
+                return
+            } catch (_: Throwable) {
             }
+        }
+
+        // Engine has no named voice matching this language; set engine language cleanly.
+        selectedVoiceName = null
+        if (selectedLanguage == AppLanguage.HINDI) {
             val hiLocale = Locale.forLanguageTag("hi-IN")
             val res = engine.setLanguage(hiLocale)
             hindiSupported = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
@@ -504,38 +514,25 @@ class ChessAudioController(
                 engine.setLanguage(Locale.US)
             }
         } else {
-            val englishVoice = installedVoices.firstOrNull { it.locale?.language.equals("en", ignoreCase = true) }
-            if (englishVoice != null) {
-                try {
-                    engine.voice = englishVoice
-                    selectedVoiceName = englishVoice.name
-                    hindiSupported = false
-                    return
-                } catch (_: Throwable) {
-                }
-            }
             val res = engine.setLanguage(Locale.US)
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 engine.setLanguage(Locale.ENGLISH)
             }
             hindiSupported = false
         }
-
-        selectedVoiceName = try {
-            engine.voice?.name
-        } catch (_: Throwable) {
-            selectedVoiceName
-        }
     }
 
     private fun notifyState() {
         val countsByLocale = mutableMapOf<String, Int>()
-        val voiceOptions = installedVoices.map { voice ->
+        val filteredVoices = installedVoices.filter {
+            voiceMatchesLanguage(it.locale?.language.orEmpty(), selectedLanguage)
+        }
+        val voiceOptions = filteredVoices.map { voice ->
             val locale = voice.locale ?: Locale.US
             val localeTitle = locale.getDisplayName(Locale.ENGLISH).ifBlank { locale.toLanguageTag() }
             val idx = (countsByLocale[localeTitle] ?: 0) + 1
             countsByLocale[localeTitle] = idx
-            val supportsHi = locale.language.equals("hi", ignoreCase = true)
+            val supportsHi = voiceMatchesLanguage(locale.language, AppLanguage.HINDI)
             TtsVoiceOption(
                 name = voice.name,
                 label = "$localeTitle · Voice $idx",
@@ -543,11 +540,14 @@ class ChessAudioController(
                 supportsHindi = supportsHi
             )
         }
+        val activeMatchingVoice = selectedVoiceName?.takeIf { name ->
+            voiceOptions.any { it.name == name }
+        }
         onTtsStateChanged(
             installedEngines,
             selectedEnginePackage,
             voiceOptions,
-            selectedVoiceName,
+            activeMatchingVoice,
             hindiSupported
         )
     }
@@ -572,5 +572,37 @@ class ChessAudioController(
 
     companion object {
         private const val SEQ_UTTERANCE_PREFIX = "chess_seq_"
+
+        /** True when a TTS voice's language code matches [language] (English or Hindi only). */
+        fun voiceMatchesLanguage(languageCode: String, language: AppLanguage): Boolean {
+            val primary = languageCode
+                .trim()
+                .lowercase(Locale.ROOT)
+                .substringBefore('-')
+                .substringBefore('_')
+            return when (language) {
+                AppLanguage.ENGLISH -> primary == "en" || primary == "eng"
+                AppLanguage.HINDI -> primary == "hi" || primary == "hin"
+            }
+        }
+
+        /** Returns only voices that support [language]. */
+        fun filterVoicesForLanguage(
+            voices: List<TtsVoiceOption>,
+            language: AppLanguage
+        ): List<TtsVoiceOption> = voices.filter { voiceMatchesLanguage(it.languageCode, language) }
+
+        /**
+         * Keeps [currentVoiceName] if it supports [language]; otherwise automatically picks
+         * the first matching voice (or null if none exist for that language).
+         */
+        fun resolveVoiceForLanguage(
+            currentVoiceName: String?,
+            voices: List<TtsVoiceOption>,
+            language: AppLanguage
+        ): TtsVoiceOption? {
+            val matching = filterVoicesForLanguage(voices, language)
+            return matching.firstOrNull { it.name == currentVoiceName } ?: matching.firstOrNull()
+        }
     }
 }

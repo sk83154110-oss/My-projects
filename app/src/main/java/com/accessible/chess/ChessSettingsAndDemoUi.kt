@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -104,9 +107,14 @@ internal fun SettingsScreen(
         ?: availableEngines.firstOrNull()?.label
         ?: "System default"
 
-    val selectedVoiceLabel = availableVoices
+    val languageVoices = remember(availableVoices, selectedLanguage) {
+        ChessAudioController.filterVoicesForLanguage(availableVoices, selectedLanguage)
+    }
+
+    val selectedVoiceLabel = languageVoices
         .firstOrNull { it.name == selectedVoiceName }
         ?.label
+        ?: languageVoices.firstOrNull()?.label
         ?: "System default"
 
     Scaffold(
@@ -169,12 +177,12 @@ internal fun SettingsScreen(
                     onItemSelected = onSelectEngine
                 )
 
-                // c. Voice dropdown (auto-updated for the selected TTS engine)
+                // c. Voice dropdown (filtered to voices supporting the chosen app language only)
                 AccessibleDropdownSection(
                     headingText = "Voice",
                     currentValue = selectedVoiceLabel,
                     dropdownTag = "settings_voice_dropdown",
-                    items = availableVoices.map { voice ->
+                    items = languageVoices.map { voice ->
                         DropdownOption(
                             id = voice.name,
                             label = voice.label,
@@ -472,11 +480,13 @@ internal fun BackgroundMusicSettingsScreen(
     draftVolume: Int,
     draftSelectedTrackId: String?,
     isPreviewPlaying: Boolean,
+    previewingTrackId: String?,
     tracks: List<CustomSoundEntry>,
     onToggleEnabled: (Boolean) -> Unit,
     onVolumeChange: (Int) -> Unit,
     onTogglePlayPause: () -> Unit,
-    onTapTrack: (String) -> Unit,
+    onSelectTrack: (String) -> Unit,
+    onToggleTrackPreview: (String) -> Unit,
     onRemoveTrack: (String) -> Unit,
     onChooseFromFile: () -> Unit,
     onSave: () -> Unit,
@@ -675,18 +685,22 @@ internal fun BackgroundMusicSettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         tracks.forEachIndexed { idx, entry ->
                             val isSelected = draftSelectedTrackId == entry.id
-                            val isPlayingThis = isSelected && isPreviewPlaying
+                            val isPreviewingThis = previewingTrackId == entry.id
                             val isRemoveShown = removeRevealedId == entry.id
 
                             BackgroundMusicTrackItem(
                                 trackIndex = idx + 1,
                                 fileName = entry.displayName,
                                 isSelected = isSelected,
-                                isPlaying = isPlayingThis,
+                                isPreviewPlaying = isPreviewingThis,
                                 showRemoveButton = isRemoveShown,
-                                onClick = {
+                                onSelect = {
                                     removeRevealedId = null
-                                    onTapTrack(entry.id)
+                                    onSelectTrack(entry.id)
+                                },
+                                onTogglePreview = {
+                                    removeRevealedId = null
+                                    onToggleTrackPreview(entry.id)
                                 },
                                 onLongClick = {
                                     removeRevealedId = if (isRemoveShown) null else entry.id
@@ -777,83 +791,72 @@ private fun BackgroundMusicTrackItem(
     trackIndex: Int,
     fileName: String,
     isSelected: Boolean,
-    isPlaying: Boolean,
+    isPreviewPlaying: Boolean,
     showRemoveButton: Boolean,
-    onClick: () -> Unit,
+    onSelect: () -> Unit,
+    onTogglePreview: () -> Unit,
     onLongClick: () -> Unit,
     onRemove: () -> Unit
 ) {
     val borderColor = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
     val containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
-    val statusText = when {
-        isPlaying -> "Playing"
-        isSelected -> "Paused"
-        else -> null
-    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = containerColor,
-            border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 62.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .testTag("bg_music_track_$trackIndex")
-                .combinedClickable(
-                    role = Role.Button,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                    onLongClickLabel = "Show remove button"
-                )
-                .semantics {
-                    selected = isSelected
-                    if (statusText != null) {
-                        stateDescription = statusText
-                    }
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = containerColor,
+                border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .weight(1f)
+                    .heightIn(min = 60.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .testTag("bg_music_track_$trackIndex")
+                    .combinedClickable(
+                        role = Role.Checkbox,
+                        onClick = onSelect,
+                        onLongClick = onLongClick,
+                        onLongClickLabel = "Show remove button"
+                    )
+                    .semantics {
+                        selected = isSelected
+                        stateDescription = if (isSelected) "Selected" else "Not selected"
+                    }
             ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextSecondary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextSecondary,
+                        modifier = Modifier.size(24.dp)
+                    )
                     Text(
                         text = fileName,
                         color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
-                        fontSize = 17.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (statusText != null) {
-                        Text(
-                            text = statusText,
-                            color = HighContrastPalette.TextSecondary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = HighContrastPalette.AccentGold,
-                        modifier = Modifier.size(22.dp)
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
+
+            PreviewToggleButton(
+                isPlaying = isPreviewPlaying,
+                tag = "bg_music_preview_$trackIndex",
+                onClick = onTogglePreview
+            )
         }
 
         if (showRemoveButton) {
@@ -882,6 +885,44 @@ private fun BackgroundMusicTrackItem(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PreviewToggleButton(
+    isPlaying: Boolean,
+    tag: String,
+    onClick: () -> Unit
+) {
+    val label = if (isPlaying) "Pause preview" else "Play preview"
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(
+            width = 2.dp,
+            color = if (isPlaying) HighContrastPalette.AccentGold else HighContrastPalette.AccentCyan
+        ),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (isPlaying) HighContrastPalette.AccentGold else HighContrastPalette.SurfaceElevated,
+            contentColor = if (isPlaying) HighContrastPalette.Background else HighContrastPalette.TextPrimary
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        modifier = Modifier
+            .heightIn(min = 60.dp)
+            .testTag(tag)
+    ) {
+        Icon(
+            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 2
+        )
     }
 }
 
@@ -1075,16 +1116,18 @@ private fun SoundEventRowButton(
 // ============================================================================
 // Per-Event Sound Picker Screen
 // (Built-in Sound 1..5 -> Permanent Custom Sound 6+ -> Choose from files -> Save)
-// Tapping any sound immediately selects and previews it (no separate Play example button).
+// Each row has a checkbox-style selector (does not play) + separate Play/Pause preview button.
 // ============================================================================
 
 @Composable
 internal fun SoundPickerScreen(
     event: SoundEvent,
     selectedChoice: SoundChoice,
+    playingPreviewKey: String?,
     customSounds: List<CustomSoundEntry>,
     onSelectBuiltIn: (Int) -> Unit,
     onSelectCustomSound: (CustomSoundEntry) -> Unit,
+    onTogglePreview: (SoundChoice) -> Unit,
     onRemoveCustomSound: (String) -> Unit,
     onChooseFromFiles: () -> Unit,
     onSave: () -> Unit,
@@ -1120,37 +1163,53 @@ internal fun SoundPickerScreen(
                     onBack = onBack
                 )
 
-                // Built-in sounds (Sound 1 .. Sound 5): tap to select & preview; cannot be removed.
+                // Built-in sounds (Sound 1 .. Sound 5): tap name to select only; separate preview button plays/pauses.
                 for (index in 0 until SoundChoice.BUILT_IN_COUNT) {
+                    val choice = SoundChoice.BuiltIn(index)
                     val isSelected = selectedChoice is SoundChoice.BuiltIn && selectedChoice.index == index
-                    SelectableOptionButton(
-                        label = "Sound ${index + 1}",
+                    val isPreviewPlaying = playingPreviewKey == ChessViewModel.soundPreviewKey(choice)
+                    BuiltInSoundOptionRow(
+                        soundNumber = index + 1,
                         isSelected = isSelected,
-                        tag = "sound_option_${index + 1}",
-                        onClick = {
+                        isPreviewPlaying = isPreviewPlaying,
+                        onSelect = {
                             removeRevealedId = null
                             onSelectBuiltIn(index)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        onTogglePreview = {
+                            removeRevealedId = null
+                            onTogglePreview(choice)
+                        }
                     )
                 }
 
-                // Permanent custom sounds (Sound 6, Sound 7, ...): tap to select & preview,
-                // long-press to reveal the Remove button.
+                // Permanent custom sounds (Sound 6, Sound 7, ...): tap name to select only,
+                // separate preview button to play/pause, long-press to reveal Remove.
                 customSounds.forEachIndexed { idx, entry ->
                     val number = SoundChoice.BUILT_IN_COUNT + idx + 1
+                    val choice = SoundChoice.CustomFile(
+                        id = entry.id,
+                        uri = entry.uri,
+                        displayName = entry.displayName
+                    )
                     val isSelected = selectedChoice is SoundChoice.CustomFile &&
                         (selectedChoice.id == entry.id || selectedChoice.uri == entry.uri)
+                    val isPreviewPlaying = playingPreviewKey == ChessViewModel.soundPreviewKey(choice)
                     val isRemoveShown = removeRevealedId == entry.id
 
                     CustomSoundOptionItem(
                         soundNumber = number,
                         fileName = entry.displayName,
                         isSelected = isSelected,
+                        isPreviewPlaying = isPreviewPlaying,
                         showRemoveButton = isRemoveShown,
-                        onClick = {
+                        onSelect = {
                             removeRevealedId = null
                             onSelectCustomSound(entry)
+                        },
+                        onTogglePreview = {
+                            removeRevealedId = null
+                            onTogglePreview(choice)
                         },
                         onLongClick = {
                             removeRevealedId = if (isRemoveShown) null else entry.id
@@ -1203,7 +1262,7 @@ internal fun SoundPickerScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Save button saves the currently selected sound and returns to Settings.
+                // Save button saves the currently selected sound and returns to Sound settings.
                 Button(
                     onClick = onSave,
                     shape = RoundedCornerShape(16.dp),
@@ -1233,14 +1292,78 @@ internal fun SoundPickerScreen(
     }
 }
 
+@Composable
+private fun BuiltInSoundOptionRow(
+    soundNumber: Int,
+    isSelected: Boolean,
+    isPreviewPlaying: Boolean,
+    onSelect: () -> Unit,
+    onTogglePreview: () -> Unit
+) {
+    val borderColor = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
+    val containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = containerColor,
+            border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 60.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .testTag("sound_option_$soundNumber")
+                .clickable(role = Role.Checkbox, onClick = onSelect)
+                .semantics {
+                    selected = isSelected
+                    stateDescription = if (isSelected) "Selected" else "Not selected"
+                }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                    contentDescription = null,
+                    tint = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = "Sound $soundNumber",
+                    color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        PreviewToggleButton(
+            isPlaying = isPreviewPlaying,
+            tag = "sound_preview_$soundNumber",
+            onClick = onTogglePreview
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CustomSoundOptionItem(
     soundNumber: Int,
     fileName: String,
     isSelected: Boolean,
+    isPreviewPlaying: Boolean,
     showRemoveButton: Boolean,
-    onClick: () -> Unit,
+    onSelect: () -> Unit,
+    onTogglePreview: () -> Unit,
     onLongClick: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -1248,55 +1371,68 @@ private fun CustomSoundOptionItem(
     val containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = containerColor,
-            border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 62.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .testTag("sound_option_$soundNumber")
-                .combinedClickable(
-                    role = Role.Button,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                    onLongClickLabel = "Show remove button"
-                )
-                .semantics { selected = isSelected }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = containerColor,
+                border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .weight(1f)
+                    .heightIn(min = 60.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .testTag("sound_option_$soundNumber")
+                    .combinedClickable(
+                        role = Role.Checkbox,
+                        onClick = onSelect,
+                        onLongClick = onLongClick,
+                        onLongClickLabel = "Show remove button"
+                    )
+                    .semantics {
+                        selected = isSelected
+                        stateDescription = if (isSelected) "Selected" else "Not selected"
+                    }
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Sound $soundNumber",
-                        color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = fileName,
-                        color = HighContrastPalette.TextSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (isSelected) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Icon(
-                        imageVector = Icons.Rounded.Check,
+                        imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                         contentDescription = null,
-                        tint = HighContrastPalette.AccentGold,
-                        modifier = Modifier.size(22.dp)
+                        tint = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextSecondary,
+                        modifier = Modifier.size(24.dp)
                     )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Sound $soundNumber",
+                            color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = fileName,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
+
+            PreviewToggleButton(
+                isPlaying = isPreviewPlaying,
+                tag = "sound_preview_$soundNumber",
+                onClick = onTogglePreview
+            )
         }
 
         if (showRemoveButton) {

@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -187,7 +188,8 @@ fun AccessibleChessApp(
     onToggleBgMusicEnabled: (Boolean) -> Unit = {},
     onChangeBgMusicVolume: (Int) -> Unit = {},
     onToggleBgMusicPlayPause: () -> Unit = {},
-    onTapBgMusicTrack: (String) -> Unit = {},
+    onSelectBgMusicTrack: (String) -> Unit = {},
+    onToggleBgMusicTrackPreview: (String) -> Unit = {},
     onRemoveBgMusicTrack: (String) -> Unit = {},
     onChooseBgMusicFromFile: () -> Unit = {},
     onSaveBgMusicSettings: () -> Unit = {},
@@ -195,6 +197,7 @@ fun AccessibleChessApp(
     onOpenSoundPicker: (SoundEvent) -> Unit,
     onSelectBuiltInSound: (SoundEvent, Int) -> Unit,
     onSelectCustomSound: (SoundEvent, CustomSoundEntry) -> Unit,
+    onToggleSoundPreview: (SoundEvent, SoundChoice) -> Unit = { _, _ -> },
     onRemoveCustomSound: (SoundEvent, String) -> Unit,
     onChooseSoundFromFiles: (SoundEvent) -> Unit,
     onSaveSoundChoice: () -> Unit,
@@ -216,6 +219,7 @@ fun AccessibleChessApp(
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
     onGameHint: () -> Unit = {},
+    onPreviousPuzzle: () -> Unit = {},
     onNextPuzzle: () -> Unit,
     onToggleMoveExplanation: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
@@ -279,12 +283,14 @@ fun AccessibleChessApp(
             draftEnabled = uiState.draftBgMusicEnabled,
             draftVolume = uiState.draftBgMusicVolume,
             draftSelectedTrackId = uiState.draftBgMusicSelectedTrackId,
-            isPreviewPlaying = uiState.isBgMusicPreviewPlaying,
+            isPreviewPlaying = uiState.isAnyBgMusicAudible,
+            previewingTrackId = uiState.previewingBgMusicTrackId,
             tracks = uiState.bgMusicTracks,
             onToggleEnabled = onToggleBgMusicEnabled,
             onVolumeChange = onChangeBgMusicVolume,
             onTogglePlayPause = onToggleBgMusicPlayPause,
-            onTapTrack = onTapBgMusicTrack,
+            onSelectTrack = onSelectBgMusicTrack,
+            onToggleTrackPreview = onToggleBgMusicTrackPreview,
             onRemoveTrack = onRemoveBgMusicTrack,
             onChooseFromFile = onChooseBgMusicFromFile,
             onSave = onSaveBgMusicSettings,
@@ -295,9 +301,11 @@ fun AccessibleChessApp(
             selectedChoice = uiState.draftSoundChoice
                 ?: uiState.soundChoices[screen.event]
                 ?: SoundChoice.DEFAULT,
+            playingPreviewKey = uiState.playingSoundPreviewKey,
             customSounds = uiState.customSounds[screen.event].orEmpty(),
             onSelectBuiltIn = { idx -> onSelectBuiltInSound(screen.event, idx) },
             onSelectCustomSound = { entry -> onSelectCustomSound(screen.event, entry) },
+            onTogglePreview = { choice -> onToggleSoundPreview(screen.event, choice) },
             onRemoveCustomSound = { entryId -> onRemoveCustomSound(screen.event, entryId) },
             onChooseFromFiles = { onChooseSoundFromFiles(screen.event) },
             onSave = onSaveSoundChoice,
@@ -321,6 +329,7 @@ fun AccessibleChessApp(
             onStopDemo = onStopDemo,
             onHint = onHint,
             onGameHint = onGameHint,
+            onPreviousPuzzle = onPreviousPuzzle,
             onNextPuzzle = onNextPuzzle
         )
     }
@@ -842,6 +851,7 @@ private fun ChessBoardScreen(
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
     onGameHint: () -> Unit = {},
+    onPreviousPuzzle: () -> Unit = {},
     onNextPuzzle: () -> Unit
 ) {
     BackHandler {
@@ -924,6 +934,7 @@ private fun ChessBoardScreen(
                             onResumeDemo = onResumeDemo,
                             onStopDemo = onStopDemo,
                             onHint = onHint,
+                            onPreviousPuzzle = onPreviousPuzzle,
                             onNextPuzzle = onNextPuzzle
                         )
                         if (uiState.mode is GameMode.Demo && uiState.moveExplanationEnabled) {
@@ -934,6 +945,7 @@ private fun ChessBoardScreen(
                         ControlsGrid(
                             canUndo = uiState.canUndo,
                             showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
+                            showNewGame = uiState.mode !is GameMode.Puzzles,
                             hintLabel = if (uiState.selectedLanguage == AppLanguage.HINDI) "हिंट" else "Hint",
                             onNewGame = onNewGame,
                             onUndo = onUndo,
@@ -979,6 +991,7 @@ private fun ChessBoardScreen(
                         onResumeDemo = onResumeDemo,
                         onStopDemo = onStopDemo,
                         onHint = onHint,
+                        onPreviousPuzzle = onPreviousPuzzle,
                         onNextPuzzle = onNextPuzzle,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -997,6 +1010,7 @@ private fun ChessBoardScreen(
                     ControlsGrid(
                         canUndo = uiState.canUndo,
                         showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
+                        showNewGame = uiState.mode !is GameMode.Puzzles,
                         hintLabel = if (uiState.selectedLanguage == AppLanguage.HINDI) "हिंट" else "Hint",
                         onNewGame = onNewGame,
                         onUndo = onUndo,
@@ -1412,6 +1426,7 @@ private fun ModeSpecificControls(
     onResumeDemo: () -> Unit,
     onStopDemo: () -> Unit,
     onHint: () -> Unit,
+    onPreviousPuzzle: () -> Unit,
     onNextPuzzle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1460,9 +1475,9 @@ private fun ModeSpecificControls(
             }
         }
         is GameMode.Puzzles -> {
-            Row(
+            Column(
                 modifier = modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ControlActionButton(
                     label = "Hint",
@@ -1473,18 +1488,35 @@ private fun ModeSpecificControls(
                     contentColor = HighContrastPalette.TextPrimary,
                     borderColor = HighContrastPalette.AccentGold,
                     tag = "control_hint",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
-                ControlActionButton(
-                    label = "Next puzzle",
-                    icon = Icons.AutoMirrored.Rounded.NavigateNext,
-                    onClick = onNextPuzzle,
-                    containerColor = HighContrastPalette.AccentGreen,
-                    contentColor = HighContrastPalette.Background,
-                    borderColor = HighContrastPalette.AccentGreen,
-                    tag = "control_next_puzzle",
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ControlActionButton(
+                        label = "Previous puzzle",
+                        icon = Icons.AutoMirrored.Rounded.NavigateBefore,
+                        onClick = onPreviousPuzzle,
+                        enabled = uiState.canGoPreviousPuzzle,
+                        containerColor = HighContrastPalette.SurfaceElevated,
+                        contentColor = HighContrastPalette.TextPrimary,
+                        borderColor = HighContrastPalette.AccentCyan,
+                        tag = "control_previous_puzzle",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ControlActionButton(
+                        label = "Next puzzle",
+                        icon = Icons.AutoMirrored.Rounded.NavigateNext,
+                        onClick = onNextPuzzle,
+                        enabled = uiState.canGoNextPuzzle,
+                        containerColor = HighContrastPalette.AccentGreen,
+                        contentColor = HighContrastPalette.Background,
+                        borderColor = HighContrastPalette.AccentGreen,
+                        tag = "control_next_puzzle",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
         else -> Unit
@@ -1842,6 +1874,7 @@ private fun PieceDisc(
 private fun ControlsGrid(
     canUndo: Boolean,
     showHint: Boolean,
+    showNewGame: Boolean = true,
     hintLabel: String,
     onNewGame: () -> Unit,
     onUndo: () -> Unit,
@@ -1870,16 +1903,18 @@ private fun ControlsGrid(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            ControlActionButton(
-                label = "New game",
-                icon = Icons.Rounded.RestartAlt,
-                onClick = onNewGame,
-                containerColor = HighContrastPalette.SurfaceElevated,
-                contentColor = HighContrastPalette.TextPrimary,
-                borderColor = HighContrastPalette.AccentGold,
-                tag = "control_new_game",
-                modifier = Modifier.weight(1f)
-            )
+            if (showNewGame) {
+                ControlActionButton(
+                    label = "New game",
+                    icon = Icons.Rounded.RestartAlt,
+                    onClick = onNewGame,
+                    containerColor = HighContrastPalette.SurfaceElevated,
+                    contentColor = HighContrastPalette.TextPrimary,
+                    borderColor = HighContrastPalette.AccentGold,
+                    tag = "control_new_game",
+                    modifier = Modifier.weight(1f)
+                )
+            }
             ControlActionButton(
                 label = "Undo",
                 icon = Icons.AutoMirrored.Rounded.Undo,
