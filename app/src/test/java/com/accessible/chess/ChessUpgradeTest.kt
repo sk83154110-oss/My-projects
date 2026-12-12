@@ -167,7 +167,7 @@ class ChessUpgradeTest {
             }
 
             // Hints must hide the target square.
-            val hintEn = ChessPuzzleRepository.formatHintAnnouncement(state, puzzle, puzzle.mateIn, AppLanguage.ENGLISH)
+            val hintEn = ChessPuzzleRepository.formatHintAnnouncement(state, puzzle, puzzle.mateIn, AppLanguage.ENGLISH_US)
             assertTrue(hintEn.startsWith("Hint."))
             assertFalse(hintEn.contains(keyToSq.toSpoken()))
         }
@@ -514,7 +514,7 @@ class ChessUpgradeTest {
             isLastMove = false,
             isKingInCheck = false,
             targetMoves = epMoves,
-            language = AppLanguage.ENGLISH
+            language = AppLanguage.ENGLISH_US
         )
         val hiDesc = buildSquareContentDescription(
             square = plan.captureMoveTo,
@@ -541,7 +541,7 @@ class ChessUpgradeTest {
         val mateState = ChessEngine.applyMove(s3, ChessEngine.legalMovesFrom(s3, sq("d8")).first { it.to == sq("h4") })
         val mateHistory = listOf(s0, s1, s2, s3)
 
-        val mateEn = ChessGameEndExplainer.explainGameEnd(mateState, mateHistory, AppLanguage.ENGLISH)
+        val mateEn = ChessGameEndExplainer.explainGameEnd(mateState, mateHistory, AppLanguage.ENGLISH_US)
         val mateHi = ChessGameEndExplainer.explainGameEnd(mateState, mateHistory, AppLanguage.HINDI)
         assertTrue(mateEn.contains("avoided checkmate", ignoreCase = true))
         assertTrue(mateEn.contains("instead", ignoreCase = true))
@@ -552,7 +552,7 @@ class ChessUpgradeTest {
         val exactStaleMove = ChessEngine.legalMovesFrom(exactStaleBefore, sq("g5")).first { it.to == sq("g6") }
         val staleAfter = ChessEngine.applyMove(exactStaleBefore, exactStaleMove)
         assertEquals(GameStatus.Stalemate, staleAfter.status)
-        val staleEn = ChessGameEndExplainer.explainGameEnd(staleAfter, listOf(exactStaleBefore), AppLanguage.ENGLISH)
+        val staleEn = ChessGameEndExplainer.explainGameEnd(staleAfter, listOf(exactStaleBefore), AppLanguage.ENGLISH_US)
         val staleHi = ChessGameEndExplainer.explainGameEnd(staleAfter, listOf(exactStaleBefore), AppLanguage.HINDI)
         assertTrue(staleEn.contains("no legal moves", ignoreCase = true))
         assertTrue(staleEn.contains("won by checkmate", ignoreCase = true))
@@ -563,14 +563,14 @@ class ChessUpgradeTest {
         val captureLastRook = ChessEngine.legalMovesFrom(beforeDraw, sq("e4")).first { it.to == sq("e5") }
         val drawAfter = ChessEngine.applyMove(beforeDraw, captureLastRook)
         assertEquals(GameStatus.DrawInsufficientMaterial, drawAfter.status)
-        val drawEn = ChessGameEndExplainer.explainGameEnd(drawAfter, listOf(beforeDraw), AppLanguage.ENGLISH)
+        val drawEn = ChessGameEndExplainer.explainGameEnd(drawAfter, listOf(beforeDraw), AppLanguage.ENGLISH_US)
         val drawHi = ChessGameEndExplainer.explainGameEnd(drawAfter, listOf(beforeDraw), AppLanguage.HINDI)
         assertTrue(drawEn.contains("enough pieces", ignoreCase = true))
         assertTrue(drawHi.contains("मोहरे"))
 
         // 4. Draw by fifty-move rule.
         val fiftyState = exactStaleBefore.copy(status = GameStatus.DrawFiftyMove)
-        val fiftyEn = ChessGameEndExplainer.explainGameEnd(fiftyState, emptyList(), AppLanguage.ENGLISH)
+        val fiftyEn = ChessGameEndExplainer.explainGameEnd(fiftyState, emptyList(), AppLanguage.ENGLISH_US)
         val fiftyHi = ChessGameEndExplainer.explainGameEnd(fiftyState, emptyList(), AppLanguage.HINDI)
         assertTrue(fiftyEn.contains("Fifty consecutive moves"))
         assertTrue(fiftyHi.contains("पचास चालें"))
@@ -722,28 +722,28 @@ class ChessUpgradeTest {
         val start = ChessEngine.initialState()
         val e2e3 = ChessEngine.legalMovesFrom(start, sq("e2")).first { it.to == sq("e3") }
         val afterE3 = ChessEngine.applyMove(start, e2e3)
-        val e3En = ChessMoveExplainer.explainMove(start, e2e3, afterE3, AppLanguage.ENGLISH)
+        val e3En = ChessMoveExplainer.explainMove(start, e2e3, afterE3, AppLanguage.ENGLISH_US)
         val e3Hi = ChessMoveExplainer.explainMove(start, e2e3, afterE3, AppLanguage.HINDI)
-        assertTrue(e3En.startsWith("White pawn from e2 to e3."))
-        assertTrue(e3En.contains("opens a path for the bishop", ignoreCase = true))
+        assertTrue(e3En.startsWith("White pawn moved from e2 to e3."))
+        assertTrue(e3En.contains("opened the path for the bishop", ignoreCase = true))
         assertEquals(3, e3En.count { it == '.' })
         assertTrue(e3Hi.contains("ऊँट"))
         assertEquals(3, e3Hi.count { it == '।' })
 
-        // 2. Escaping check explains getting the king out of check.
+        // 2. Escaping check explains getting the king out of check in past tense.
         val inCheck = ChessEngine.fromFen("4k3/8/8/8/8/8/4r3/4K3 w - - 0 1")
         val kingEscape = ChessEngine.legalMovesFrom(inCheck, sq("e1")).first { it.to == sq("f1") }
         val afterEscape = ChessEngine.applyMove(inCheck, kingEscape)
-        val escapeEn = ChessMoveExplainer.explainMove(inCheck, kingEscape, afterEscape, AppLanguage.ENGLISH)
-        assertTrue(escapeEn.contains("gets the king out of check", ignoreCase = true))
+        val escapeEn = ChessMoveExplainer.explainMove(inCheck, kingEscape, afterEscape, AppLanguage.ENGLISH_US)
+        assertTrue(escapeEn.contains("got the king out of check", ignoreCase = true))
         assertEquals(3, escapeEn.count { it == '.' })
 
-        // 3. Attacking a valuable enemy piece explains the attack and expects it to move away.
+        // 3. Attacking a valuable enemy piece explains the attack in past tense and expects it to move away.
         val attackPos = ChessEngine.fromFen("4k3/8/3q4/8/8/8/1N6/4K3 w - - 0 1")
         val attackQueen = ChessEngine.legalMovesFrom(attackPos, sq("b2")).first { it.to == sq("c4") }
         val afterAttack = ChessEngine.applyMove(attackPos, attackQueen)
-        val attackEn = ChessMoveExplainer.explainMove(attackPos, attackQueen, afterAttack, AppLanguage.ENGLISH)
-        assertTrue(attackEn.contains("attacks the black queen", ignoreCase = true))
+        val attackEn = ChessMoveExplainer.explainMove(attackPos, attackQueen, afterAttack, AppLanguage.ENGLISH_US)
+        assertTrue(attackEn.contains("attacked the black queen", ignoreCase = true))
         assertTrue(attackEn.contains("queen has to move away", ignoreCase = true))
         assertEquals(3, attackEn.count { it == '.' })
     }
@@ -1032,9 +1032,9 @@ class ChessUpgradeTest {
         )
         assertEquals(
             "Computer vs Computer, Level 5. You chose white. White to move.",
-            ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH)
+            ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH_US)
         )
-        assertFalse(ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH).contains("demo", ignoreCase = true))
+        assertFalse(ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH_US).contains("demo", ignoreCase = true))
         assertTrue(ChessStrings.patternDemoStarted(DemoPattern.CHECKMATE, PieceColor.WHITE, PieceColor.WHITE, AppLanguage.HINDI).contains("डेमो"))
 
         job.cancel()
@@ -1108,24 +1108,24 @@ class ChessUpgradeTest {
         assertEquals("Tapping selected track again must keep it selected", track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
 
         // Separate preview button plays and pauses that one track without changing which track is selected.
-        val (playPreviewT2, uriT2) = vm.toggleBgMusicTrackPreview(track2.id)
-        assertTrue(playPreviewT2)
-        assertEquals(track2.uri, uriT2)
+        val previewActionT2 = vm.toggleBgMusicTrackPreview(track2.id)
+        assertTrue(previewActionT2.shouldPlayPreview)
+        assertEquals(track2.uri, previewActionT2.trackUri)
         assertEquals(track2.id, vm.uiState.value.previewingBgMusicTrackId)
         assertEquals("Previewing another track must not change selection", track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
 
-        val (pausePreviewT2, _) = vm.toggleBgMusicTrackPreview(track2.id)
-        assertFalse(pausePreviewT2)
+        val pauseActionT2 = vm.toggleBgMusicTrackPreview(track2.id)
+        assertFalse(pauseActionT2.shouldPlayPreview)
         assertNull(vm.uiState.value.previewingBgMusicTrackId)
         assertEquals(track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
 
-        // If toggle is OFF and a preview is playing, turning toggle ON pauses preview in place
+        // If toggle is OFF and a preview is playing, turning toggle ON stops active preview
         // and starts the chosen background track from the very beginning.
-        val (previewStarted, _) = vm.toggleBgMusicTrackPreview(track2.id)
-        assertTrue(previewStarted)
+        val previewStarted = vm.toggleBgMusicTrackPreview(track2.id)
+        assertTrue(previewStarted.shouldPlayPreview)
         assertFalse(vm.uiState.value.draftBgMusicEnabled)
         val toggleOnAction = vm.setDraftBgMusicEnabled(true)
-        assertTrue("Turning toggle ON must pause active preview in place", toggleOnAction.pausePreview)
+        assertTrue("Turning toggle ON must stop active preview", toggleOnAction.stopPreview)
         assertEquals("Turning toggle ON must start the chosen background track from beginning", track1.uri, toggleOnAction.startMainFromBeginningUri)
         assertFalse(toggleOnAction.stopMain)
         assertNull(vm.uiState.value.previewingBgMusicTrackId)
@@ -1311,12 +1311,12 @@ class ChessUpgradeTest {
         assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
 
         // Separate preview button starts and stops preview for a single sound without altering selection.
-        assertTrue(vm.toggleSoundPreview(SoundChoice.BuiltIn(4)))
+        assertTrue(vm.toggleSoundPreview(SoundChoice.BuiltIn(4)).shouldPlay)
         assertEquals(ChessViewModel.soundPreviewKey(SoundChoice.BuiltIn(4)), vm.uiState.value.playingSoundPreviewKey)
         assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.draftSoundChoice)
 
         // Pausing the preview stops it and resets key to null.
-        assertFalse(vm.toggleSoundPreview(SoundChoice.BuiltIn(4)))
+        assertFalse(vm.toggleSoundPreview(SoundChoice.BuiltIn(4)).shouldPlay)
         assertNull(vm.uiState.value.playingSoundPreviewKey)
 
         // Leaving without saving discards selection; re-opening & pressing Save stores it permanently.
@@ -1373,30 +1373,182 @@ class ChessUpgradeTest {
     @Test
     fun voiceListFiltersStrictlyByLanguageAndAutoSelectsMatchingVoice() {
         val allVoices = listOf(
-            TtsVoiceOption(name = "en-us-1", label = "English (US) · Voice 1", languageCode = "en", supportsHindi = false),
+            TtsVoiceOption(name = "en-us-1", label = "English (US) · Voice 1", languageCode = "en-US", supportsHindi = false),
             TtsVoiceOption(name = "en-gb-1", label = "English (UK) · Voice 1", languageCode = "en-GB", supportsHindi = false),
+            TtsVoiceOption(name = "en-in-1", label = "English (India) · Voice 1", languageCode = "en-IN", supportsHindi = false),
+            TtsVoiceOption(name = "en-au-1", label = "English (Australia) · Voice 1", languageCode = "en-AU", supportsHindi = false),
+            TtsVoiceOption(name = "en-bare", label = "English · Voice 1", languageCode = "en", supportsHindi = false),
             TtsVoiceOption(name = "hi-in-1", label = "Hindi (India) · Voice 1", languageCode = "hi", supportsHindi = true),
             TtsVoiceOption(name = "hi-in-2", label = "Hindi (India) · Voice 2", languageCode = "hi-IN", supportsHindi = true),
             TtsVoiceOption(name = "fr-fr-1", label = "French (France) · Voice 1", languageCode = "fr", supportsHindi = false),
             TtsVoiceOption(name = "es-es-1", label = "Spanish (Spain) · Voice 1", languageCode = "es", supportsHindi = false)
         )
 
-        val englishOnly = ChessAudioController.filterVoicesForLanguage(allVoices, AppLanguage.ENGLISH)
-        assertEquals(listOf("en-us-1", "en-gb-1"), englishOnly.map { it.name })
+        val usOnly = ChessAudioController.filterVoicesForLanguage(allVoices, AppLanguage.ENGLISH_US)
+        assertEquals(listOf("en-us-1"), usOnly.map { it.name })
+
+        val ukOnly = ChessAudioController.filterVoicesForLanguage(allVoices, AppLanguage.ENGLISH_UK)
+        assertEquals(listOf("en-gb-1"), ukOnly.map { it.name })
+
+        val indiaOnly = ChessAudioController.filterVoicesForLanguage(allVoices, AppLanguage.ENGLISH_INDIA)
+        assertEquals(listOf("en-in-1"), indiaOnly.map { it.name })
 
         val hindiOnly = ChessAudioController.filterVoicesForLanguage(allVoices, AppLanguage.HINDI)
         assertEquals(listOf("hi-in-1", "hi-in-2"), hindiOnly.map { it.name })
 
-        // Switching from English voice to Hindi automatically selects a matching Hindi voice.
+        // Switching from English US voice to Hindi automatically selects a matching Hindi voice.
         val resolvedHi = ChessAudioController.resolveVoiceForLanguage("en-us-1", allVoices, AppLanguage.HINDI)
         assertEquals("hi-in-1", resolvedHi?.name)
 
-        // Switching from Hindi voice to English automatically selects a matching English voice.
-        val resolvedEn = ChessAudioController.resolveVoiceForLanguage("hi-in-2", allVoices, AppLanguage.ENGLISH)
-        assertEquals("en-us-1", resolvedEn?.name)
+        // Switching from Hindi voice to English US automatically selects an English US voice.
+        val resolvedUs = ChessAudioController.resolveVoiceForLanguage("hi-in-2", allVoices, AppLanguage.ENGLISH_US)
+        assertEquals("en-us-1", resolvedUs?.name)
 
-        // Keeping an already-matching voice preserves the user's pick.
-        val keptEn = ChessAudioController.resolveVoiceForLanguage("en-gb-1", allVoices, AppLanguage.ENGLISH)
-        assertEquals("en-gb-1", keptEn?.name)
+        // Keeping an already-matching variant voice preserves the user's pick.
+        val keptUk = ChessAudioController.resolveVoiceForLanguage("en-gb-1", allVoices, AppLanguage.ENGLISH_UK)
+        assertEquals("en-gb-1", keptUk?.name)
+    }
+
+    @Test
+    fun previewTakesOverFromBackgroundMusicAndStaysOffOnPauseUntilToggleOn() {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        vm.openSettings()
+        vm.openSoundSettings()
+        vm.openBackgroundMusicSettings(currentlyPlaying = false)
+
+        val (track1, _) = vm.addBackgroundMusicTrack("content://music/one.mp3", "Track One")
+        val (track2, _) = vm.addBackgroundMusicTrack("content://music/two.mp3", "Track Two")
+        vm.selectDraftBgMusicTrack(track1.id)
+        vm.setDraftBgMusicEnabled(true)
+        vm.confirmSaveBackgroundMusicSettings()
+        assertTrue(vm.uiState.value.bgMusicEnabled)
+
+        // 1. Pressing Play preview on Background Music page while bg music is ON turns bg music OFF automatically.
+        vm.openBackgroundMusicSettings(currentlyPlaying = true)
+        assertTrue(vm.uiState.value.draftBgMusicEnabled)
+        val bgPreviewStart = vm.toggleBgMusicTrackPreview(track2.id)
+        assertTrue(bgPreviewStart.shouldPlayPreview)
+        assertTrue("Play preview must turn background music off", bgPreviewStart.turnedOffBackgroundMusic)
+        assertFalse(vm.uiState.value.draftBgMusicEnabled)
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
+        assertEquals(track2.id, vm.uiState.value.previewingBgMusicTrackId)
+
+        // 2. Pressing Pause preview stops preview and keeps background music OFF.
+        val bgPreviewPause = vm.toggleBgMusicTrackPreview(track2.id)
+        assertFalse(bgPreviewPause.shouldPlayPreview)
+        assertNull(vm.uiState.value.previewingBgMusicTrackId)
+        assertFalse(vm.uiState.value.draftBgMusicEnabled)
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+
+        // 3. Turning the background toggle ON while a preview is playing stops preview & starts track from beginning.
+        vm.toggleBgMusicTrackPreview(track2.id)
+        assertEquals(track2.id, vm.uiState.value.previewingBgMusicTrackId)
+        val toggleOn = vm.setDraftBgMusicEnabled(true)
+        assertTrue(toggleOn.stopPreview)
+        assertEquals(track1.uri, toggleOn.startMainFromBeginningUri)
+        assertNull(vm.uiState.value.previewingBgMusicTrackId)
+        assertTrue(vm.uiState.value.draftBgMusicEnabled)
+
+        // Save bg music ON again, then test SoundPicker preview taking over from background music.
+        vm.confirmSaveBackgroundMusicSettings()
+        assertTrue(vm.uiState.value.bgMusicEnabled)
+
+        vm.openSoundPicker(SoundEvent.CHECK)
+        val soundPreviewStart = vm.toggleSoundPreview(SoundChoice.BuiltIn(1))
+        assertTrue(soundPreviewStart.shouldPlay)
+        assertTrue("Sound preview must turn background music off automatically", soundPreviewStart.turnedOffBackgroundMusic)
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertFalse(vm.uiState.value.draftBgMusicEnabled)
+        assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
+
+        // Pausing the sound preview keeps background music OFF.
+        val soundPreviewPause = vm.toggleSoundPreview(SoundChoice.BuiltIn(1))
+        assertFalse(soundPreviewPause.shouldPlay)
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertNull(vm.uiState.value.playingSoundPreviewKey)
+    }
+
+    @Test
+    fun englishVariantsAndEngineFilteringRestrictToUsUkIndiaOnly() {
+        // Only English US, English UK, English India, and Hindi exist in AppLanguage.
+        assertEquals(
+            listOf(AppLanguage.ENGLISH_US, AppLanguage.ENGLISH_UK, AppLanguage.ENGLISH_INDIA, AppLanguage.HINDI),
+            AppLanguage.entries
+        )
+        assertEquals(
+            listOf("English US", "English UK", "English India", "हिन्दी"),
+            AppLanguage.entries.map { it.displayLabel }
+        )
+        assertEquals(AppLanguage.ENGLISH_US, AppLanguage.fromCode("en"))
+        assertEquals(AppLanguage.ENGLISH_UK, AppLanguage.fromCode("en-GB"))
+        assertEquals(AppLanguage.ENGLISH_INDIA, AppLanguage.fromCode("en-IN"))
+
+        // 3-letter ISO codes & script subtags match strictly; other English variants are rejected.
+        assertTrue(ChessAudioController.voiceMatchesLanguage("eng-USA", AppLanguage.ENGLISH_US))
+        assertTrue(ChessAudioController.voiceMatchesLanguage("en-Latn-GB", AppLanguage.ENGLISH_UK))
+        assertTrue(ChessAudioController.voiceMatchesLanguage("eng-IND", AppLanguage.ENGLISH_INDIA))
+        assertFalse(ChessAudioController.voiceMatchesLanguage("en-AU", AppLanguage.ENGLISH_US))
+        assertFalse(ChessAudioController.voiceMatchesLanguage("en-CA", AppLanguage.ENGLISH_UK))
+        assertFalse(ChessAudioController.voiceMatchesLanguage("en-US", AppLanguage.ENGLISH_INDIA))
+        assertFalse(ChessAudioController.voiceMatchesLanguage("en", AppLanguage.ENGLISH_US))
+
+        // Engines that cannot speak the chosen variant are excluded from the engine dropdown.
+        val engines = listOf(
+            TtsEngineOption("pkg.google", "Google TTS", setOf(AppLanguage.ENGLISH_US, AppLanguage.ENGLISH_UK, AppLanguage.ENGLISH_INDIA, AppLanguage.HINDI)),
+            TtsEngineOption("pkg.us_only", "US Only TTS", setOf(AppLanguage.ENGLISH_US)),
+            TtsEngineOption("pkg.hindi_in", "India TTS", setOf(AppLanguage.ENGLISH_INDIA, AppLanguage.HINDI))
+        )
+        assertEquals(
+            listOf("pkg.google", "pkg.us_only"),
+            ChessAudioController.filterEnginesForLanguage(engines, AppLanguage.ENGLISH_US).map { it.packageName }
+        )
+        assertEquals(
+            listOf("pkg.google"),
+            ChessAudioController.filterEnginesForLanguage(engines, AppLanguage.ENGLISH_UK).map { it.packageName }
+        )
+        assertEquals(
+            listOf("pkg.google", "pkg.hindi_in"),
+            ChessAudioController.filterEnginesForLanguage(engines, AppLanguage.ENGLISH_INDIA).map { it.packageName }
+        )
+        assertEquals(
+            "pkg.google",
+            ChessAudioController.resolveEngineForLanguage("pkg.us_only", engines, AppLanguage.ENGLISH_UK)?.packageName
+        )
+    }
+
+    @Test
+    fun englishAnnouncementsUsePastTenseAndHintsUseFutureTense() {
+        val start = ChessEngine.initialState()
+        val e2e3 = ChessEngine.legalMovesFrom(start, sq("e2")).first { it.to == sq("e3") }
+        val afterE3 = ChessEngine.applyMove(start, e2e3)
+
+        // Move announcement uses past tense.
+        val moveAnn = ChessStrings.formatMoveAnnouncement(e2e3, afterE3, AppLanguage.ENGLISH_US, includeTurnSuffix = false)
+        assertTrue("Move announcement should use past tense: $moveAnn", moveAnn.contains("moved from e 2 to e 3"))
+
+        // Explanation of played move uses past tense.
+        val explanation = ChessMoveExplainer.explainMove(start, e2e3, afterE3, AppLanguage.ENGLISH_UK)
+        assertTrue(explanation.startsWith("White pawn moved from e2 to e3."))
+        assertTrue(explanation.contains("Because it opened the path for the bishop."))
+
+        // Hint for unplayed move uses future tense ("This will ...").
+        val hintReason = ChessMoveExplainer.explainHintReason(start, e2e3, afterE3, AppLanguage.ENGLISH_INDIA)
+        assertEquals("This will open the path for the bishop.", hintReason)
+        val hintText = ChessStrings.liveGameHint(e2e3, afterE3, hintReason, AppLanguage.ENGLISH_US)
+        assertEquals(
+            "Suggestion. Move the pawn from e2 to e3. This will open the path for the bishop.",
+            hintText
+        )
+        assertFalse(hintText.contains("This opens"))
+
+        // Check escape hint also uses future tense.
+        val inCheck = ChessEngine.fromFen("4k3/8/8/8/8/8/4r3/4K3 w - - 0 1")
+        val kingEscape = ChessEngine.legalMovesFrom(inCheck, sq("e1")).first { it.to == sq("f1") }
+        val afterEscape = ChessEngine.applyMove(inCheck, kingEscape)
+        assertEquals(
+            "This will get your king out of check.",
+            ChessMoveExplainer.explainHintReason(inCheck, kingEscape, afterEscape, AppLanguage.ENGLISH_US)
+        )
     }
 }

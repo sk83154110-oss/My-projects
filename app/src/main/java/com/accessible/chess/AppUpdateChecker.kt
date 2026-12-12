@@ -14,7 +14,11 @@ data class AppUpdateInfo(
     val versionName: String,
     val whatsNew: String,
     val downloadUrl: String
-)
+) {
+    /** Individual non-empty change items parsed one per line from [whatsNew]. */
+    val whatsNewItems: List<String>
+        get() = AppUpdateChecker.parseWhatsNewItems(whatsNew)
+}
 
 /** Outcome of checking the remote version JSON against the installed version code. */
 sealed interface UpdateCheckResult {
@@ -115,6 +119,7 @@ object AppUpdateChecker {
         val whatsNew = when (val raw = fields["whatsNew"]) {
             null -> ""
             is String -> raw.trim()
+            is List<*> -> raw.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }.joinToString("\n")
             else -> return null
         }
 
@@ -128,6 +133,14 @@ object AppUpdateChecker {
             downloadUrl = downloadUrl
         )
     }
+
+    /** Splits [whatsNew] into one trimmed non-empty item per line for TalkBack swipe-by-item reading. */
+    fun parseWhatsNewItems(whatsNew: String): List<String> =
+        whatsNew
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
 
     /** Allows only http/https URLs with a valid host before network fetch or browser launch. */
     fun isSafeHttpUrl(url: String): Boolean {

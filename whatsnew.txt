@@ -1,1 +1,5 @@
-Sound settings got a separate preview button, background music restarts with a new game, puzzles need solving before the next one, and voices are filtered by language.
+New game button removed from every screen.
+A sound preview now turns the background music off while it plays.
+English voices limited to US, UK and India, matching the chosen variant.
+English grammar and tense fixed in announcements.
+What's new now shown as a list, one change per swipe.

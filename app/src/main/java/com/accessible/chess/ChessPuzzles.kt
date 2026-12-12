@@ -642,7 +642,7 @@ object ChessPuzzleRepository {
         index: Int,
         total: Int,
         state: ChessState,
-        lang: AppLanguage = AppLanguage.ENGLISH
+        lang: AppLanguage = AppLanguage.ENGLISH_US
     ): String = ChessStrings.puzzleStartAnnouncement(
         puzzle = puzzle,
         index = index,
@@ -658,7 +658,7 @@ object ChessPuzzleRepository {
         state: ChessState,
         puzzle: ChessPuzzle,
         remainingMoves: Int,
-        lang: AppLanguage = AppLanguage.ENGLISH
+        lang: AppLanguage = AppLanguage.ENGLISH_US
     ): String {
         val winningMove = findWinningMove(state, puzzle, remainingMoves)
             ?: return ChessStrings.noHintAvailable(lang)

@@ -187,7 +187,6 @@ fun AccessibleChessApp(
     onOpenBackgroundMusicSettings: () -> Unit = {},
     onToggleBgMusicEnabled: (Boolean) -> Unit = {},
     onChangeBgMusicVolume: (Int) -> Unit = {},
-    onToggleBgMusicPlayPause: () -> Unit = {},
     onSelectBgMusicTrack: (String) -> Unit = {},
     onToggleBgMusicTrackPreview: (String) -> Unit = {},
     onRemoveBgMusicTrack: (String) -> Unit = {},
@@ -210,7 +209,6 @@ fun AccessibleChessApp(
     onSquareTap: (Square) -> Unit,
     onPromotionSelected: (PieceType) -> Unit,
     onPromotionCanceled: () -> Unit,
-    onNewGame: () -> Unit,
     onUndo: () -> Unit,
     onRepeat: () -> Unit,
     onReadMyPieces: () -> Unit,
@@ -283,12 +281,10 @@ fun AccessibleChessApp(
             draftEnabled = uiState.draftBgMusicEnabled,
             draftVolume = uiState.draftBgMusicVolume,
             draftSelectedTrackId = uiState.draftBgMusicSelectedTrackId,
-            isPreviewPlaying = uiState.isAnyBgMusicAudible,
             previewingTrackId = uiState.previewingBgMusicTrackId,
             tracks = uiState.bgMusicTracks,
             onToggleEnabled = onToggleBgMusicEnabled,
             onVolumeChange = onChangeBgMusicVolume,
-            onTogglePlayPause = onToggleBgMusicPlayPause,
             onSelectTrack = onSelectBgMusicTrack,
             onToggleTrackPreview = onToggleBgMusicTrackPreview,
             onRemoveTrack = onRemoveBgMusicTrack,
@@ -320,7 +316,6 @@ fun AccessibleChessApp(
             onSquareTap = onSquareTap,
             onPromotionSelected = onPromotionSelected,
             onPromotionCanceled = onPromotionCanceled,
-            onNewGame = onNewGame,
             onUndo = onUndo,
             onRepeat = onRepeat,
             onReadMyPieces = onReadMyPieces,
@@ -842,7 +837,6 @@ private fun ChessBoardScreen(
     onSquareTap: (Square) -> Unit,
     onPromotionSelected: (PieceType) -> Unit,
     onPromotionCanceled: () -> Unit,
-    onNewGame: () -> Unit,
     onUndo: () -> Unit,
     onRepeat: () -> Unit,
     onReadMyPieces: () -> Unit,
@@ -945,9 +939,7 @@ private fun ChessBoardScreen(
                         ControlsGrid(
                             canUndo = uiState.canUndo,
                             showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
-                            showNewGame = uiState.mode !is GameMode.Puzzles,
                             hintLabel = if (uiState.selectedLanguage == AppLanguage.HINDI) "हिंट" else "Hint",
-                            onNewGame = onNewGame,
                             onUndo = onUndo,
                             onRepeat = onRepeat,
                             onReadMyPieces = onReadMyPieces,
@@ -1010,9 +1002,7 @@ private fun ChessBoardScreen(
                     ControlsGrid(
                         canUndo = uiState.canUndo,
                         showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
-                        showNewGame = uiState.mode !is GameMode.Puzzles,
                         hintLabel = if (uiState.selectedLanguage == AppLanguage.HINDI) "हिंट" else "Hint",
-                        onNewGame = onNewGame,
                         onUndo = onUndo,
                         onRepeat = onRepeat,
                         onReadMyPieces = onReadMyPieces,
@@ -1197,21 +1187,55 @@ private fun UpdateAvailableDialog(
                         .semantics { traversalIndex = 1f }
                 )
 
-                if (updateInfo.whatsNew.isNotBlank()) {
+                val whatsNewItems = updateInfo.whatsNewItems
+                if (whatsNewItems.isNotEmpty()) {
                     Text(
-                        text = updateInfo.whatsNew,
-                        color = HighContrastPalette.TextSecondary,
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Medium,
+                        text = "What's new",
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("update_dialog_whats_new")
-                            .semantics { traversalIndex = 2f }
+                            .testTag("update_dialog_whats_new_heading")
+                            .semantics {
+                                heading()
+                                traversalIndex = 2f
+                            }
                     )
+
+                    whatsNewItems.forEachIndexed { index, item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("update_dialog_whats_new_item_$index")
+                                .semantics(mergeDescendants = true) {
+                                    traversalIndex = 3f + index
+                                },
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                text = "• ",
+                                color = HighContrastPalette.AccentGold,
+                                fontSize = 16.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clearAndSetSemantics {}
+                            )
+                            Text(
+                                text = item,
+                                color = HighContrastPalette.TextSecondary,
+                                fontSize = 16.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
+
+                val buttonsStartIndex = if (whatsNewItems.isNotEmpty()) 3f + whatsNewItems.size else 2f
 
                 Button(
                     onClick = onUpdateNow,
@@ -1224,7 +1248,7 @@ private fun UpdateAvailableDialog(
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
                         .testTag("update_dialog_now")
-                        .semantics { traversalIndex = 3f }
+                        .semantics { traversalIndex = buttonsStartIndex }
                 ) {
                     Text(
                         text = "Update now",
@@ -1241,7 +1265,7 @@ private fun UpdateAvailableDialog(
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
                         .testTag("update_dialog_later")
-                        .semantics { traversalIndex = 4f }
+                        .semantics { traversalIndex = buttonsStartIndex + 1f }
                 ) {
                     Text(
                         text = "Later",
@@ -1874,9 +1898,7 @@ private fun PieceDisc(
 private fun ControlsGrid(
     canUndo: Boolean,
     showHint: Boolean,
-    showNewGame: Boolean = true,
     hintLabel: String,
-    onNewGame: () -> Unit,
     onUndo: () -> Unit,
     onRepeat: () -> Unit,
     onReadMyPieces: () -> Unit,
@@ -1899,34 +1921,17 @@ private fun ControlsGrid(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (showNewGame) {
-                ControlActionButton(
-                    label = "New game",
-                    icon = Icons.Rounded.RestartAlt,
-                    onClick = onNewGame,
-                    containerColor = HighContrastPalette.SurfaceElevated,
-                    contentColor = HighContrastPalette.TextPrimary,
-                    borderColor = HighContrastPalette.AccentGold,
-                    tag = "control_new_game",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            ControlActionButton(
-                label = "Undo",
-                icon = Icons.AutoMirrored.Rounded.Undo,
-                onClick = onUndo,
-                enabled = canUndo,
-                containerColor = HighContrastPalette.SurfaceElevated,
-                contentColor = HighContrastPalette.TextPrimary,
-                borderColor = if (canUndo) HighContrastPalette.AccentCyan else HighContrastPalette.Border,
-                tag = "control_undo",
-                modifier = Modifier.weight(1f)
-            )
-        }
+        ControlActionButton(
+            label = "Undo",
+            icon = Icons.AutoMirrored.Rounded.Undo,
+            onClick = onUndo,
+            enabled = canUndo,
+            containerColor = HighContrastPalette.SurfaceElevated,
+            contentColor = HighContrastPalette.TextPrimary,
+            borderColor = if (canUndo) HighContrastPalette.AccentCyan else HighContrastPalette.Border,
+            tag = "control_undo",
+            modifier = Modifier.fillMaxWidth()
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2114,7 +2119,7 @@ internal fun buildSquareContentDescription(
     isLastMove: Boolean,
     isKingInCheck: Boolean,
     targetMoves: List<ChessMove>?,
-    language: AppLanguage = AppLanguage.ENGLISH
+    language: AppLanguage = AppLanguage.ENGLISH_US
 ): String {
     if (language == AppLanguage.HINDI) {
         val parts = mutableListOf<String>()

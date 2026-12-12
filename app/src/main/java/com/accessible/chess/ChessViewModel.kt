@@ -58,9 +58,20 @@ data class PendingPromotion(
 )
 
 data class BgMusicToggleAction(
-    val pausePreview: Boolean,
+    val stopPreview: Boolean,
     val startMainFromBeginningUri: String?,
     val stopMain: Boolean
+)
+
+data class SoundPreviewAction(
+    val shouldPlay: Boolean,
+    val turnedOffBackgroundMusic: Boolean
+)
+
+data class BgMusicTrackPreviewAction(
+    val shouldPlayPreview: Boolean,
+    val trackUri: String?,
+    val turnedOffBackgroundMusic: Boolean
 )
 
 data class ChessUiState(
@@ -70,7 +81,7 @@ data class ChessUiState(
     val setupDifficulty: AiDifficulty = AiDifficulty.MEDIUM,
     val setupDemoSide: PieceColor = PieceColor.WHITE,
     val setupDemoLevel: Int = 5,
-    val selectedLanguage: AppLanguage = AppLanguage.ENGLISH,
+    val selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     val selectedEnginePackage: String? = null,
     val availableEngines: List<TtsEngineOption> = emptyList(),
     val selectedVoiceName: String? = null,
@@ -122,10 +133,10 @@ data class ChessUiState(
 
     /** Uses Hindi only when Hindi is selected and the chosen TTS voice supports Hindi. */
     val effectiveLanguage: AppLanguage
-        get() = if (selectedLanguage == AppLanguage.HINDI && voiceSupportsHindi) {
-            AppLanguage.HINDI
+        get() = if (selectedLanguage == AppLanguage.HINDI) {
+            if (voiceSupportsHindi) AppLanguage.HINDI else AppLanguage.ENGLISH_US
         } else {
-            AppLanguage.ENGLISH
+            selectedLanguage
         }
 
     val canUndo: Boolean
@@ -335,14 +346,28 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    fun onLanguageUpdated(language: AppLanguage, activeVoiceName: String?, supportsHindi: Boolean) {
+    fun onLanguageUpdated(
+        language: AppLanguage,
+        activeVoiceName: String?,
+        supportsHindi: Boolean,
+        activeEnginePackage: String? = null
+    ) {
         _uiState.update { state ->
-            val filtered = ChessAudioController.filterVoicesForLanguage(state.availableVoices, language)
+            val filteredEngines = ChessAudioController.filterEnginesForLanguage(state.availableEngines, language)
+            val resolvedEngine = activeEnginePackage
+                ?: ChessAudioController.resolveEngineForLanguage(
+                    state.selectedEnginePackage,
+                    filteredEngines,
+                    language
+                )?.packageName
+                ?: state.selectedEnginePackage
+            val filteredVoices = ChessAudioController.filterVoicesForLanguage(state.availableVoices, language)
             val resolvedVoice = activeVoiceName
-                ?: ChessAudioController.resolveVoiceForLanguage(state.selectedVoiceName, filtered, language)?.name
+                ?: ChessAudioController.resolveVoiceForLanguage(state.selectedVoiceName, filteredVoices, language)?.name
             state.copy(
                 selectedLanguage = language,
-                availableVoices = if (state.availableVoices.isEmpty()) state.availableVoices else filtered,
+                selectedEnginePackage = resolvedEngine,
+                availableVoices = if (state.availableVoices.isEmpty()) state.availableVoices else filteredVoices,
                 selectedVoiceName = resolvedVoice,
                 voiceSupportsHindi = supportsHindi
             )
@@ -391,15 +416,28 @@ class ChessViewModel @JvmOverloads constructor(
 
     /**
      * Toggles preview playback for a single sound choice without altering which sound is selected.
-     * Returns true if preview should start, or false if it should stop.
+     * Pressing Play preview while background music is on automatically turns background music off;
+     * pressing Pause preview stops the preview and leaves background music off.
      */
-    fun toggleSoundPreview(choice: SoundChoice): Boolean {
+    fun toggleSoundPreview(choice: SoundChoice): SoundPreviewAction {
+        val cur = _uiState.value
         val key = soundPreviewKey(choice)
-        val currentlyPlaying = _uiState.value.playingSoundPreviewKey == key
-        _uiState.update {
-            it.copy(playingSoundPreviewKey = if (currentlyPlaying) null else key)
+        val currentlyPlaying = cur.playingSoundPreviewKey == key
+        if (currentlyPlaying) {
+            _uiState.update { it.copy(playingSoundPreviewKey = null) }
+            return SoundPreviewAction(shouldPlay = false, turnedOffBackgroundMusic = false)
         }
-        return !currentlyPlaying
+        val bgWasOn = cur.bgMusicEnabled || cur.draftBgMusicEnabled || cur.isBgMusicPreviewPlaying
+        _uiState.update {
+            it.copy(
+                playingSoundPreviewKey = key,
+                bgMusicEnabled = if (bgWasOn) false else it.bgMusicEnabled,
+                draftBgMusicEnabled = if (bgWasOn) false else it.draftBgMusicEnabled,
+                isBgMusicPreviewPlaying = false,
+                previewingBgMusicTrackId = null
+            )
+        }
+        return SoundPreviewAction(shouldPlay = true, turnedOffBackgroundMusic = bgWasOn)
     }
 
     fun onSoundPreviewFinished(previewKey: String) {
@@ -522,14 +560,13 @@ class ChessViewModel @JvmOverloads constructor(
 
     /**
      * Toggles the draft on/off switch.
-     * If turning ON while a preview is playing, pauses that preview in place and starts the
-     * chosen background track from the very beginning.
-     * Nothing is persisted until [confirmSaveBackgroundMusicSettings] is called.
+     * Turning the toggle ON stops any active preview and starts the chosen background track
+     * from the very beginning. Nothing is persisted until [confirmSaveBackgroundMusicSettings] is called.
      */
     fun setDraftBgMusicEnabled(enabled: Boolean): BgMusicToggleAction {
         val cur = _uiState.value
         if (enabled) {
-            val wasPreviewPlaying = cur.previewingBgMusicTrackId != null
+            val hadPreview = cur.previewingBgMusicTrackId != null || cur.playingSoundPreviewKey != null
             val resolvedTrackId = cur.draftBgMusicSelectedTrackId ?: cur.bgMusicTracks.firstOrNull()?.id
             val track = cur.bgMusicTracks.firstOrNull { it.id == resolvedTrackId }
             _uiState.update {
@@ -537,11 +574,12 @@ class ChessViewModel @JvmOverloads constructor(
                     draftBgMusicEnabled = true,
                     draftBgMusicSelectedTrackId = resolvedTrackId,
                     previewingBgMusicTrackId = null,
+                    playingSoundPreviewKey = null,
                     isBgMusicPreviewPlaying = track != null
                 )
             }
             return BgMusicToggleAction(
-                pausePreview = wasPreviewPlaying,
+                stopPreview = hadPreview,
                 startMainFromBeginningUri = track?.uri,
                 stopMain = false
             )
@@ -554,7 +592,7 @@ class ChessViewModel @JvmOverloads constructor(
             )
         }
         return BgMusicToggleAction(
-            pausePreview = false,
+            stopPreview = false,
             startMainFromBeginningUri = null,
             stopMain = true
         )
@@ -582,24 +620,38 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Starts or pauses preview playback for [trackId] only, without changing which track is selected.
-     * Returns (shouldPlayPreview, trackUri).
+     * Starts or stops preview playback for [trackId] without changing which track is selected.
+     * Pressing Play preview while background music is on turns background music off automatically;
+     * pressing Pause preview stops the preview and leaves background music off.
      */
-    fun toggleBgMusicTrackPreview(trackId: String): Pair<Boolean, String?> {
+    fun toggleBgMusicTrackPreview(trackId: String): BgMusicTrackPreviewAction {
         val cur = _uiState.value
-        val track = cur.bgMusicTracks.firstOrNull { it.id == trackId } ?: return false to null
+        val track = cur.bgMusicTracks.firstOrNull { it.id == trackId }
+            ?: return BgMusicTrackPreviewAction(false, null, false)
         val isPreviewingThis = cur.previewingBgMusicTrackId == trackId
         if (isPreviewingThis) {
             _uiState.update { it.copy(previewingBgMusicTrackId = null) }
-            return false to track.uri
+            return BgMusicTrackPreviewAction(
+                shouldPlayPreview = false,
+                trackUri = track.uri,
+                turnedOffBackgroundMusic = false
+            )
         }
+        val bgWasOn = cur.draftBgMusicEnabled || cur.bgMusicEnabled || cur.isBgMusicPreviewPlaying
         _uiState.update {
             it.copy(
                 previewingBgMusicTrackId = trackId,
+                playingSoundPreviewKey = null,
+                draftBgMusicEnabled = false,
+                bgMusicEnabled = if (bgWasOn) false else it.bgMusicEnabled,
                 isBgMusicPreviewPlaying = false
             )
         }
-        return true to track.uri
+        return BgMusicTrackPreviewAction(
+            shouldPlayPreview = true,
+            trackUri = track.uri,
+            turnedOffBackgroundMusic = bgWasOn
+        )
     }
 
     fun onBgMusicTrackPreviewFinished(trackId: String) {
@@ -610,28 +662,6 @@ class ChessViewModel @JvmOverloads constructor(
                 state
             }
         }
-    }
-
-    /** Toggles Play/Pause for the currently selected draft track (or pauses active preview). */
-    fun toggleDraftBgMusicPlayPause(): Pair<Boolean, String?> {
-        val cur = _uiState.value
-        if (cur.previewingBgMusicTrackId != null) {
-            _uiState.update { it.copy(previewingBgMusicTrackId = null) }
-            return false to null
-        }
-        if (cur.isBgMusicPreviewPlaying) {
-            _uiState.update { it.copy(isBgMusicPreviewPlaying = false) }
-            return false to cur.draftBgMusicTrack?.uri
-        }
-        val trackId = cur.draftBgMusicSelectedTrackId ?: cur.bgMusicTracks.firstOrNull()?.id ?: return false to null
-        val track = cur.bgMusicTracks.firstOrNull { it.id == trackId } ?: return false to null
-        _uiState.update {
-            it.copy(
-                draftBgMusicSelectedTrackId = trackId,
-                isBgMusicPreviewPlaying = true
-            )
-        }
-        return true to track.uri
     }
 
     /** Permanently adds a chosen music file to the track list and selects it in draft (does not auto-play). */
@@ -1252,7 +1282,7 @@ class ChessViewModel @JvmOverloads constructor(
                 return@launch
             }
             val nextState = ChessEngine.applyMove(state, bestMove)
-            val reason = ChessMoveExplainer.explainMoveReason(state, bestMove, nextState, lang)
+            val reason = ChessMoveExplainer.explainHintReason(state, bestMove, nextState, lang)
             val message = ChessStrings.liveGameHint(bestMove, nextState, reason, lang)
             recordAnnouncement(message)
             emitFeedback(message, null, forceRepeat = true)

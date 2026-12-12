@@ -4,21 +4,48 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Supported announcement languages (Hindi written in Devanagari script). */
-enum class AppLanguage(val code: String, val displayLabel: String) {
-    ENGLISH("en", "English"),
-    HINDI("hi", "हिन्दी");
+import java.util.Locale
+
+/**
+ * Supported announcement languages: English US, English UK, English India, and Hindi (Devanagari).
+ * No other English regional variants are offered.
+ */
+enum class AppLanguage(
+    val code: String,
+    val displayLabel: String,
+    val languageTag: String
+) {
+    ENGLISH_US("en-US", "English US", "en-US"),
+    ENGLISH_UK("en-GB", "English UK", "en-GB"),
+    ENGLISH_INDIA("en-IN", "English India", "en-IN"),
+    HINDI("hi", "हिन्दी", "hi-IN");
+
+    val isEnglish: Boolean
+        get() = this != HINDI
+
+    val isHindi: Boolean
+        get() = this == HINDI
+
+    fun toLocale(): Locale = Locale.forLanguageTag(languageTag)
 
     companion object {
-        fun fromCode(code: String?): AppLanguage =
-            entries.firstOrNull { it.code == code } ?: ENGLISH
+        fun fromCode(code: String?): AppLanguage = when (
+            code?.trim()?.lowercase(Locale.ROOT)?.replace('_', '-')
+        ) {
+            "en-us", "en", "eng-us", "eng-usa" -> ENGLISH_US
+            "en-gb", "en-uk", "eng-gb", "eng-gbr" -> ENGLISH_UK
+            "en-in", "eng-in", "eng-ind" -> ENGLISH_INDIA
+            "hi", "hi-in", "hin", "hin-in", "hin-ind" -> HINDI
+            else -> ENGLISH_US
+        }
     }
 }
 
-/** Represents one installed Android TextToSpeech engine. */
+/** Represents one installed Android TextToSpeech engine and the app languages it can speak. */
 data class TtsEngineOption(
     val packageName: String,
-    val label: String
+    val label: String,
+    val supportedLanguages: Set<AppLanguage> = AppLanguage.entries.toSet()
 )
 
 /** Represents one installed TTS voice belonging to the currently selected engine. */
@@ -33,7 +60,7 @@ data class TtsVoiceOption(
 class SettingsStorage(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun loadLanguage(): AppLanguage = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.ENGLISH.code))
+    fun loadLanguage(): AppLanguage = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.ENGLISH_US.code))
 
     fun saveLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
@@ -218,28 +245,27 @@ object ChessStrings {
 
     /** Side name in nominative (doer) form: "सफ़ेद" / "काला". */
     fun colorName(color: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> color.label
         AppLanguage.HINDI -> if (color == PieceColor.WHITE) "सफ़ेद" else "काला"
+        else -> color.label
     }
 
     /** Side name in Hindi oblique form before postpositions (को, की, का, के, ने, पर) and oblique nouns. */
     fun colorOblique(color: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> color.label
         AppLanguage.HINDI -> if (color == PieceColor.WHITE) "सफ़ेद" else "काले"
+        else -> color.label
     }
 
     fun colorCapitalized(color: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> color.capitalized()
         AppLanguage.HINDI -> colorName(color, lang)
+        else -> color.capitalized()
     }
 
     fun colorPossessive(color: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "${color.label}'s"
         AppLanguage.HINDI -> "${colorOblique(color, lang)} की"
+        else -> "${color.label}'s"
     }
 
     fun pieceTypeName(type: PieceType, lang: AppLanguage, plural: Boolean = false): String = when (lang) {
-        AppLanguage.ENGLISH -> if (plural) type.pluralLabel else type.label
         AppLanguage.HINDI -> when (type) {
             PieceType.KING -> "राजा"
             PieceType.QUEEN -> if (plural) "रानियाँ" else "रानी"
@@ -248,6 +274,7 @@ object ChessStrings {
             PieceType.KNIGHT -> if (plural) "घोड़े" else "घोड़ा"
             PieceType.PAWN -> if (plural) "प्यादे" else "प्यादा"
         }
+        else -> if (plural) type.pluralLabel else type.label
     }
 
     /** Singular Hindi piece noun in oblique form before postpositions (को, पर, ने, की, के). */
@@ -262,7 +289,6 @@ object ChessStrings {
 
     /** Nominative piece name with gender-matched Hindi color ("काली रानी", "काला घोड़ा", "सफ़ेद रानी"). */
     fun pieceName(piece: Piece, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "${colorName(piece.color, lang)} ${pieceTypeName(piece.type, lang)}"
         AppLanguage.HINDI -> {
             val colorWord = if (piece.color == PieceColor.BLACK && isFeminineHindi(piece.type)) {
                 "काली"
@@ -271,6 +297,7 @@ object ChessStrings {
             }
             "$colorWord ${pieceTypeName(piece.type, lang)}"
         }
+        else -> "${colorName(piece.color, lang)} ${pieceTypeName(piece.type, lang)}"
     }
 
     /** Oblique Hindi piece name before postpositions ("काले घोड़े", "काले प्यादे", "काली रानी", "सफ़ेद राजा"). */
@@ -284,137 +311,129 @@ object ChessStrings {
     }
 
     fun squareSpoken(square: Square, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> square.toSpoken()
         AppLanguage.HINDI -> "${HINDI_FILES[square.file]} ${square.rankNumber}"
+        else -> square.toSpoken()
     }
 
     fun difficultyName(difficulty: AiDifficulty, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> difficulty.label
         AppLanguage.HINDI -> when (difficulty) {
             AiDifficulty.EASY -> "आसान"
             AiDifficulty.MEDIUM -> "मध्यम"
             AiDifficulty.HARD -> "कठिन"
         }
+        else -> difficulty.label
     }
 
     fun turnToMove(color: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "${color.capitalized()} to move."
         AppLanguage.HINDI -> "अब ${colorPossessive(color, lang)} चाल है।"
+        else -> "${color.capitalized()} to move."
     }
 
     fun twoPlayersStart(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Two players. New game. White to move."
         AppLanguage.HINDI -> "दो खिलाड़ी। नया खेल। अब सफ़ेद की चाल है।"
+        else -> "Two players. New game. White to move."
     }
 
     fun vsComputerStart(humanColor: PieceColor, difficulty: AiDifficulty, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH ->
-            "Play versus computer, ${difficulty.label}. You play ${humanColor.label}. White to move."
         AppLanguage.HINDI ->
             "कंप्यूटर के साथ खेल, ${difficultyName(difficulty, lang)} स्तर। आप ${colorName(humanColor, lang)} खेल रहे हैं। अब सफ़ेद की चाल है।"
+        else ->
+            "Play versus computer, ${difficulty.label}. You are playing ${humanColor.label}. White to move."
     }
 
     fun demoStarted(level: Int, userSide: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH ->
-            "Computer vs Computer, Level $level. You chose ${userSide.label}. White to move."
         AppLanguage.HINDI ->
             "Computer vs Computer, Level $level। आपने ${colorName(userSide, lang)} चुना। अब सफ़ेद की चाल है।"
+        else ->
+            "Computer vs Computer, Level $level. You chose ${userSide.label}. White to move."
     }
 
     fun patternDemoStarted(pattern: DemoPattern, userSide: PieceColor, turn: PieceColor, lang: AppLanguage): String = when (pattern) {
         DemoPattern.CHECKMATE -> when (lang) {
-            AppLanguage.ENGLISH -> "Checkmate demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
             AppLanguage.HINDI -> "शह और मात डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
+            else -> "Checkmate demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
         }
         DemoPattern.STALEMATE -> when (lang) {
-            AppLanguage.ENGLISH -> "Stalemate demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
             AppLanguage.HINDI -> "स्टेलमेट डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
+            else -> "Stalemate demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
         }
         DemoPattern.DRAW -> when (lang) {
-            AppLanguage.ENGLISH -> "Draw demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
             AppLanguage.HINDI -> "ड्रॉ डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
+            else -> "Draw demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
         }
         DemoPattern.EN_PASSANT -> when (lang) {
-            AppLanguage.ENGLISH ->
-                "En passant demo started. Watch the enemy pawn move two squares beside the pawn to set up en passant. ${turn.capitalized()} to move."
             AppLanguage.HINDI ->
                 "एन पासां डेमो शुरू हुआ। देखें कैसे विपक्षी प्यादा दो खाने आगे आकर बगल में रुकता है और एन पासां बनता है। ${turnToMove(turn, lang)}"
+            else ->
+                "En passant demo started. Watch the enemy pawn move two squares beside the pawn to set up en passant. ${turn.capitalized()} to move."
         }
     }
 
     fun enPassantDemoSetupSuffix(capturingColor: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH ->
-            "The pawn moved two squares and landed beside ${capturingColor.label}'s pawn. En passant capture is now legal on the very next move."
         AppLanguage.HINDI ->
             "प्यादा दो खाने आगे चलकर ${colorOblique(capturingColor, lang)} प्यादे के ठीक बगल में रुका। अब अगली ही चाल में एन पासां से मारना वैध है।"
+        else ->
+            "The pawn moved two squares and landed beside ${capturingColor.label}'s pawn. En passant capture is now legal on the very next move."
     }
 
     fun enPassantDemoCaptureSuffix(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "That was an en passant capture!"
         AppLanguage.HINDI -> "यह एन पासां चाल से मारना था!"
+        else -> "That was an en passant capture!"
     }
 
     fun demoPaused(turn: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Demo paused. ${turn.capitalized()} to move. You can move any piece or tap Resume demo."
         AppLanguage.HINDI -> "डेमो रुक गया। ${turnToMove(turn, lang)} आप कोई भी मोहरा चल सकते हैं या डेमो फिर शुरू करें।"
+        else -> "Demo paused. ${turn.capitalized()} to move. You can move any piece or tap Resume demo."
     }
 
     fun demoResumed(turn: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Demo resumed. ${turn.capitalized()} to move."
         AppLanguage.HINDI -> "डेमो फिर से शुरू हुआ। ${turnToMove(turn, lang)}"
+        else -> "Demo resumed. ${turn.capitalized()} to move."
     }
 
     fun demoStopped(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Demo stopped."
         AppLanguage.HINDI -> "डेमो समाप्त हुआ।"
+        else -> "Demo stopped."
     }
 
     fun demoAlreadyStopped(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Demo is already stopped."
         AppLanguage.HINDI -> "डेमो पहले से रुका हुआ है।"
+        else -> "Demo is already stopped."
     }
 
     fun demoRunningTapHint(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Demo is running. Tap Pause demo to move a piece."
         AppLanguage.HINDI -> "डेमो चल रहा है। मोहरा चलने के लिए पॉज़ डेमो दबाएं।"
+        else -> "Demo is running. Tap Pause demo to move a piece."
     }
 
     fun demoStoppedTapHint(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Demo stopped. Tap New game or Menu."
-        AppLanguage.HINDI -> "डेमो रुका है। नया खेल या मेनू चुनें।"
+        AppLanguage.HINDI -> "डेमो रुका है। मेनू चुनें।"
+        else -> "Demo stopped. Tap Menu."
     }
 
     fun waitForComputer(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Wait for the computer to move."
         AppLanguage.HINDI -> "कंप्यूटर की चाल की प्रतीक्षा करें।"
+        else -> "Wait for the computer to move."
     }
 
     fun waitForReply(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Wait for the opponent's reply."
         AppLanguage.HINDI -> "प्रतिद्वंदी की चाल की प्रतीक्षा करें।"
+        else -> "Wait for the opponent's reply."
     }
 
     fun emptySquare(square: Square, turn: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "${square.toSpoken()} is empty. ${turn.capitalized()} to move."
         AppLanguage.HINDI -> "${squareSpoken(square, lang)} खाली है। ${turnToMove(turn, lang)}"
+        else -> "${square.toSpoken()} is empty. ${turn.capitalized()} to move."
     }
 
     fun wrongTurnPiece(square: Square, piece: Piece, turn: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH ->
-            "Illegal move. ${square.toSpoken()} has a ${piece.spokenName()}. It is ${turn.label}'s turn."
         AppLanguage.HINDI ->
             "अवैध चाल। ${squareSpoken(square, lang)} पर ${pieceName(piece, lang)} है। अभी ${colorPossessive(turn, lang)} चाल है।"
+        else ->
+            "Illegal move. ${square.toSpoken()} has a ${piece.spokenName()}. It is ${turn.label}'s turn."
     }
 
     fun pieceSelected(piece: Piece, square: Square, legalTargetCount: Int, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> {
-            val moves = when (legalTargetCount) {
-                0 -> "No legal moves."
-                1 -> "1 legal move."
-                else -> "$legalTargetCount legal moves."
-            }
-            "${piece.spokenName().replaceFirstChar { it.uppercase() }} on ${square.toSpoken()} selected. $moves"
-        }
         AppLanguage.HINDI -> {
             val moves = when (legalTargetCount) {
                 0 -> "कोई वैध चाल नहीं।"
@@ -424,49 +443,49 @@ object ChessStrings {
             val selectedVerb = if (isFeminineHindi(piece.type)) "चुनी गई" else "चुना गया"
             "${squareSpoken(square, lang)} पर ${pieceName(piece, lang)} $selectedVerb। $moves"
         }
+        else -> {
+            val moves = when (legalTargetCount) {
+                0 -> "No legal moves."
+                1 -> "1 legal move."
+                else -> "$legalTargetCount legal moves."
+            }
+            "${piece.spokenName().replaceFirstChar { it.uppercase() }} on ${square.toSpoken()} selected. $moves"
+        }
     }
 
     fun pieceDeselected(piece: Piece?, square: Square, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> {
-            val name = piece?.spokenName()?.replaceFirstChar { it.uppercase() } ?: "Piece"
-            "$name on ${square.toSpoken()} deselected."
-        }
         AppLanguage.HINDI -> {
             val name = if (piece != null) pieceName(piece, lang) else "मोहरा"
             val deselectedVerb = if (piece != null && isFeminineHindi(piece.type)) "हटाई गई" else "हटाया गया"
             "${squareSpoken(square, lang)} से $name $deselectedVerb।"
         }
+        else -> {
+            val name = piece?.spokenName()?.replaceFirstChar { it.uppercase() } ?: "Piece"
+            "$name on ${square.toSpoken()} deselected."
+        }
     }
 
     fun promotionPrompt(square: Square, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Pawn promotion on ${square.toSpoken()}. Choose queen, rook, bishop, or knight."
         AppLanguage.HINDI -> "${squareSpoken(square, lang)} पर प्यादा प्रमोशन। रानी, हाथी, ऊँट या घोड़ा चुनें।"
+        else -> "Pawn promotion on ${square.toSpoken()}. Choose queen, rook, bishop, or knight."
     }
 
     fun promotionCanceled(turn: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Promotion canceled. ${turn.capitalized()} to move."
         AppLanguage.HINDI -> "प्रमोशन रद्द किया गया। ${turnToMove(turn, lang)}"
+        else -> "Promotion canceled. ${turn.capitalized()} to move."
     }
 
     fun undoNotAvailableInDemo(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Undo is not available in demo mode."
         AppLanguage.HINDI -> "डेमो में चाल वापस नहीं ली जा सकती।"
+        else -> "Undo is not available in demo mode."
     }
 
     fun nothingToUndo(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Nothing to undo."
         AppLanguage.HINDI -> "वापस लेने के लिए कोई चाल नहीं है।"
+        else -> "Nothing to undo."
     }
 
     fun moveUndone(restored: ChessState, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> {
-            val suffix = if (restored.status is GameStatus.Check) {
-                "${restored.turn.capitalized()} is in check."
-            } else {
-                "${restored.turn.capitalized()} to move."
-            }
-            "Move undone. $suffix"
-        }
         AppLanguage.HINDI -> {
             val suffix = if (restored.status is GameStatus.Check) {
                 "${colorName(restored.turn, lang)} राजा शह में है।"
@@ -475,59 +494,67 @@ object ChessStrings {
             }
             "चाल वापस ली गई। $suffix"
         }
+        else -> {
+            val suffix = if (restored.status is GameStatus.Check) {
+                "${restored.turn.capitalized()} is in check."
+            } else {
+                "${restored.turn.capitalized()} to move."
+            }
+            "Move undone. $suffix"
+        }
     }
 
     fun yourKingInCheck(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Your king is in check."
         AppLanguage.HINDI -> "आपका राजा शह में है।"
+        else -> "Your king is in check."
     }
 
     fun gameAlreadyOver(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Illegal move. The game is already over."
         AppLanguage.HINDI -> "अवैध चाल। खेल पहले ही समाप्त हो चुका है।"
+        else -> "Illegal move. The game is already over."
     }
 
     fun puzzleAlreadySolved(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Puzzle already solved. Tap Next puzzle."
         AppLanguage.HINDI -> "पहेली पहले ही हल हो चुकी है। अगली पहेली दबाएं।"
+        else -> "Puzzle already solved. Tap Next puzzle."
     }
 
     fun puzzleSolvedSuffix(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Puzzle solved!"
         AppLanguage.HINDI -> "पहेली हल हुई!"
+        else -> "Puzzle solved!"
     }
 
     fun puzzleGoodMovePrefix(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Good move!"
         AppLanguage.HINDI -> "बढ़िया चाल!"
+        else -> "Good move!"
     }
 
     fun puzzleFindCheckmateSuffix(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Find checkmate."
         AppLanguage.HINDI -> "अब शह और मात दें।"
+        else -> "Find checkmate."
     }
 
     fun puzzleWrongMove(move: ChessMove, remainingMoves: Int, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> {
-            val goal = if (remainingMoves == 1) "is not checkmate" else "does not force checkmate in two"
-            val actor = move.piece.spokenName().replaceFirstChar { it.uppercase() }
-            "Wrong move. $actor ${move.from.toSpoken()} to ${move.to.toSpoken()} $goal. Try again or tap Hint."
-        }
         AppLanguage.HINDI -> {
             val goal = if (remainingMoves == 1) "से शह और मात नहीं हुई" else "से दो चाल में शह और मात नहीं बनी"
             "गलत चाल। ${pieceName(move.piece, lang)} ${squareSpoken(move.from, lang)} से ${squareSpoken(move.to, lang)} $goal। फिर कोशिश करें या संकेत लें।"
         }
+        else -> {
+            val goal = if (remainingMoves == 1) "was not checkmate" else "did not force checkmate in two"
+            val actor = move.piece.spokenName().replaceFirstChar { it.uppercase() }
+            "Wrong move. $actor from ${move.from.toSpoken()} to ${move.to.toSpoken()} $goal. Try again or tap Hint."
+        }
     }
 
     fun puzzleHint(piece: Piece, from: Square, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Hint. Move your ${piece.spokenName()} on ${from.toSpoken()}."
         AppLanguage.HINDI -> {
             val possessive = if (isFeminineHindi(piece.type)) "अपनी" else "अपना"
             "संकेत। ${squareSpoken(from, lang)} पर $possessive ${pieceName(piece, lang)} चलें।"
         }
+        else -> "Hint. Move your ${piece.spokenName()} on ${from.toSpoken()}."
     }
 
-    /** Formats a live-game hint suggestion with Latin coordinates and the position-based reason. */
+    /** Formats a live-game hint suggestion with Latin coordinates and the position-based future-tense reason. */
     fun liveGameHint(
         move: ChessMove,
         nextState: ChessState,
@@ -537,29 +564,6 @@ object ChessStrings {
         val fromSq = move.from.toAlgebraic()
         val toSq = move.to.toAlgebraic()
         return when (lang) {
-            AppLanguage.ENGLISH -> {
-                val movePhrase = buildString {
-                    when {
-                        move.isCastleKingSide -> append("Castle kingside, king $fromSq to $toSq")
-                        move.isCastleQueenSide -> append("Castle queenside, king $fromSq to $toSq")
-                        else -> append("Move ${move.piece.type.label} from $fromSq to $toSq")
-                    }
-                    if (move.capturedPiece != null) {
-                        append(", captures ${move.capturedPiece.spokenName()}")
-                        if (move.isEnPassant) append(" en passant")
-                    }
-                    if (move.promotion != null) {
-                        append(", promotes to ${move.promotion.label}")
-                    }
-                    append(".")
-                }
-                val statusSuffix = when (nextState.status) {
-                    is GameStatus.Checkmate -> " Checkmate!"
-                    is GameStatus.Check -> " Check!"
-                    else -> ""
-                }
-                "Suggestion. $movePhrase$statusSuffix $reason"
-            }
             AppLanguage.HINDI -> {
                 val movePhrase = buildString {
                     when {
@@ -583,12 +587,30 @@ object ChessStrings {
                 }
                 "सुझाव। $movePhrase$statusSuffix $reason"
             }
+            else -> {
+                val movePhrase = buildString {
+                    when {
+                        move.isCastleKingSide -> append("Castle kingside, moving the king from $fromSq to $toSq")
+                        move.isCastleQueenSide -> append("Castle queenside, moving the king from $fromSq to $toSq")
+                        else -> append("Move the ${move.piece.type.label} from $fromSq to $toSq")
+                    }
+                    if (move.capturedPiece != null) {
+                        append(" to capture the ${move.capturedPiece.spokenName()}")
+                        if (move.isEnPassant) append(" en passant")
+                    }
+                    if (move.promotion != null) {
+                        append(" and promote to a ${move.promotion.label}")
+                    }
+                    append(".")
+                }
+                "Suggestion. $movePhrase $reason"
+            }
         }
     }
 
     fun noHintAvailable(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "No hint available."
         AppLanguage.HINDI -> "कोई संकेत उपलब्ध नहीं है।"
+        else -> "No hint available."
     }
 
     /** Sample utterance played by the "Play sample" button in Settings. */
@@ -596,7 +618,7 @@ object ChessStrings {
         return if (language == AppLanguage.HINDI && supportsHindi) {
             "नमस्ते, सफ़ेद घोड़ा ई 4 से एफ़ 6। यह चुनी गई आवाज़ का नमूना है।"
         } else {
-            "Hello, white knight e 4 to f 6. This is a sample of your selected voice."
+            "Hello, white knight moved from e 4 to f 6. This is a sample of your selected voice."
         }
     }
 
@@ -606,44 +628,6 @@ object ChessStrings {
         lang: AppLanguage,
         includeTurnSuffix: Boolean = true
     ): String = when (lang) {
-        AppLanguage.ENGLISH -> {
-            val movePhrase = buildString {
-                val actor = move.piece.spokenName().replaceFirstChar { it.uppercase() }
-                when {
-                    move.isCastleKingSide ->
-                        append("${move.piece.color.capitalized()} castles kingside, king ${move.from.toSpoken()} to ${move.to.toSpoken()}")
-                    move.isCastleQueenSide ->
-                        append("${move.piece.color.capitalized()} castles queenside, king ${move.from.toSpoken()} to ${move.to.toSpoken()}")
-                    else ->
-                        append("$actor ${move.from.toSpoken()} to ${move.to.toSpoken()}")
-                }
-                if (move.capturedPiece != null) {
-                    append(", captures ${move.capturedPiece.spokenName()}")
-                    if (move.isEnPassant) append(" en passant")
-                }
-                if (move.promotion != null) {
-                    append(", promotes to ${move.promotion.label}")
-                }
-                append(".")
-            }
-            val statusPhrase = when (val status = nextState.status) {
-                is GameStatus.Checkmate -> "Checkmate! ${status.winner.capitalized()} wins."
-                is GameStatus.Stalemate -> "Stalemate. The game is a draw."
-                is GameStatus.DrawInsufficientMaterial -> "Draw by insufficient material."
-                is GameStatus.DrawFiftyMove -> "Draw by the fifty move rule."
-                is GameStatus.Check -> if (includeTurnSuffix) {
-                    "Check! ${nextState.turn.capitalized()} to move."
-                } else {
-                    "Check!"
-                }
-                is GameStatus.Active -> if (includeTurnSuffix) {
-                    "${nextState.turn.capitalized()} to move."
-                } else {
-                    ""
-                }
-            }
-            if (statusPhrase.isNotEmpty()) "$movePhrase $statusPhrase" else movePhrase
-        }
         AppLanguage.HINDI -> {
             val movePhrase = buildString {
                 val actor = pieceName(move.piece, lang)
@@ -685,6 +669,44 @@ object ChessStrings {
             }
             if (statusPhrase.isNotEmpty()) "$movePhrase $statusPhrase" else movePhrase
         }
+        else -> {
+            val movePhrase = buildString {
+                val actor = move.piece.spokenName().replaceFirstChar { it.uppercase() }
+                when {
+                    move.isCastleKingSide ->
+                        append("${move.piece.color.capitalized()} castled kingside, king moved from ${move.from.toSpoken()} to ${move.to.toSpoken()}")
+                    move.isCastleQueenSide ->
+                        append("${move.piece.color.capitalized()} castled queenside, king moved from ${move.from.toSpoken()} to ${move.to.toSpoken()}")
+                    else ->
+                        append("$actor moved from ${move.from.toSpoken()} to ${move.to.toSpoken()}")
+                }
+                if (move.capturedPiece != null) {
+                    append(", and captured the ${move.capturedPiece.spokenName()}")
+                    if (move.isEnPassant) append(" en passant")
+                }
+                if (move.promotion != null) {
+                    append(", and promoted to a ${move.promotion.label}")
+                }
+                append(".")
+            }
+            val statusPhrase = when (val status = nextState.status) {
+                is GameStatus.Checkmate -> "Checkmate! ${status.winner.capitalized()} won."
+                is GameStatus.Stalemate -> "Stalemate. The game ended in a draw."
+                is GameStatus.DrawInsufficientMaterial -> "Draw by insufficient material."
+                is GameStatus.DrawFiftyMove -> "Draw by the fifty move rule."
+                is GameStatus.Check -> if (includeTurnSuffix) {
+                    "Check! ${nextState.turn.capitalized()} to move."
+                } else {
+                    "Check!"
+                }
+                is GameStatus.Active -> if (includeTurnSuffix) {
+                    "${nextState.turn.capitalized()} to move."
+                } else {
+                    ""
+                }
+            }
+            if (statusPhrase.isNotEmpty()) "$movePhrase $statusPhrase" else movePhrase
+        }
     }
 
     fun describePiecesForColor(state: ChessState, color: PieceColor, lang: AppLanguage): String {
@@ -700,7 +722,17 @@ object ChessStrings {
             }
         }
         return when (lang) {
-            AppLanguage.ENGLISH -> {
+            AppLanguage.HINDI -> {
+                val parts = mutableListOf("${colorOblique(color, lang)} मोहरे।")
+                for ((type, squares) in grouped) {
+                    if (squares.isEmpty()) continue
+                    val coords = squares.joinToString(", ") { squareSpoken(it, lang) }
+                    val label = pieceTypeName(type, lang, plural = squares.size > 1)
+                    parts.add("$label $coords पर।")
+                }
+                parts.joinToString(" ")
+            }
+            else -> {
                 val parts = mutableListOf("${color.capitalized()} pieces.")
                 for ((type, squares) in grouped) {
                     if (squares.isEmpty()) continue
@@ -711,16 +743,6 @@ object ChessStrings {
                         type.pluralLabel.replaceFirstChar { it.uppercase() }
                     }
                     parts.add("$label on $coords.")
-                }
-                parts.joinToString(" ")
-            }
-            AppLanguage.HINDI -> {
-                val parts = mutableListOf("${colorOblique(color, lang)} मोहरे।")
-                for ((type, squares) in grouped) {
-                    if (squares.isEmpty()) continue
-                    val coords = squares.joinToString(", ") { squareSpoken(it, lang) }
-                    val label = pieceTypeName(type, lang, plural = squares.size > 1)
-                    parts.add("$label $coords पर।")
                 }
                 parts.joinToString(" ")
             }
@@ -737,30 +759,30 @@ object ChessStrings {
         val whitePieces = describePiecesForColor(state, PieceColor.WHITE, lang)
         val blackPieces = describePiecesForColor(state, PieceColor.BLACK, lang)
         return when (lang) {
-            AppLanguage.ENGLISH -> {
-                val mateLabel = if (puzzle.mateIn == 1) "Mate in 1" else "Mate in 2"
-                "Puzzle ${index + 1} of $total. ${puzzle.title}. $mateLabel. " +
-                    "${state.turn.capitalized()} to move. $whitePieces $blackPieces Find the winning move."
-            }
             AppLanguage.HINDI -> {
                 val mateLabel = if (puzzle.mateIn == 1) "1 चाल में शह और मात" else "2 चाल में शह और मात"
                 "पहेली ${index + 1}, कुल $total। $mateLabel। ${turnToMove(state.turn, lang)} $whitePieces $blackPieces जीतने वाली चाल खोजें।"
+            }
+            else -> {
+                val mateLabel = if (puzzle.mateIn == 1) "Mate in 1" else "Mate in 2"
+                "Puzzle ${index + 1} of $total. ${puzzle.title}. $mateLabel. " +
+                    "${state.turn.capitalized()} to move. $whitePieces $blackPieces Find the winning move."
             }
         }
     }
 
     fun updateLatestVersionAnnouncement(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "You are on the latest version"
         AppLanguage.HINDI -> "आपके पास नवीनतम वर्ज़न है"
+        else -> "You are on the latest version"
     }
 
     fun updateAvailableAnnouncement(versionName: String, lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Update available, version $versionName"
         AppLanguage.HINDI -> "नया अपडेट उपलब्ध है, वर्ज़न $versionName"
+        else -> "Update available, version $versionName"
     }
 
     fun updateCheckFailedAnnouncement(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH -> "Could not check for updates"
         AppLanguage.HINDI -> "अपडेट की जांच नहीं हो सकी"
+        else -> "Could not check for updates"
     }
 }

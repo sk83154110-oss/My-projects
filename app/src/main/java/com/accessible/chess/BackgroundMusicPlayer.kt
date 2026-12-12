@@ -126,14 +126,8 @@ class BackgroundMusicPlayer(context: Context) {
     fun playPreview(uriString: String, volume: Int, onCompleted: () -> Unit = {}) {
         volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
 
-        // Pause main background music if it is currently audible so two tracks never overlap.
-        try {
-            val main = mediaPlayer
-            if (main != null && prepared && main.isPlaying) {
-                main.pause()
-            }
-        } catch (_: Throwable) {
-        }
+        // Turn off main background music when a preview starts so it stays off after the preview pauses.
+        stop()
 
         val existing = previewPlayer
         if (existing != null && previewPrepared && previewLoadedUri == uriString) {

@@ -71,4 +71,46 @@ class AppUpdateCheckerTest {
         assertFalse(AppUpdateChecker.isSafeHttpUrl("intent://download#Intent;end"))
         assertTrue(AppUpdateChecker.isSafeHttpUrl(AppUpdateChecker.UPDATE_JSON_URL))
     }
+
+    @Test
+    fun parsesWhatsNewIntoIndividualSwipeableListItems() {
+        val multilineJson = """
+            {
+              "versionCode": 8,
+              "versionName": "1.8",
+              "whatsNew": "New game button removed from every screen.\nA sound preview now turns the background music off while it plays.\n\nEnglish voices limited to US, UK and India, matching the chosen variant.\nEnglish grammar and tense fixed in announcements.\nWhat's new now shown as a list, one change per swipe.",
+              "downloadUrl": "https://example.com/accessible-chess-1.8.apk"
+            }
+        """.trimIndent()
+
+        val result = AppUpdateChecker.evaluateUpdate(multilineJson, installedVersionCode = 7L)
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        val info = (result as UpdateCheckResult.UpdateAvailable).info
+        assertEquals(
+            listOf(
+                "New game button removed from every screen.",
+                "A sound preview now turns the background music off while it plays.",
+                "English voices limited to US, UK and India, matching the chosen variant.",
+                "English grammar and tense fixed in announcements.",
+                "What's new now shown as a list, one change per swipe."
+            ),
+            info.whatsNewItems
+        )
+
+        // Also supports whatsNew provided as a JSON array of strings.
+        val arrayJson = """
+            {
+              "versionCode": 8,
+              "versionName": "1.8",
+              "whatsNew": ["First change.", "Second change."],
+              "downloadUrl": "https://example.com/accessible-chess-1.8.apk"
+            }
+        """.trimIndent()
+        val arrayResult = AppUpdateChecker.evaluateUpdate(arrayJson, installedVersionCode = 7L)
+        assertTrue(arrayResult is UpdateCheckResult.UpdateAvailable)
+        assertEquals(
+            listOf("First change.", "Second change."),
+            (arrayResult as UpdateCheckResult.UpdateAvailable).info.whatsNewItems
+        )
+    }
 }

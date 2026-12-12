@@ -35,10 +35,6 @@ object ChessGameEndExplainer {
 
         val reasonSentence = if (matingMove != null) {
             when (lang) {
-                AppLanguage.ENGLISH -> {
-                    val pieceDesc = ChessStrings.pieceName(matingMove.piece, lang).replaceFirstChar { it.uppercase() }
-                    "$pieceDesc moved from ${matingMove.from.toSpoken()} to ${matingMove.to.toSpoken()}, trapping ${loser.label}'s king in check with no escape."
-                }
                 AppLanguage.HINDI -> {
                     val pieceDesc = ChessStrings.pieceName(matingMove.piece, lang)
                     val wentVerb = if (ChessStrings.isFeminineHindi(matingMove.piece.type)) "गई" else "गया"
@@ -46,20 +42,20 @@ object ChessGameEndExplainer {
                     val toSq = ChessStrings.squareSpoken(matingMove.to, lang)
                     "$pieceDesc $fromSq से $toSq पर $wentVerb, जिससे ${ChessStrings.colorName(loser, lang)} राजा शह में फँस गया और कोई चाल नहीं बची।"
                 }
+                else -> {
+                    val pieceDesc = ChessStrings.pieceName(matingMove.piece, lang).replaceFirstChar { it.uppercase() }
+                    "$pieceDesc moved from ${matingMove.from.toSpoken()} to ${matingMove.to.toSpoken()}, trapping ${loser.label}'s king in check with no escape."
+                }
             }
         } else {
             when (lang) {
-                AppLanguage.ENGLISH -> "${loser.capitalized()}'s king is in check with no legal way to escape, block, or capture the attacker."
                 AppLanguage.HINDI -> "${ChessStrings.colorName(loser, lang)} राजा शह में है और बचने या हमला रोकने की कोई वैध चाल नहीं है।"
+                else -> "${loser.capitalized()}'s king is in check with no legal way to escape, block, or capture the attacker."
             }
         }
 
         val adviceSentence = if (savingMove != null) {
             when (lang) {
-                AppLanguage.ENGLISH -> {
-                    val pieceLabel = savingMove.piece.type.label
-                    "If ${loser.capitalized()} had moved the $pieceLabel from ${savingMove.from.toSpoken()} to ${savingMove.to.toSpoken()} instead, ${loser.capitalized()} could have avoided checkmate."
-                }
                 AppLanguage.HINDI -> {
                     val pieceLabel = ChessStrings.pieceTypeObliqueHindi(savingMove.piece.type)
                     val fromSq = ChessStrings.squareSpoken(savingMove.from, lang)
@@ -67,11 +63,15 @@ object ChessGameEndExplainer {
                     val loserOblique = ChessStrings.colorOblique(loser, lang)
                     "अगर $loserOblique ने इसके बजाय $pieceLabel को $fromSq से $toSq पर चला होता, तो शह और मात से बचा जा सकता था।"
                 }
+                else -> {
+                    val pieceLabel = savingMove.piece.type.label
+                    "If ${loser.capitalized()} had moved the $pieceLabel from ${savingMove.from.toSpoken()} to ${savingMove.to.toSpoken()} instead, ${loser.capitalized()} could have avoided checkmate."
+                }
             }
         } else {
             when (lang) {
-                AppLanguage.ENGLISH -> "Giving the king an escape square or defending the mating square earlier could have avoided checkmate."
                 AppLanguage.HINDI -> "पहले ही राजा के लिए सुरक्षित खाना बनाने या हमलावर खाने की रक्षा करने से शह और मात से बचा जा सकता था।"
+                else -> "Giving the king an escape square or defending the mating square earlier could have avoided checkmate."
             }
         }
 
@@ -91,10 +91,6 @@ object ChessGameEndExplainer {
 
         val reasonSentence = if (lastMove != null) {
             when (lang) {
-                AppLanguage.ENGLISH -> {
-                    val pieceDesc = ChessStrings.pieceName(lastMove.piece, lang).replaceFirstChar { it.uppercase() }
-                    "$pieceDesc moved from ${lastMove.from.toSpoken()} to ${lastMove.to.toSpoken()}, leaving ${trappedSide.label} with no legal moves even though the king is not in check."
-                }
                 AppLanguage.HINDI -> {
                     val pieceDesc = ChessStrings.pieceName(lastMove.piece, lang)
                     val wentVerb = if (ChessStrings.isFeminineHindi(lastMove.piece.type)) "गई" else "गया"
@@ -102,22 +98,21 @@ object ChessGameEndExplainer {
                     val toSq = ChessStrings.squareSpoken(lastMove.to, lang)
                     "$pieceDesc $fromSq से $toSq पर $wentVerb, जिससे ${ChessStrings.colorOblique(trappedSide, lang)} के पास कोई वैध चाल नहीं बची जबकि राजा शह में नहीं था।"
                 }
+                else -> {
+                    val pieceDesc = ChessStrings.pieceName(lastMove.piece, lang).replaceFirstChar { it.uppercase() }
+                    "$pieceDesc moved from ${lastMove.from.toSpoken()} to ${lastMove.to.toSpoken()}, leaving ${trappedSide.label} with no legal moves even though the king is not in check."
+                }
             }
         } else {
             when (lang) {
-                AppLanguage.ENGLISH -> "${trappedSide.capitalized()} has no legal moves left while not in check, so the game ends in a stalemate draw."
                 AppLanguage.HINDI -> "${ChessStrings.colorOblique(trappedSide, lang)} के पास कोई वैध चाल नहीं बची और राजा शह में भी नहीं है, इसलिए खेल स्टेलमेट हो गया।"
+                else -> "${trappedSide.capitalized()} had no legal moves left while not in check, so the game ended in a stalemate draw."
             }
         }
 
         val adviceSentence = if (betterMove != null) {
             val givesMate = ChessEngine.applyMove(stateBeforeStalemate, betterMove).status is GameStatus.Checkmate
             when (lang) {
-                AppLanguage.ENGLISH -> {
-                    val pieceLabel = betterMove.piece.type.label
-                    val outcome = if (givesMate) "won by checkmate" else "avoided stalemate and kept playing"
-                    "If ${moverSide.capitalized()} had moved the $pieceLabel from ${betterMove.from.toSpoken()} to ${betterMove.to.toSpoken()} instead, ${moverSide.capitalized()} could have $outcome."
-                }
                 AppLanguage.HINDI -> {
                     val pieceLabel = ChessStrings.pieceTypeObliqueHindi(betterMove.piece.type)
                     val fromSq = ChessStrings.squareSpoken(betterMove.from, lang)
@@ -126,11 +121,16 @@ object ChessGameEndExplainer {
                     val outcome = if (givesMate) "शह और मात से जीत मिलती" else "स्टेलमेट से बचा जा सकता था"
                     "अगर $moverOblique ने इसके बजाय $pieceLabel को $fromSq से $toSq पर चला होता, तो $outcome।"
                 }
+                else -> {
+                    val pieceLabel = betterMove.piece.type.label
+                    val outcome = if (givesMate) "won by checkmate" else "avoided stalemate and kept playing"
+                    "If ${moverSide.capitalized()} had moved the $pieceLabel from ${betterMove.from.toSpoken()} to ${betterMove.to.toSpoken()} instead, ${moverSide.capitalized()} could have $outcome."
+                }
             }
         } else {
             when (lang) {
-                AppLanguage.ENGLISH -> "Giving ${trappedSide.label}'s king a legal square or delivering check would have avoided stalemate."
                 AppLanguage.HINDI -> "${ChessStrings.colorOblique(trappedSide, lang)} राजा को एक वैध खाना देने या शह देने से स्टेलमेट से बचा जा सकता था।"
+                else -> "Giving ${trappedSide.label}'s king a legal square or delivering check would have avoided stalemate."
             }
         }
 
@@ -149,31 +149,27 @@ object ChessGameEndExplainer {
 
         val reasonSentence = if (lastMove?.capturedPiece != null) {
             when (lang) {
-                AppLanguage.ENGLISH -> {
-                    val actor = ChessStrings.pieceName(lastMove.piece, lang).replaceFirstChar { it.uppercase() }
-                    val captured = ChessStrings.pieceName(lastMove.capturedPiece, lang)
-                    "$actor captured $captured on ${lastMove.to.toSpoken()}, leaving neither side with enough pieces to force checkmate."
-                }
                 AppLanguage.HINDI -> {
                     val actor = ChessStrings.pieceNameObliqueHindi(lastMove.piece)
                     val captured = ChessStrings.pieceNameObliqueHindi(lastMove.capturedPiece)
                     val toSq = ChessStrings.squareSpoken(lastMove.to, lang)
                     "$actor ने $toSq पर $captured को मारा, जिससे किसी भी पक्ष के पास शह और मात देने लायक मोहरे नहीं बचे।"
                 }
+                else -> {
+                    val actor = ChessStrings.pieceName(lastMove.piece, lang).replaceFirstChar { it.uppercase() }
+                    val captured = ChessStrings.pieceName(lastMove.capturedPiece, lang)
+                    "$actor captured $captured on ${lastMove.to.toSpoken()}, leaving neither side with enough pieces to force checkmate."
+                }
             }
         } else {
             when (lang) {
-                AppLanguage.ENGLISH -> "Neither side has enough pieces left on the board to deliver checkmate."
                 AppLanguage.HINDI -> "बोर्ड पर किसी भी पक्ष के पास शह और मात देने के लिए पर्याप्त मोहरे नहीं बचे हैं।"
+                else -> "Neither side has enough pieces left on the board to deliver checkmate."
             }
         }
 
         val adviceSentence = if (keepMaterialMove != null) {
             when (lang) {
-                AppLanguage.ENGLISH -> {
-                    val pieceLabel = keepMaterialMove.piece.type.label
-                    "If ${moverSide.capitalized()} had moved the $pieceLabel from ${keepMaterialMove.from.toSpoken()} to ${keepMaterialMove.to.toSpoken()} instead, enough pieces would have remained to keep playing."
-                }
                 AppLanguage.HINDI -> {
                     val pieceLabel = ChessStrings.pieceTypeObliqueHindi(keepMaterialMove.piece.type)
                     val fromSq = ChessStrings.squareSpoken(keepMaterialMove.from, lang)
@@ -181,11 +177,15 @@ object ChessGameEndExplainer {
                     val moverOblique = ChessStrings.colorOblique(moverSide, lang)
                     "अगर $moverOblique ने इसके बजाय $pieceLabel को $fromSq से $toSq पर चला होता, तो खेल जारी रखने के लिए पर्याप्त मोहरे बचे रहते।"
                 }
+                else -> {
+                    val pieceLabel = keepMaterialMove.piece.type.label
+                    "If ${moverSide.capitalized()} had moved the $pieceLabel from ${keepMaterialMove.from.toSpoken()} to ${keepMaterialMove.to.toSpoken()} instead, enough pieces would have remained to keep playing."
+                }
             }
         } else {
             when (lang) {
-                AppLanguage.ENGLISH -> "Avoiding equal piece trades earlier and keeping a pawn, rook, or queen could have prevented this draw."
                 AppLanguage.HINDI -> "पहले बराबरी के मोहरे न बदलकर प्यादा, हाथी या रानी बचाने से यह ड्रॉ रोका जा सकता था।"
+                else -> "Avoiding equal piece trades earlier and keeping a pawn, rook, or queen could have prevented this draw."
             }
         }
 
@@ -193,10 +193,10 @@ object ChessGameEndExplainer {
     }
 
     private fun explainFiftyMoveDraw(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ENGLISH ->
-            "Fifty consecutive moves were played by both sides without moving a pawn or capturing a piece. Advancing a pawn or making a capture earlier would have reset the count and avoided the draw."
         AppLanguage.HINDI ->
             "दोनों पक्षों ने बिना कोई प्यादा चले या मोहरा मारे लगातार पचास चालें खेलीं। पहले कोई प्यादा चलने या मोहरा मारने से गिनती फिर से शुरू हो जाती और ड्रॉ से बचा जा सकता था।"
+        else ->
+            "Fifty consecutive moves were played by both sides without moving a pawn or capturing a piece. Advancing a pawn or making a capture earlier would have reset the count and avoided the draw."
     }
 
     /** Finds a legal move from [loserState] that prevents the opponent from delivering mate on the next move. */

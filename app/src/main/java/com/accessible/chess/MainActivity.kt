@@ -193,9 +193,13 @@ class MainActivity : ComponentActivity() {
                     onSelectLanguage = { language ->
                         settingsStorage.saveLanguage(language)
                         val supportsHindi = audioController.selectLanguage(language)
+                        val activeEngine = audioController.currentActiveEnginePackage()
                         val activeVoice = audioController.currentActiveVoiceName()
+                        if (activeEngine != null) {
+                            settingsStorage.saveEnginePackage(activeEngine)
+                        }
                         settingsStorage.saveVoiceName(activeVoice)
-                        viewModel.onLanguageUpdated(language, activeVoice, supportsHindi)
+                        viewModel.onLanguageUpdated(language, activeVoice, supportsHindi, activeEngine)
                     },
                     onSelectEngine = { enginePackage ->
                         settingsStorage.saveEnginePackage(enginePackage)
@@ -217,8 +221,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onToggleBgMusicEnabled = { enabled ->
                         val action = viewModel.setDraftBgMusicEnabled(enabled)
-                        if (action.pausePreview) {
-                            backgroundMusicPlayer.pausePreview()
+                        if (action.stopPreview) {
+                            backgroundMusicPlayer.stopPreview()
+                            audioController.stopSoundPreview()
                         }
                         if (action.startMainFromBeginningUri != null) {
                             backgroundMusicPlayer.playFromStart(
@@ -233,30 +238,24 @@ class MainActivity : ComponentActivity() {
                         val clamped = viewModel.setDraftBgMusicVolume(volume)
                         backgroundMusicPlayer.setVolume(clamped)
                     },
-                    onToggleBgMusicPlayPause = {
-                        val wasPreviewing = viewModel.uiState.value.previewingBgMusicTrackId != null
-                        val (shouldPlay, uri) = viewModel.toggleDraftBgMusicPlayPause()
-                        if (wasPreviewing) {
-                            backgroundMusicPlayer.pausePreview()
-                        } else if (shouldPlay && uri != null) {
-                            backgroundMusicPlayer.play(uri, viewModel.uiState.value.draftBgMusicVolume)
-                        } else {
-                            backgroundMusicPlayer.pause()
-                        }
-                    },
                     onSelectBgMusicTrack = { trackId ->
                         viewModel.selectDraftBgMusicTrack(trackId)
                     },
                     onToggleBgMusicTrackPreview = { trackId ->
-                        val (shouldPlayPreview, uri) = viewModel.toggleBgMusicTrackPreview(trackId)
-                        if (shouldPlayPreview && uri != null) {
+                        val action = viewModel.toggleBgMusicTrackPreview(trackId)
+                        if (action.turnedOffBackgroundMusic) {
+                            backgroundMusicPlayer.stop()
+                            settingsStorage.saveBackgroundMusicEnabled(false)
+                        }
+                        if (action.shouldPlayPreview && action.trackUri != null) {
+                            audioController.stopSoundPreview()
                             backgroundMusicPlayer.playPreview(
-                                uriString = uri,
+                                uriString = action.trackUri,
                                 volume = viewModel.uiState.value.draftBgMusicVolume,
                                 onCompleted = { viewModel.onBgMusicTrackPreviewFinished(trackId) }
                             )
                         } else {
-                            backgroundMusicPlayer.pausePreview()
+                            backgroundMusicPlayer.stopPreview()
                         }
                     },
                     onRemoveBgMusicTrack = { trackId ->
@@ -317,8 +316,13 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onToggleSoundPreview = { event, choice ->
-                        val shouldPlay = viewModel.toggleSoundPreview(choice)
-                        if (shouldPlay) {
+                        val action = viewModel.toggleSoundPreview(choice)
+                        if (action.turnedOffBackgroundMusic) {
+                            backgroundMusicPlayer.stop()
+                            settingsStorage.saveBackgroundMusicEnabled(false)
+                        }
+                        if (action.shouldPlay) {
+                            backgroundMusicPlayer.stopPreview()
                             val key = ChessViewModel.soundPreviewKey(choice)
                             audioController.startSoundPreview(event, choice) {
                                 viewModel.onSoundPreviewFinished(key)
@@ -369,7 +373,6 @@ class MainActivity : ComponentActivity() {
                     onSquareTap = viewModel::onSquareTapped,
                     onPromotionSelected = viewModel::onPromotionSelected,
                     onPromotionCanceled = viewModel::onPromotionCanceled,
-                    onNewGame = viewModel::onNewGame,
                     onUndo = viewModel::onUndo,
                     onRepeat = viewModel::onRepeatLastAnnouncement,
                     onReadMyPieces = viewModel::onReadMyPieces,

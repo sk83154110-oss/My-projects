@@ -64,8 +64,7 @@ jobs:
           VN=$(grep -hoE 'versionName[[:space:]]*=?[[:space:]]*"[^"]*"' "$GF" | head -1 | sed -E 's/.*"(.*)"/\1/' || true)
           if [ -z "$VC" ]; then echo "::warning::No versionCode in $GF."; exit 0; fi
           if [ -z "$VN" ]; then VN="$VC"; fi
-          if [ -f whatsnew.txt ]; then WN=$(tr '\n' ' ' < whatsnew.txt); else WN="Bug fixes and improvements."; fi
-          WN=$(echo "$WN" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+          if [ -f whatsnew.txt ]; then WN=$(awk 'NF { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); lines = (lines ? lines "\n" : "") $0 } END { printf "%s", lines }' whatsnew.txt); else WN="Bug fixes and improvements."; fi
           if [ -z "$WN" ]; then WN="Bug fixes and improvements."; fi
           URL="https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
           jq -n --argjson vc "$VC" --arg vn "$VN" --arg wn "$WN" --arg url "$URL" '{versionCode:$vc,versionName:$vn,whatsNew:$wn,downloadUrl:$url}' > version.json

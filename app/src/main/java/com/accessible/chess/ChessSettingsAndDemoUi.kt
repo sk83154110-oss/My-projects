@@ -101,10 +101,14 @@ internal fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    val selectedEngineLabel = availableEngines
+    val languageEngines = remember(availableEngines, selectedLanguage) {
+        ChessAudioController.filterEnginesForLanguage(availableEngines, selectedLanguage)
+    }
+
+    val selectedEngineLabel = languageEngines
         .firstOrNull { it.packageName == selectedEnginePackage }
         ?.label
-        ?: availableEngines.firstOrNull()?.label
+        ?: languageEngines.firstOrNull()?.label
         ?: "System default"
 
     val languageVoices = remember(availableVoices, selectedLanguage) {
@@ -160,12 +164,12 @@ internal fun SettingsScreen(
                     }
                 )
 
-                // b. TTS engine dropdown (auto-updated when engines are installed/removed)
+                // b. TTS engine dropdown (only engines that support the chosen language variant)
                 AccessibleDropdownSection(
                     headingText = "Select TTS engine",
                     currentValue = selectedEngineLabel,
                     dropdownTag = "settings_engine_dropdown",
-                    items = availableEngines.map { engine ->
+                    items = languageEngines.map { engine ->
                         DropdownOption(
                             id = engine.packageName,
                             label = engine.label,
@@ -479,12 +483,10 @@ internal fun BackgroundMusicSettingsScreen(
     draftEnabled: Boolean,
     draftVolume: Int,
     draftSelectedTrackId: String?,
-    isPreviewPlaying: Boolean,
     previewingTrackId: String?,
     tracks: List<CustomSoundEntry>,
     onToggleEnabled: (Boolean) -> Unit,
     onVolumeChange: (Int) -> Unit,
-    onTogglePlayPause: () -> Unit,
     onSelectTrack: (String) -> Unit,
     onToggleTrackPreview: (String) -> Unit,
     onRemoveTrack: (String) -> Unit,
@@ -623,41 +625,7 @@ internal fun BackgroundMusicSettingsScreen(
                     }
                 }
 
-                // 3. Play / Pause button
-                Button(
-                    onClick = onTogglePlayPause,
-                    enabled = tracks.isNotEmpty(),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        2.dp,
-                        if (tracks.isNotEmpty()) HighContrastPalette.AccentCyan else HighContrastPalette.Border
-                    ),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HighContrastPalette.SurfaceElevated,
-                        contentColor = HighContrastPalette.TextPrimary,
-                        disabledContainerColor = HighContrastPalette.Surface,
-                        disabledContentColor = HighContrastPalette.TextSecondary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 58.dp)
-                        .testTag("bg_music_play_pause")
-                ) {
-                    Icon(
-                        imageVector = if (isPreviewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = if (tracks.isNotEmpty()) HighContrastPalette.AccentCyan else HighContrastPalette.TextSecondary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = if (isPreviewPlaying) "Pause" else "Play",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-
-                // 4. User's track list
+                // 3. User's track list
                 Text(
                     text = "Tracks",
                     color = HighContrastPalette.AccentGold,
@@ -1472,7 +1440,7 @@ private fun CustomSoundOptionItem(
 internal fun DemoSetupScreen(
     selectedSide: PieceColor,
     selectedLevel: Int,
-    selectedLanguage: AppLanguage = AppLanguage.ENGLISH,
+    selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectSide: (PieceColor) -> Unit,
     onSelectLevel: (Int) -> Unit,
     onStartDemo: () -> Unit,

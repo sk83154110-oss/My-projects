@@ -324,7 +324,7 @@ object ChessEngine {
     fun formatMoveAnnouncement(
         move: ChessMove,
         nextState: ChessState,
-        lang: AppLanguage = AppLanguage.ENGLISH,
+        lang: AppLanguage = AppLanguage.ENGLISH_US,
         includeTurnSuffix: Boolean = true
     ): String = ChessStrings.formatMoveAnnouncement(move, nextState, lang, includeTurnSuffix)
 
@@ -332,7 +332,7 @@ object ChessEngine {
     fun describePiecesForColor(
         state: ChessState,
         color: PieceColor,
-        lang: AppLanguage = AppLanguage.ENGLISH
+        lang: AppLanguage = AppLanguage.ENGLISH_US
     ): String = ChessStrings.describePiecesForColor(state, color, lang)
 
     /** Explains in plain, short English or Hindi why moving from [from] to [to] is illegal. */
@@ -340,7 +340,7 @@ object ChessEngine {
         state: ChessState,
         from: Square,
         to: Square,
-        lang: AppLanguage = AppLanguage.ENGLISH
+        lang: AppLanguage = AppLanguage.ENGLISH_US
     ): String {
         if (state.status.isGameOver) {
             return ChessStrings.gameAlreadyOver(lang)
@@ -445,7 +445,7 @@ object ChessEngine {
                 isKingInCheck(state.board, piece.color) -> if (lang == AppLanguage.HINDI) {
                     "अवैध चाल। इस चाल से आपका राजा शह से बाहर नहीं आता।"
                 } else {
-                    "Illegal move. That move does not get your king out of check."
+                    "Illegal move. That move would not get your king out of check."
                 }
                 piece.type == PieceType.KING -> if (lang == AppLanguage.HINDI) {
                     "अवैध चाल। आपका राजा शह में नहीं जा सकता।"
