@@ -56,7 +56,23 @@ data class TtsVoiceOption(
     val supportsHindi: Boolean
 )
 
-/** Persists language, TTS engine, TTS voice, custom sound lists, and per-event sound choices. */
+/** Available Computer vs Computer move delay options when Move explanation is enabled. */
+enum class MoveDelayOption(val delayMs: Long, val label: String) {
+    SEC_2_0(2000L, "2 seconds"),
+    SEC_2_5(2500L, "2.5 seconds"),
+    SEC_3_0(3000L, "3 seconds"),
+    SEC_3_5(3500L, "3.5 seconds"),
+    SEC_4_0(4000L, "4 seconds");
+
+    companion object {
+        val DEFAULT: MoveDelayOption = SEC_2_5
+
+        fun fromMillis(ms: Long): MoveDelayOption =
+            entries.firstOrNull { it.delayMs == ms } ?: DEFAULT
+    }
+}
+
+/** Persists language, TTS engine, TTS voice, custom sound lists, per-event sound choices/switches, and move delay. */
 class SettingsStorage(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -152,11 +168,34 @@ class SettingsStorage(context: Context) {
         }.apply()
     }
 
+    fun loadSoundEnabledStates(): Map<SoundEvent, Boolean> {
+        return SoundEvent.entries.associateWith { event -> loadSoundEnabled(event) }
+    }
+
+    /** Existing game sounds stay ON by default unless explicitly turned off. */
+    fun loadSoundEnabled(event: SoundEvent): Boolean =
+        prefs.getBoolean("sound_enabled_${event.key}", true)
+
+    fun saveSoundEnabled(event: SoundEvent, enabled: Boolean) {
+        prefs.edit().putBoolean("sound_enabled_${event.key}", enabled).apply()
+    }
+
     /** Move explanations in Computer vs Computer mode default to ON. */
     fun loadMoveExplanationEnabled(): Boolean = prefs.getBoolean(KEY_MOVE_EXPLANATION, true)
 
     fun saveMoveExplanationEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MOVE_EXPLANATION, enabled).apply()
+    }
+
+    /** Computer vs Computer move delay (when Move explanation is ON) defaults to 2.5 seconds. */
+    fun loadMoveDelayMs(): Long =
+        MoveDelayOption.fromMillis(
+            prefs.getLong(KEY_MOVE_DELAY_MS, MoveDelayOption.DEFAULT.delayMs)
+        ).delayMs
+
+    fun saveMoveDelayMs(delayMs: Long) {
+        val normalized = MoveDelayOption.fromMillis(delayMs).delayMs
+        prefs.edit().putLong(KEY_MOVE_DELAY_MS, normalized).apply()
     }
 
     // ------------------------------------------------------------------------
@@ -223,6 +262,7 @@ class SettingsStorage(context: Context) {
         private const val KEY_ENGINE_PACKAGE = "tts_engine_package"
         private const val KEY_VOICE_NAME = "tts_voice_name"
         private const val KEY_MOVE_EXPLANATION = "move_explanation_enabled"
+        private const val KEY_MOVE_DELAY_MS = "move_delay_ms"
         private const val KEY_BG_MUSIC_ENABLED = "bg_music_enabled"
         private const val KEY_BG_MUSIC_VOLUME = "bg_music_volume"
         private const val KEY_BG_MUSIC_TRACK_ID = "bg_music_track_id"

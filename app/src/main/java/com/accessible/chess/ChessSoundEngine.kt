@@ -895,10 +895,15 @@ class ChessSoundPlayer(context: Context) {
     @Volatile
     private var released = false
 
-    fun playCue(cue: SoundCue, eventChoices: Map<SoundEvent, SoundChoice>) {
+    fun playCue(
+        cue: SoundCue,
+        eventChoices: Map<SoundEvent, SoundChoice>,
+        eventEnabled: Map<SoundEvent, Boolean> = emptyMap()
+    ) {
         if (released) return
         when (cue) {
             is SoundCue.Event -> {
+                if (eventEnabled[cue.event] == false) return
                 val choice = eventChoices[cue.event] ?: SoundChoice.DEFAULT
                 playEventChoice(cue.event, choice)
             }

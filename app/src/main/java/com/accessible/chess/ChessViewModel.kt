@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,9 +79,9 @@ data class ChessUiState(
     val screen: AppScreen = AppScreen.Start,
     val mode: GameMode = GameMode.TwoPlayers,
     val setupHumanColor: PieceColor = PieceColor.WHITE,
-    val setupDifficulty: AiDifficulty = AiDifficulty.MEDIUM,
+    val setupDifficulty: AiDifficulty = AiDifficulty.EASY,
     val setupDemoSide: PieceColor = PieceColor.WHITE,
-    val setupDemoLevel: Int = 5,
+    val setupDemoLevel: Int = 1,
     val selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     val selectedEnginePackage: String? = null,
     val availableEngines: List<TtsEngineOption> = emptyList(),
@@ -88,6 +89,7 @@ data class ChessUiState(
     val availableVoices: List<TtsVoiceOption> = emptyList(),
     val voiceSupportsHindi: Boolean = false,
     val soundChoices: Map<SoundEvent, SoundChoice> = SoundEvent.entries.associateWith { SoundChoice.DEFAULT },
+    val soundEnabled: Map<SoundEvent, Boolean> = SoundEvent.entries.associateWith { true },
     val customSounds: Map<SoundEvent, List<CustomSoundEntry>> = SoundEvent.entries.associateWith { emptyList() },
     val draftSoundChoice: SoundChoice? = null,
     val playingSoundPreviewKey: String? = null,
@@ -119,10 +121,12 @@ data class ChessUiState(
     val solvedPuzzleIndices: Set<Int> = emptySet(),
     val lastAnnouncement: String = "",
     val moveExplanationEnabled: Boolean = true,
+    val moveDelayMs: Long = MoveDelayOption.DEFAULT.delayMs,
     val currentMoveExplanation: String = "",
     val availableUpdate: AppUpdateInfo? = null,
     val isCheckingForUpdates: Boolean = false
 ) {
+    fun isSoundEnabled(event: SoundEvent): Boolean = soundEnabled[event] ?: true
     val savedBgMusicTrack: CustomSoundEntry?
         get() = bgMusicTracks.firstOrNull { it.id == bgMusicSelectedTrackId }
 
@@ -183,7 +187,7 @@ class ChessViewModel @JvmOverloads constructor(
         AppUpdateChecker.checkForUpdate(installedCode)
     },
     private val awaitSpeechCompletionInDemo: Boolean = (demoMoveIntervalOverrideMs == null),
-    private val explanationGapMs: Long = demoMoveIntervalOverrideMs ?: DEFAULT_EXPLANATION_GAP_MS,
+    private val explanationGapMs: Long? = demoMoveIntervalOverrideMs,
     private val speechCompletionTimeoutMs: Long = 20_000L
 ) : ViewModel() {
 
@@ -220,6 +224,12 @@ class ChessViewModel @JvmOverloads constructor(
                 currentMoveExplanation = if (enabled) it.currentMoveExplanation else ""
             )
         }
+    }
+
+    /** Updates the Computer vs Computer move delay option (persisted by MainActivity). */
+    fun setMoveDelayMs(delayMs: Long) {
+        val normalized = MoveDelayOption.fromMillis(delayMs).delayMs
+        _uiState.update { it.copy(moveDelayMs = normalized) }
     }
 
     // ------------------------------------------------------------------------
@@ -286,7 +296,9 @@ class ChessViewModel @JvmOverloads constructor(
         voiceName: String?,
         soundChoices: Map<SoundEvent, SoundChoice>,
         customSounds: Map<SoundEvent, List<CustomSoundEntry>> = emptyMap(),
+        soundEnabled: Map<SoundEvent, Boolean> = emptyMap(),
         moveExplanationEnabled: Boolean = true,
+        moveDelayMs: Long = MoveDelayOption.DEFAULT.delayMs,
         bgMusicTracks: List<CustomSoundEntry> = emptyList(),
         bgMusicEnabled: Boolean = false,
         bgMusicVolume: Int = BackgroundMusicPlayer.DEFAULT_VOLUME,
@@ -304,6 +316,10 @@ class ChessViewModel @JvmOverloads constructor(
                 saved
             }
         }
+        val normalizedEnabled = SoundEvent.entries.associateWith { event ->
+            soundEnabled[event] ?: true
+        }
+        val normalizedMoveDelayMs = MoveDelayOption.fromMillis(moveDelayMs).delayMs
         val validBgTrackId = bgMusicSelectedTrackId?.takeIf { id -> bgMusicTracks.any { it.id == id } }
         val clampedBgVolume = bgMusicVolume.coerceIn(
             BackgroundMusicPlayer.MIN_VOLUME,
@@ -315,8 +331,10 @@ class ChessViewModel @JvmOverloads constructor(
                 selectedEnginePackage = enginePackage,
                 selectedVoiceName = voiceName,
                 soundChoices = normalizedChoices,
+                soundEnabled = normalizedEnabled,
                 customSounds = normalizedCustom,
                 moveExplanationEnabled = moveExplanationEnabled,
+                moveDelayMs = normalizedMoveDelayMs,
                 bgMusicTracks = bgMusicTracks,
                 bgMusicEnabled = bgMusicEnabled && validBgTrackId != null,
                 bgMusicVolume = clampedBgVolume,
@@ -407,38 +425,56 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     /**
+     * Toggles a single game sound event ON or OFF immediately and independently of Save,
+     * other game sounds, and background music.
+     * Turning OFF stops any active preview for that screen; turning ON restores the already-saved choice.
+     */
+    fun setSoundEventEnabled(event: SoundEvent, enabled: Boolean) {
+        _uiState.update { state ->
+            val isViewingEvent = (state.screen as? AppScreen.SoundPicker)?.event == event
+            state.copy(
+                soundEnabled = state.soundEnabled + (event to enabled),
+                playingSoundPreviewKey = if (!enabled && isViewingEvent) null else state.playingSoundPreviewKey,
+                draftSoundChoice = if (enabled && isViewingEvent) {
+                    state.soundChoices[event] ?: SoundChoice.DEFAULT
+                } else {
+                    state.draftSoundChoice
+                }
+            )
+        }
+    }
+
+    /**
      * Selects [choice] as the active draft choice (like a single-select checkbox).
      * Tapping the already-selected sound does nothing; never starts playback.
      */
     fun selectDraftSound(choice: SoundChoice) {
-        if (_uiState.value.draftSoundChoice == choice) return
+        val cur = _uiState.value
+        val activeEvent = (cur.screen as? AppScreen.SoundPicker)?.event
+        if (activeEvent != null && !cur.isSoundEnabled(activeEvent)) return
+        if (cur.draftSoundChoice == choice) return
         _uiState.update { it.copy(draftSoundChoice = choice) }
     }
 
     /**
-     * Toggles preview playback for a single sound choice without altering which sound is selected.
-     * Pressing Play preview while background music is on automatically turns background music off;
-     * pressing Pause preview stops the preview and leaves background music off.
+     * Toggles preview playback for a single game sound choice without altering which sound is selected.
+     * Game sound previews play alongside regular background music without pausing, restarting,
+     * lowering, or switching off background music, and never change the Background Music setting.
      */
     fun toggleSoundPreview(choice: SoundChoice): SoundPreviewAction {
         val cur = _uiState.value
+        val activeEvent = (cur.screen as? AppScreen.SoundPicker)?.event
+        if (activeEvent != null && !cur.isSoundEnabled(activeEvent)) {
+            return SoundPreviewAction(shouldPlay = false, turnedOffBackgroundMusic = false)
+        }
         val key = soundPreviewKey(choice)
         val currentlyPlaying = cur.playingSoundPreviewKey == key
         if (currentlyPlaying) {
             _uiState.update { it.copy(playingSoundPreviewKey = null) }
             return SoundPreviewAction(shouldPlay = false, turnedOffBackgroundMusic = false)
         }
-        val bgWasOn = cur.bgMusicEnabled || cur.draftBgMusicEnabled || cur.isBgMusicPreviewPlaying
-        _uiState.update {
-            it.copy(
-                playingSoundPreviewKey = key,
-                bgMusicEnabled = if (bgWasOn) false else it.bgMusicEnabled,
-                draftBgMusicEnabled = if (bgWasOn) false else it.draftBgMusicEnabled,
-                isBgMusicPreviewPlaying = false,
-                previewingBgMusicTrackId = null
-            )
-        }
-        return SoundPreviewAction(shouldPlay = true, turnedOffBackgroundMusic = bgWasOn)
+        _uiState.update { it.copy(playingSoundPreviewKey = key) }
+        return SoundPreviewAction(shouldPlay = true, turnedOffBackgroundMusic = false)
     }
 
     fun onSoundPreviewFinished(previewKey: String) {
@@ -519,8 +555,10 @@ class ChessViewModel @JvmOverloads constructor(
 
     /** Saves the currently selected draft sound for the active SoundPicker event and returns to Sound settings. */
     fun confirmSaveSoundChoice(): Pair<SoundEvent, SoundChoice>? {
-        val screen = _uiState.value.screen as? AppScreen.SoundPicker ?: return null
-        val chosen = _uiState.value.draftSoundChoice ?: SoundChoice.DEFAULT
+        val cur = _uiState.value
+        val screen = cur.screen as? AppScreen.SoundPicker ?: return null
+        if (!cur.isSoundEnabled(screen.event)) return null
+        val chosen = cur.draftSoundChoice ?: SoundChoice.DEFAULT
         _uiState.update {
             it.copy(
                 screen = AppScreen.SoundSettings,
@@ -1760,16 +1798,22 @@ class ChessViewModel @JvmOverloads constructor(
                     break
                 }
 
-                // Wait for the move explanation to finish speaking + 2.5s gap when enabled,
-                // or continue at normal fast demo speed when disabled.
+                // When Move explanation is enabled, count the selected Move delay from the moment
+                // this move landed on the board while also waiting for any ongoing explanation
+                // speech to finish (without cutting speech off or adding the full delay again after).
+                // When Move explanation is off, preserve the existing fast demo timing.
                 if (speechDone != null) {
-                    if (awaitSpeechCompletionInDemo) {
-                        withTimeoutOrNull(speechCompletionTimeoutMs) {
-                            speechDone.await()
+                    val targetDelayMs = explanationGapMs ?: _uiState.value.moveDelayMs
+                    coroutineScope {
+                        val minDelayJob = launch { delay(targetDelayMs) }
+                        if (awaitSpeechCompletionInDemo) {
+                            withTimeoutOrNull(speechCompletionTimeoutMs) {
+                                speechDone.await()
+                            }
                         }
+                        minDelayJob.join()
                     }
                     if (!isActive || !_uiState.value.isDemoRunning) break
-                    delay(explanationGapMs)
                 } else {
                     delay(stepDelayMs)
                 }

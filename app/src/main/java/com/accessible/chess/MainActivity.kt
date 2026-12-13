@@ -50,8 +50,10 @@ class MainActivity : ComponentActivity() {
         val savedEngine = settingsStorage.loadEnginePackage()
         val savedVoice = settingsStorage.loadVoiceName()
         val savedSounds = settingsStorage.loadSoundChoices()
+        val savedSoundEnabled = settingsStorage.loadSoundEnabledStates()
         val savedCustomSounds = settingsStorage.loadCustomSounds()
         val savedMoveExplanation = settingsStorage.loadMoveExplanationEnabled()
+        val savedMoveDelayMs = settingsStorage.loadMoveDelayMs()
         val savedBgMusicTracks = settingsStorage.loadBackgroundMusicTracks()
         val savedBgMusicEnabled = settingsStorage.loadBackgroundMusicEnabled()
         val savedBgMusicVolume = settingsStorage.loadBackgroundMusicVolume()
@@ -62,8 +64,10 @@ class MainActivity : ComponentActivity() {
             enginePackage = savedEngine,
             voiceName = savedVoice,
             soundChoices = savedSounds,
+            soundEnabled = savedSoundEnabled,
             customSounds = savedCustomSounds,
             moveExplanationEnabled = savedMoveExplanation,
+            moveDelayMs = savedMoveDelayMs,
             bgMusicTracks = savedBgMusicTracks,
             bgMusicEnabled = savedBgMusicEnabled,
             bgMusicVolume = savedBgMusicVolume,
@@ -84,6 +88,7 @@ class MainActivity : ComponentActivity() {
             initialEnginePackage = savedEngine,
             initialVoiceName = savedVoice,
             initialSoundChoices = savedSounds,
+            initialSoundEnabled = savedSoundEnabled,
             onTtsStateChanged = { engines, activeEngine, voices, activeVoice, supportsHindi ->
                 runOnUiThread {
                     viewModel.updateTtsState(
@@ -303,6 +308,14 @@ class MainActivity : ComponentActivity() {
                         audioController.stopSoundPreview()
                         viewModel.openSoundPicker(event)
                     },
+                    onToggleSoundEnabled = { event, enabled ->
+                        if (!enabled) {
+                            audioController.stopSoundPreview()
+                        }
+                        viewModel.setSoundEventEnabled(event, enabled)
+                        settingsStorage.saveSoundEnabled(event, enabled)
+                        audioController.updateSoundEnabled(viewModel.uiState.value.soundEnabled)
+                    },
                     onSelectBuiltInSound = { _, index ->
                         viewModel.selectDraftSound(SoundChoice.BuiltIn(index))
                     },
@@ -317,12 +330,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onToggleSoundPreview = { event, choice ->
                         val action = viewModel.toggleSoundPreview(choice)
-                        if (action.turnedOffBackgroundMusic) {
-                            backgroundMusicPlayer.stop()
-                            settingsStorage.saveBackgroundMusicEnabled(false)
-                        }
+                        // Game sound previews play alongside regular background music without pausing,
+                        // lowering, restarting, or altering the Background Music setting.
                         if (action.shouldPlay) {
-                            backgroundMusicPlayer.stopPreview()
                             val key = ChessViewModel.soundPreviewKey(choice)
                             audioController.startSoundPreview(event, choice) {
                                 viewModel.onSoundPreviewFinished(key)
@@ -386,6 +396,10 @@ class MainActivity : ComponentActivity() {
                     onToggleMoveExplanation = { enabled ->
                         settingsStorage.saveMoveExplanationEnabled(enabled)
                         viewModel.setMoveExplanationEnabled(enabled)
+                    },
+                    onSelectMoveDelay = { delayMs ->
+                        settingsStorage.saveMoveDelayMs(delayMs)
+                        viewModel.setMoveDelayMs(delayMs)
                     },
                     onCheckForUpdates = {
                         viewModel.checkForUpdatesManually(installedVersionCode())

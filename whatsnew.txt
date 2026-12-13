@@ -1,5 +1,6 @@
-New game button removed from every screen.
-A sound preview now turns the background music off while it plays.
-English voices limited to US, UK and India, matching the chosen variant.
-English grammar and tense fixed in announcements.
-What's new now shown as a list, one change per swipe.
+Game sound previews now play alongside background music without turning it off.
+Added an independent On/Off switch for every game sound in Sound settings.
+Play vs Computer now defaults to Easy and Computer vs Computer defaults to Level 1.
+Added a Move delay setting under Move explanation (2 to 4 seconds, default 2.5 seconds).
+Renamed the Play vs Computer hint button to Show Suggestion with future-tense hints.
+Added Move History, White Pieces, and Black Pieces lists during games.

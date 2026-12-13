@@ -31,6 +31,7 @@ class ChessAudioController(
     initialEnginePackage: String?,
     initialVoiceName: String?,
     initialSoundChoices: Map<SoundEvent, SoundChoice>,
+    initialSoundEnabled: Map<SoundEvent, Boolean> = SoundEvent.entries.associateWith { true },
     private val onTtsStateChanged: (
         engines: List<TtsEngineOption>,
         activeEnginePackage: String?,
@@ -64,6 +65,9 @@ class ChessAudioController(
 
     @Volatile
     private var soundChoices: Map<SoundEvent, SoundChoice> = initialSoundChoices
+
+    @Volatile
+    private var soundEnabled: Map<SoundEvent, Boolean> = initialSoundEnabled
 
     private var lastSpokenText: String? = null
     private var lastSpokenAtMs: Long = 0L
@@ -254,6 +258,10 @@ class ChessAudioController(
         soundChoices = choices
     }
 
+    fun updateSoundEnabled(enabledStates: Map<SoundEvent, Boolean>) {
+        soundEnabled = enabledStates
+    }
+
     fun previewSoundChoice(event: SoundEvent, choice: SoundChoice) {
         soundPlayer.playEventChoice(event, choice)
     }
@@ -272,8 +280,12 @@ class ChessAudioController(
             stopSpeech()
             return
         }
-        if (event.cue != null) {
-            soundPlayer.playCue(event.cue, soundChoices)
+        val effectiveCue = when (val cue = event.cue) {
+            is SoundCue.Event -> if (soundEnabled[cue.event] != false) cue else null
+            else -> cue
+        }
+        if (effectiveCue != null) {
+            soundPlayer.playCue(effectiveCue, soundChoices, soundEnabled)
         }
 
         val followUp = event.followUpSpeech?.takeIf { it.isNotBlank() }
@@ -281,7 +293,7 @@ class ChessAudioController(
         val completionId = event.completionId
         if (followUp != null) {
             // Wait briefly for the short move sound to finish, then speak move -> explanation -> next turn in order.
-            val delayAfterSoundMs = if (event.cue != null) 380L else 0L
+            val delayAfterSoundMs = if (effectiveCue != null) 380L else 0L
             val runnable = Runnable {
                 pendingRunnable = null
                 speakWithFollowUp(

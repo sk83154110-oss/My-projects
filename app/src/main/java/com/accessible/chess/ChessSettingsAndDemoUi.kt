@@ -63,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -89,6 +90,7 @@ internal fun SettingsScreen(
     selectedVoiceName: String?,
     availableVoices: List<TtsVoiceOption>,
     moveExplanationEnabled: Boolean = true,
+    moveDelayMs: Long = MoveDelayOption.DEFAULT.delayMs,
     isCheckingForUpdates: Boolean = false,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
@@ -96,6 +98,7 @@ internal fun SettingsScreen(
     onPlaySample: () -> Unit,
     onOpenSoundSettings: () -> Unit,
     onToggleMoveExplanation: (Boolean) -> Unit = {},
+    onSelectMoveDelay: (Long) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -328,6 +331,27 @@ internal fun SettingsScreen(
                     }
                 }
 
+                // Move delay dropdown directly below Move explanation (disabled when Move explanation is OFF).
+                val selectedMoveDelay = MoveDelayOption.fromMillis(moveDelayMs)
+                AccessibleDropdownSection(
+                    headingText = "Move delay",
+                    currentValue = selectedMoveDelay.label,
+                    dropdownTag = "settings_move_delay_dropdown",
+                    items = MoveDelayOption.entries.map { option ->
+                        DropdownOption(
+                            id = option.delayMs.toString(),
+                            label = option.label,
+                            isSelected = option == selectedMoveDelay,
+                            tag = "settings_move_delay_${option.delayMs}"
+                        )
+                    },
+                    onItemSelected = { id ->
+                        id.toLongOrNull()?.let(onSelectMoveDelay)
+                    },
+                    enabled = moveExplanationEnabled,
+                    buttonContentDescription = "Move delay, ${selectedMoveDelay.label}"
+                )
+
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // On-demand app update check
@@ -380,6 +404,7 @@ internal fun SettingsScreen(
 @Composable
 internal fun SoundSettingsScreen(
     soundChoices: Map<SoundEvent, SoundChoice>,
+    soundEnabled: Map<SoundEvent, Boolean> = SoundEvent.entries.associateWith { true },
     customSounds: Map<SoundEvent, List<CustomSoundEntry>>,
     onOpenBackgroundMusicSettings: () -> Unit,
     onOpenSoundPicker: (SoundEvent) -> Unit,
@@ -455,11 +480,16 @@ internal fun SoundSettingsScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (event in SoundEvent.entries) {
+                        val isEnabled = soundEnabled[event] != false
                         val choice = soundChoices[event] ?: SoundChoice.DEFAULT
-                        val currentLabel = soundChoiceDisplayLabel(
-                            choice = choice,
-                            customSounds = customSounds[event].orEmpty()
-                        )
+                        val currentLabel = if (isEnabled) {
+                            soundChoiceDisplayLabel(
+                                choice = choice,
+                                customSounds = customSounds[event].orEmpty()
+                            )
+                        } else {
+                            "Off"
+                        }
                         SoundEventRowButton(
                             eventLabel = event.label,
                             currentSoundLabel = currentLabel,
@@ -860,19 +890,28 @@ private fun BackgroundMusicTrackItem(
 private fun PreviewToggleButton(
     isPlaying: Boolean,
     tag: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    enabled: Boolean = true
 ) {
     val label = if (isPlaying) "Pause preview" else "Play preview"
+    val borderColor = when {
+        !enabled -> HighContrastPalette.Border
+        isPlaying -> HighContrastPalette.AccentGold
+        else -> HighContrastPalette.AccentCyan
+    }
     Button(
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
             width = 2.dp,
-            color = if (isPlaying) HighContrastPalette.AccentGold else HighContrastPalette.AccentCyan
+            color = borderColor
         ),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (isPlaying) HighContrastPalette.AccentGold else HighContrastPalette.SurfaceElevated,
-            contentColor = if (isPlaying) HighContrastPalette.Background else HighContrastPalette.TextPrimary
+            contentColor = if (isPlaying) HighContrastPalette.Background else HighContrastPalette.TextPrimary,
+            disabledContainerColor = HighContrastPalette.Surface,
+            disabledContentColor = Color(0xFF7B879D)
         ),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         modifier = Modifier
@@ -908,14 +947,20 @@ private fun AccessibleDropdownSection(
     dropdownTag: String,
     items: List<DropdownOption>,
     onItemSelected: (String) -> Unit,
-    emptyPlaceholder: String = "System default"
+    emptyPlaceholder: String = "System default",
+    enabled: Boolean = true,
+    buttonContentDescription: String? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
+    if (!enabled && expanded) {
+        expanded = false
+    }
+    val disabledTextColor = Color(0xFF7B879D)
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = headingText,
-            color = HighContrastPalette.AccentGold,
+            color = if (enabled) HighContrastPalette.AccentGold else disabledTextColor,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.semantics { heading() }
@@ -923,18 +968,28 @@ private fun AccessibleDropdownSection(
 
         Box(modifier = Modifier.fillMaxWidth()) {
             Button(
-                onClick = { expanded = true },
+                onClick = { if (enabled) expanded = true },
+                enabled = enabled,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                border = BorderStroke(2.dp, if (enabled) HighContrastPalette.AccentCyan else HighContrastPalette.Border),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = HighContrastPalette.SurfaceElevated,
-                    contentColor = HighContrastPalette.TextPrimary
+                    contentColor = HighContrastPalette.TextPrimary,
+                    disabledContainerColor = HighContrastPalette.Surface,
+                    disabledContentColor = disabledTextColor
                 ),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 58.dp)
                     .testTag(dropdownTag)
+                    .then(
+                        if (buttonContentDescription != null) {
+                            Modifier.semantics { contentDescription = buttonContentDescription }
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -943,7 +998,7 @@ private fun AccessibleDropdownSection(
                 ) {
                     Text(
                         text = currentValue,
-                        color = HighContrastPalette.TextPrimary,
+                        color = if (enabled) HighContrastPalette.TextPrimary else disabledTextColor,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 2,
@@ -954,7 +1009,7 @@ private fun AccessibleDropdownSection(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = null,
-                        tint = HighContrastPalette.AccentCyan,
+                        tint = if (enabled) HighContrastPalette.AccentCyan else disabledTextColor,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -1090,9 +1145,11 @@ private fun SoundEventRowButton(
 @Composable
 internal fun SoundPickerScreen(
     event: SoundEvent,
+    isEventEnabled: Boolean = true,
     selectedChoice: SoundChoice,
     playingPreviewKey: String?,
     customSounds: List<CustomSoundEntry>,
+    onToggleEnabled: (Boolean) -> Unit = {},
     onSelectBuiltIn: (Int) -> Unit,
     onSelectCustomSound: (CustomSoundEntry) -> Unit,
     onTogglePreview: (SoundChoice) -> Unit,
@@ -1104,7 +1161,8 @@ internal fun SoundPickerScreen(
     BackHandler(onBack = onBack)
 
     // Tracks which custom sound (if any) currently has its long-press Remove button revealed.
-    var removeRevealedId by remember(event, customSounds) { mutableStateOf<String?>(null) }
+    var removeRevealedId by remember(event, customSounds, isEventEnabled) { mutableStateOf<String?>(null) }
+    val disabledTextColor = Color(0xFF7B879D)
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -1131,15 +1189,69 @@ internal fun SoundPickerScreen(
                     onBack = onBack
                 )
 
+                // Independent On/Off switch for this game sound (always usable).
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.SurfaceElevated,
+                    border = BorderStroke(
+                        width = 2.dp,
+                        color = if (isEventEnabled) HighContrastPalette.AccentGold else HighContrastPalette.Border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .testTag("sound_event_enabled_switch")
+                        .toggleable(
+                            value = isEventEnabled,
+                            role = Role.Switch,
+                            onValueChange = { enabled ->
+                                removeRevealedId = null
+                                onToggleEnabled(enabled)
+                            }
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = event.label,
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        // Semantics handled by parent toggleable Row so TalkBack announces once.
+                        Switch(
+                            checked = isEventEnabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = HighContrastPalette.Background,
+                                checkedTrackColor = HighContrastPalette.AccentGold,
+                                uncheckedThumbColor = HighContrastPalette.TextPrimary,
+                                uncheckedTrackColor = HighContrastPalette.Surface,
+                                uncheckedBorderColor = HighContrastPalette.Border
+                            ),
+                            modifier = Modifier.clearAndSetSemantics {}
+                        )
+                    }
+                }
+
                 // Built-in sounds (Sound 1 .. Sound 5): tap name to select only; separate preview button plays/pauses.
                 for (index in 0 until SoundChoice.BUILT_IN_COUNT) {
                     val choice = SoundChoice.BuiltIn(index)
                     val isSelected = selectedChoice is SoundChoice.BuiltIn && selectedChoice.index == index
-                    val isPreviewPlaying = playingPreviewKey == ChessViewModel.soundPreviewKey(choice)
+                    val isPreviewPlaying = isEventEnabled && playingPreviewKey == ChessViewModel.soundPreviewKey(choice)
                     BuiltInSoundOptionRow(
                         soundNumber = index + 1,
                         isSelected = isSelected,
                         isPreviewPlaying = isPreviewPlaying,
+                        enabled = isEventEnabled,
                         onSelect = {
                             removeRevealedId = null
                             onSelectBuiltIn(index)
@@ -1162,8 +1274,8 @@ internal fun SoundPickerScreen(
                     )
                     val isSelected = selectedChoice is SoundChoice.CustomFile &&
                         (selectedChoice.id == entry.id || selectedChoice.uri == entry.uri)
-                    val isPreviewPlaying = playingPreviewKey == ChessViewModel.soundPreviewKey(choice)
-                    val isRemoveShown = removeRevealedId == entry.id
+                    val isPreviewPlaying = isEventEnabled && playingPreviewKey == ChessViewModel.soundPreviewKey(choice)
+                    val isRemoveShown = isEventEnabled && removeRevealedId == entry.id
 
                     CustomSoundOptionItem(
                         soundNumber = number,
@@ -1171,6 +1283,7 @@ internal fun SoundPickerScreen(
                         isSelected = isSelected,
                         isPreviewPlaying = isPreviewPlaying,
                         showRemoveButton = isRemoveShown,
+                        enabled = isEventEnabled,
                         onSelect = {
                             removeRevealedId = null
                             onSelectCustomSound(entry)
@@ -1195,11 +1308,17 @@ internal fun SoundPickerScreen(
                         removeRevealedId = null
                         onChooseFromFiles()
                     },
+                    enabled = isEventEnabled,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                    border = BorderStroke(
+                        2.dp,
+                        if (isEventEnabled) HighContrastPalette.AccentCyan else HighContrastPalette.Border
+                    ),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = HighContrastPalette.SurfaceElevated,
-                        contentColor = HighContrastPalette.TextPrimary
+                        contentColor = HighContrastPalette.TextPrimary,
+                        disabledContainerColor = HighContrastPalette.Surface,
+                        disabledContentColor = disabledTextColor
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     modifier = Modifier
@@ -1215,12 +1334,12 @@ internal fun SoundPickerScreen(
                         Icon(
                             imageVector = Icons.Rounded.AudioFile,
                             contentDescription = null,
-                            tint = HighContrastPalette.AccentCyan,
+                            tint = if (isEventEnabled) HighContrastPalette.AccentCyan else disabledTextColor,
                             modifier = Modifier.size(24.dp)
                         )
                         Text(
                             text = "Choose from your files",
-                            color = HighContrastPalette.TextPrimary,
+                            color = if (isEventEnabled) HighContrastPalette.TextPrimary else disabledTextColor,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.weight(1f)
@@ -1233,10 +1352,13 @@ internal fun SoundPickerScreen(
                 // Save button saves the currently selected sound and returns to Sound settings.
                 Button(
                     onClick = onSave,
+                    enabled = isEventEnabled,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = HighContrastPalette.AccentGold,
-                        contentColor = HighContrastPalette.Background
+                        contentColor = HighContrastPalette.Background,
+                        disabledContainerColor = HighContrastPalette.Surface,
+                        disabledContentColor = disabledTextColor
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1265,11 +1387,23 @@ private fun BuiltInSoundOptionRow(
     soundNumber: Int,
     isSelected: Boolean,
     isPreviewPlaying: Boolean,
+    enabled: Boolean = true,
     onSelect: () -> Unit,
     onTogglePreview: () -> Unit
 ) {
-    val borderColor = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
-    val containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
+    val disabledTextColor = Color(0xFF7B879D)
+    val borderColor = if (enabled && isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
+    val containerColor = if (enabled && isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
+    val labelColor = when {
+        !enabled -> disabledTextColor
+        isSelected -> HighContrastPalette.AccentGold
+        else -> HighContrastPalette.TextPrimary
+    }
+    val iconTint = when {
+        !enabled -> disabledTextColor
+        isSelected -> HighContrastPalette.AccentGold
+        else -> HighContrastPalette.TextSecondary
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1279,13 +1413,13 @@ private fun BuiltInSoundOptionRow(
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = containerColor,
-            border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
+            border = BorderStroke(if (enabled && isSelected) 3.dp else 2.dp, borderColor),
             modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 60.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .testTag("sound_option_$soundNumber")
-                .clickable(role = Role.Checkbox, onClick = onSelect)
+                .clickable(enabled = enabled, role = Role.Checkbox, onClick = onSelect)
                 .semantics {
                     selected = isSelected
                     stateDescription = if (isSelected) "Selected" else "Not selected"
@@ -1301,12 +1435,12 @@ private fun BuiltInSoundOptionRow(
                 Icon(
                     imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                     contentDescription = null,
-                    tint = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextSecondary,
+                    tint = iconTint,
                     modifier = Modifier.size(24.dp)
                 )
                 Text(
                     text = "Sound $soundNumber",
-                    color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
+                    color = labelColor,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.weight(1f)
@@ -1317,7 +1451,8 @@ private fun BuiltInSoundOptionRow(
         PreviewToggleButton(
             isPlaying = isPreviewPlaying,
             tag = "sound_preview_$soundNumber",
-            onClick = onTogglePreview
+            onClick = onTogglePreview,
+            enabled = enabled
         )
     }
 }
@@ -1330,13 +1465,25 @@ private fun CustomSoundOptionItem(
     isSelected: Boolean,
     isPreviewPlaying: Boolean,
     showRemoveButton: Boolean,
+    enabled: Boolean = true,
     onSelect: () -> Unit,
     onTogglePreview: () -> Unit,
     onLongClick: () -> Unit,
     onRemove: () -> Unit
 ) {
-    val borderColor = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
-    val containerColor = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
+    val disabledTextColor = Color(0xFF7B879D)
+    val borderColor = if (enabled && isSelected) HighContrastPalette.AccentGold else HighContrastPalette.Border
+    val containerColor = if (enabled && isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface
+    val labelColor = when {
+        !enabled -> disabledTextColor
+        isSelected -> HighContrastPalette.AccentGold
+        else -> HighContrastPalette.TextPrimary
+    }
+    val iconTint = when {
+        !enabled -> disabledTextColor
+        isSelected -> HighContrastPalette.AccentGold
+        else -> HighContrastPalette.TextSecondary
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -1347,13 +1494,14 @@ private fun CustomSoundOptionItem(
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = containerColor,
-                border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
+                border = BorderStroke(if (enabled && isSelected) 3.dp else 2.dp, borderColor),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 60.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .testTag("sound_option_$soundNumber")
                     .combinedClickable(
+                        enabled = enabled,
                         role = Role.Checkbox,
                         onClick = onSelect,
                         onLongClick = onLongClick,
@@ -1374,19 +1522,19 @@ private fun CustomSoundOptionItem(
                     Icon(
                         imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                         contentDescription = null,
-                        tint = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextSecondary,
+                        tint = iconTint,
                         modifier = Modifier.size(24.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Sound $soundNumber",
-                            color = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
+                            color = labelColor,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
                             text = fileName,
-                            color = HighContrastPalette.TextSecondary,
+                            color = if (enabled) HighContrastPalette.TextSecondary else disabledTextColor,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -1399,11 +1547,12 @@ private fun CustomSoundOptionItem(
             PreviewToggleButton(
                 isPlaying = isPreviewPlaying,
                 tag = "sound_preview_$soundNumber",
-                onClick = onTogglePreview
+                onClick = onTogglePreview,
+                enabled = enabled
             )
         }
 
-        if (showRemoveButton) {
+        if (enabled && showRemoveButton) {
             Button(
                 onClick = onRemove,
                 shape = RoundedCornerShape(12.dp),

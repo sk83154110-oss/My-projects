@@ -198,6 +198,7 @@ fun AccessibleChessApp(
     onSaveBgMusicSettings: () -> Unit = {},
     onBackFromBgMusicSettings: () -> Unit = {},
     onOpenSoundPicker: (SoundEvent) -> Unit,
+    onToggleSoundEnabled: (SoundEvent, Boolean) -> Unit = { _, _ -> },
     onSelectBuiltInSound: (SoundEvent, Int) -> Unit,
     onSelectCustomSound: (SoundEvent, CustomSoundEntry) -> Unit,
     onToggleSoundPreview: (SoundEvent, SoundChoice) -> Unit = { _, _ -> },
@@ -224,6 +225,7 @@ fun AccessibleChessApp(
     onPreviousPuzzle: () -> Unit = {},
     onNextPuzzle: () -> Unit,
     onToggleMoveExplanation: (Boolean) -> Unit = {},
+    onSelectMoveDelay: (Long) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onUpdateNow: (String) -> Unit = {},
     onDismissUpdate: () -> Unit = {}
@@ -264,6 +266,7 @@ fun AccessibleChessApp(
             selectedVoiceName = uiState.selectedVoiceName,
             availableVoices = uiState.availableVoices,
             moveExplanationEnabled = uiState.moveExplanationEnabled,
+            moveDelayMs = uiState.moveDelayMs,
             isCheckingForUpdates = uiState.isCheckingForUpdates,
             onSelectLanguage = onSelectLanguage,
             onSelectEngine = onSelectEngine,
@@ -271,11 +274,13 @@ fun AccessibleChessApp(
             onPlaySample = onPlaySample,
             onOpenSoundSettings = onOpenSoundSettings,
             onToggleMoveExplanation = onToggleMoveExplanation,
+            onSelectMoveDelay = onSelectMoveDelay,
             onCheckForUpdates = onCheckForUpdates,
             onBack = onBackToStart
         )
         AppScreen.SoundSettings -> SoundSettingsScreen(
             soundChoices = uiState.soundChoices,
+            soundEnabled = uiState.soundEnabled,
             customSounds = uiState.customSounds,
             onOpenBackgroundMusicSettings = onOpenBackgroundMusicSettings,
             onOpenSoundPicker = onOpenSoundPicker,
@@ -298,11 +303,13 @@ fun AccessibleChessApp(
         )
         is AppScreen.SoundPicker -> SoundPickerScreen(
             event = screen.event,
+            isEventEnabled = uiState.isSoundEnabled(screen.event),
             selectedChoice = uiState.draftSoundChoice
                 ?: uiState.soundChoices[screen.event]
                 ?: SoundChoice.DEFAULT,
             playingPreviewKey = uiState.playingSoundPreviewKey,
             customSounds = uiState.customSounds[screen.event].orEmpty(),
+            onToggleEnabled = { enabled -> onToggleSoundEnabled(screen.event, enabled) },
             onSelectBuiltIn = { idx -> onSelectBuiltInSound(screen.event, idx) },
             onSelectCustomSound = { entry -> onSelectCustomSound(screen.event, entry) },
             onTogglePreview = { choice -> onToggleSoundPreview(screen.event, choice) },

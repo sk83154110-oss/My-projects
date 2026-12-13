@@ -750,7 +750,8 @@ class ChessUpgradeTest {
 
     @Test
     fun demoWaitsForExplanationSpeechAndGapWhenEnabledAndPlaysFastWhenDisabled() = runTest(testDispatcher) {
-        // 1. Move explanation ON (default): waits for speech completion + 3.5s gap before move 2.
+        // 1A. Move explanation ON, speech finishes AFTER move delay (5s > 3.5s):
+        // waits for speech to finish, then advances without adding another 3.5s delay after speech.
         val slowVm = ChessViewModel(
             computeDispatcher = testDispatcher,
             aiDelayMs = 0L,
@@ -777,14 +778,22 @@ class ChessUpgradeTest {
         advanceTimeBy(5000L)
         assertEquals(1, slowVm.uiState.value.history.size)
 
-        // Signal explanation finished speaking: still must wait the 3.5s gap before move 2.
+        // Speech finishes after 5s (which already exceeded 3.5s from move 1): move 2 plays immediately without another 3.5s wait.
         slowVm.onSpeechSequenceCompleted(firstMoveEvent.completionId!!)
-        advanceTimeBy(2000L)
-        assertEquals(1, slowVm.uiState.value.history.size)
-
-        // After the 3.5s gap finishes, move 2 plays automatically with no tap needed.
-        advanceTimeBy(1600L)
+        advanceTimeBy(100L)
         assertEquals(2, slowVm.uiState.value.history.size)
+
+        // 1B. Move explanation ON, speech finishes BEFORE move delay (1s < 3.5s):
+        // move 3 MUST NOT happen until 3.5s have elapsed since move 2 landed on the board.
+        val secondMoveEvent = events.last { it.completionId != null && it.completionId != firstMoveEvent.completionId }
+        advanceTimeBy(1000L)
+        slowVm.onSpeechSequenceCompleted(secondMoveEvent.completionId!!)
+        assertEquals(2, slowVm.uiState.value.history.size)
+        advanceTimeBy(2000L) // total 3.1s since move 2 -> still waiting
+        assertEquals(2, slowVm.uiState.value.history.size)
+        advanceTimeBy(500L) // total 3.6s since move 2 -> move 3 lands
+        assertEquals(3, slowVm.uiState.value.history.size)
+
         slowVm.stopDemo()
         advanceUntilIdle()
         job.cancel()
@@ -1454,23 +1463,36 @@ class ChessUpgradeTest {
         assertNull(vm.uiState.value.previewingBgMusicTrackId)
         assertTrue(vm.uiState.value.draftBgMusicEnabled)
 
-        // Save bg music ON again, then test SoundPicker preview taking over from background music.
+        // Save bg music ON again, then verify game sound previews play alongside background music without turning it off.
         vm.confirmSaveBackgroundMusicSettings()
         assertTrue(vm.uiState.value.bgMusicEnabled)
 
         vm.openSoundPicker(SoundEvent.CHECK)
         val soundPreviewStart = vm.toggleSoundPreview(SoundChoice.BuiltIn(1))
         assertTrue(soundPreviewStart.shouldPlay)
-        assertTrue("Sound preview must turn background music off automatically", soundPreviewStart.turnedOffBackgroundMusic)
-        assertFalse(vm.uiState.value.bgMusicEnabled)
-        assertFalse(vm.uiState.value.draftBgMusicEnabled)
-        assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
+        assertFalse("Game sound preview must NOT turn background music off", soundPreviewStart.turnedOffBackgroundMusic)
+        assertTrue(vm.uiState.value.bgMusicEnabled)
+        assertTrue(vm.uiState.value.draftBgMusicEnabled)
 
-        // Pausing the sound preview keeps background music OFF.
+        // Pausing the game sound preview leaves background music ON.
         val soundPreviewPause = vm.toggleSoundPreview(SoundChoice.BuiltIn(1))
         assertFalse(soundPreviewPause.shouldPlay)
-        assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertTrue(vm.uiState.value.bgMusicEnabled)
         assertNull(vm.uiState.value.playingSoundPreviewKey)
+
+        // If background music is OFF, starting/stopping a game sound preview leaves it OFF.
+        vm.openBackgroundMusicSettings(currentlyPlaying = false)
+        vm.setDraftBgMusicEnabled(false)
+        vm.confirmSaveBackgroundMusicSettings()
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+
+        vm.openSoundPicker(SoundEvent.PIECE_CAPTURE)
+        val customSoundPreview = vm.toggleSoundPreview(SoundChoice.BuiltIn(2))
+        assertTrue(customSoundPreview.shouldPlay)
+        assertFalse(customSoundPreview.turnedOffBackgroundMusic)
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+        vm.toggleSoundPreview(SoundChoice.BuiltIn(2))
+        assertFalse(vm.uiState.value.bgMusicEnabled)
     }
 
     @Test
@@ -1703,5 +1725,152 @@ class ChessUpgradeTest {
         val blackAfterUndo = ChessStrings.listPiecesOnBoard(vm.uiState.value.gameState, PieceColor.BLACK)
         assertEquals(16, blackAfterUndo.size)
         assertTrue(blackAfterUndo.any { (piece, square) -> piece == Piece(PieceColor.BLACK, PieceType.PAWN) && square == sq("d5") })
+    }
+
+    @Test
+    fun defaultSetupChoicesAreEasyAndLevelOneAndStillSelectable() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+
+        // Default setup choices: Easy for Play vs Computer, Level 1 for Computer vs Computer.
+        assertEquals(AiDifficulty.EASY, vm.uiState.value.setupDifficulty)
+        assertEquals(1, vm.uiState.value.setupDemoLevel)
+
+        // Confirming defaults starts Easy / Level 1 respectively.
+        vm.openVsComputerSetup()
+        vm.confirmStartVsComputer()
+        val vsMode = vm.uiState.value.mode as GameMode.VsComputer
+        assertEquals(AiDifficulty.EASY, vsMode.difficulty)
+
+        vm.openDemoSetup()
+        vm.confirmStartDemo()
+        val demoMode = vm.uiState.value.mode as GameMode.Demo
+        assertEquals(1, demoMode.level)
+        vm.stopDemo()
+        advanceUntilIdle()
+
+        // Selecting other options still works normally on both screens.
+        vm.openVsComputerSetup()
+        vm.selectSetupDifficulty(AiDifficulty.HARD)
+        vm.confirmStartVsComputer()
+        assertEquals(AiDifficulty.HARD, (vm.uiState.value.mode as GameMode.VsComputer).difficulty)
+
+        vm.openDemoSetup()
+        vm.selectSetupDemoLevel(7)
+        vm.confirmStartDemo()
+        assertEquals(7, (vm.uiState.value.mode as GameMode.Demo).level)
+        vm.stopDemo()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun perEventGameSoundSwitchIsIndependentStopsPreviewAndRestoresSavedChoice() {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+
+        // All game sounds start ON by default.
+        for (event in SoundEvent.entries) {
+            assertTrue("Expected ${event.label} enabled by default", vm.uiState.value.isSoundEnabled(event))
+        }
+
+        // Enable background music to ensure per-sound switches never affect background music.
+        vm.openBackgroundMusicSettings(currentlyPlaying = false)
+        val (track, _) = vm.addBackgroundMusicTrack("content://music/bg.mp3", "Background")
+        vm.selectDraftBgMusicTrack(track.id)
+        vm.setDraftBgMusicEnabled(true)
+        vm.confirmSaveBackgroundMusicSettings()
+        assertTrue(vm.uiState.value.bgMusicEnabled)
+
+        // Save Sound 3 for Piece Move.
+        vm.openSoundPicker(SoundEvent.PIECE_MOVE)
+        vm.selectDraftSound(SoundChoice.BuiltIn(2))
+        val saved = vm.confirmSaveSoundChoice()
+        assertEquals(SoundEvent.PIECE_MOVE to SoundChoice.BuiltIn(2), saved)
+
+        // Reopen Piece Move, start a preview, make an unsaved draft selection, then turn Piece Move OFF.
+        vm.openSoundPicker(SoundEvent.PIECE_MOVE)
+        vm.selectDraftSound(SoundChoice.BuiltIn(4))
+        val previewOn = vm.toggleSoundPreview(SoundChoice.BuiltIn(4))
+        assertTrue(previewOn.shouldPlay)
+        assertNotNull(vm.uiState.value.playingSoundPreviewKey)
+
+        vm.setSoundEventEnabled(SoundEvent.PIECE_MOVE, false)
+        assertFalse(vm.uiState.value.isSoundEnabled(SoundEvent.PIECE_MOVE))
+        assertNull("Turning sound off must stop its active preview", vm.uiState.value.playingSoundPreviewKey)
+        assertTrue("Other game sounds remain ON", vm.uiState.value.isSoundEnabled(SoundEvent.PIECE_CAPTURE))
+        assertTrue("Background music remains ON", vm.uiState.value.bgMusicEnabled)
+
+        // While OFF, preview, selection, and save are disabled/no-ops.
+        val blockedPreview = vm.toggleSoundPreview(SoundChoice.BuiltIn(1))
+        assertFalse(blockedPreview.shouldPlay)
+        vm.selectDraftSound(SoundChoice.BuiltIn(0))
+        assertNull(vm.confirmSaveSoundChoice())
+        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
+
+        // Turning Piece Move back ON restores the already saved sound choice (Sound 3) and re-enables controls.
+        vm.setSoundEventEnabled(SoundEvent.PIECE_MOVE, true)
+        assertTrue(vm.uiState.value.isSoundEnabled(SoundEvent.PIECE_MOVE))
+        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.draftSoundChoice)
+        val previewAfterReEnable = vm.toggleSoundPreview(SoundChoice.BuiltIn(2))
+        assertTrue(previewAfterReEnable.shouldPlay)
+    }
+
+    @Test
+    fun moveDelayOptionsDefaultAndApplyFromMoveLandingWithoutAffectingFirstMoveOrOffMode() = runTest(testDispatcher) {
+        // Verify exact 5 Move delay options and 2.5s default.
+        assertEquals(
+            listOf("2 seconds", "2.5 seconds", "3 seconds", "3.5 seconds", "4 seconds"),
+            MoveDelayOption.entries.map { it.label }
+        )
+        assertEquals(
+            listOf(2000L, 2500L, 3000L, 3500L, 4000L),
+            MoveDelayOption.entries.map { it.delayMs }
+        )
+        assertEquals(2500L, MoveDelayOption.DEFAULT.delayMs)
+
+        val vm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 50L,
+            awaitSpeechCompletionInDemo = true,
+            explanationGapMs = null
+        )
+        assertEquals(2500L, vm.uiState.value.moveDelayMs)
+
+        // Select 4 seconds delay.
+        vm.setMoveDelayMs(4000L)
+        assertEquals(4000L, vm.uiState.value.moveDelayMs)
+
+        val events = mutableListOf<AudioFeedbackEvent>()
+        val job = launch { vm.audioEvents.collect { events.add(it) } }
+
+        vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+        // First move timing is unchanged (fires at 50ms override, NOT 4000ms).
+        advanceTimeBy(60L)
+        assertEquals(1, vm.uiState.value.history.size)
+
+        // Complete move 1 speech immediately (at 500ms); move 2 must wait until 4000ms from move 1 landing.
+        val move1Event = events.last { it.completionId != null }
+        advanceTimeBy(500L)
+        vm.onSpeechSequenceCompleted(move1Event.completionId!!)
+        advanceTimeBy(3000L) // 3500ms elapsed since move 1 -> still waiting
+        assertEquals(1, vm.uiState.value.history.size)
+        advanceTimeBy(600L) // 4100ms elapsed since move 1 -> move 2 plays
+        assertEquals(2, vm.uiState.value.history.size)
+
+        vm.stopDemo()
+        advanceUntilIdle()
+        job.cancel()
+
+        // Turning Move explanation OFF keeps 4000ms stored, does not apply it, and uses fast demo pacing.
+        vm.setMoveExplanationEnabled(false)
+        assertEquals(4000L, vm.uiState.value.moveDelayMs)
+        vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+        advanceTimeBy(160L)
+        assertTrue("Demo with Move explanation off should play fast without 4s delay", vm.uiState.value.history.size >= 2)
+        vm.stopDemo()
+        advanceUntilIdle()
+
+        // Turning Move explanation back ON still has 4000ms saved.
+        vm.setMoveExplanationEnabled(true)
+        assertEquals(4000L, vm.uiState.value.moveDelayMs)
     }
 }
