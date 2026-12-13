@@ -942,14 +942,16 @@ class ChessUpgradeTest {
             ChessMoveExplainer.explainMoveReason(defPos, defMove, afterDef, AppLanguage.HINDI)
         )
 
-        // 5. Centre control by knight b1->c3 produces exact ergative Hindi suggestion + reason with Latin squares.
+        // 5. Centre control by knight b1->c3 uses completed past tense for played moves and future tense for unplayed suggestions.
         val nb1c3 = ChessEngine.legalMovesFrom(start, sq("b1")).first { it.to == sq("c3") }
         val afterNc3 = ChessEngine.applyMove(start, nb1c3)
         val nc3Reason = ChessMoveExplainer.explainMoveReason(start, nb1c3, afterNc3, AppLanguage.HINDI)
         assertEquals("क्योंकि इसने बोर्ड के बीच पर नियंत्रण बना लिया है।", nc3Reason)
+        val nc3HintReason = ChessMoveExplainer.explainHintReason(start, nb1c3, afterNc3, AppLanguage.HINDI)
+        assertEquals("क्योंकि इससे बोर्ड के बीच पर नियंत्रण बन जाएगा।", nc3HintReason)
         assertEquals(
-            "सुझाव। घोड़ा b1 से c3 चलें। क्योंकि इसने बोर्ड के बीच पर नियंत्रण बना लिया है।",
-            ChessStrings.liveGameHint(nb1c3, afterNc3, nc3Reason, AppLanguage.HINDI)
+            "सुझाव। घोड़े को बी एक से सी तीन पर चलें, क्योंकि इससे बोर्ड के बीच पर नियंत्रण बन जाएगा।",
+            ChessStrings.liveGameHint(nb1c3, afterNc3, nc3HintReason, AppLanguage.HINDI)
         )
 
         // 6. Attacking an enemy piece uses ergative completed past tense "इसने ... पर हमला कर दिया है।".
@@ -998,8 +1000,10 @@ class ChessUpgradeTest {
         assertTrue("Hint must start with 'सुझाव।': $hintSpeech", hintSpeech.startsWith("सुझाव।"))
         assertTrue("Hint must include reason starting with 'क्योंकि': $hintSpeech", hintSpeech.contains("क्योंकि"))
         assertTrue(
-            "Hint must keep Latin algebraic squares: $hintSpeech",
-            Regex("[a-h][1-8] से [a-h][1-8]").containsMatchIn(hintSpeech)
+            "Hint must speak natural Hindi squares and future tense: $hintSpeech",
+            hintSpeech.contains(" से ") &&
+                hintSpeech.contains(" पर चलें") &&
+                (hintSpeech.contains("गा।") || hintSpeech.contains("गी।") || hintSpeech.contains("गे।"))
         )
         assertEquals(hintSpeech, vm.uiState.value.lastAnnouncement)
 
@@ -1550,5 +1554,154 @@ class ChessUpgradeTest {
             "This will get your king out of check.",
             ChessMoveExplainer.explainHintReason(inCheck, kingEscape, afterEscape, AppLanguage.ENGLISH_US)
         )
+    }
+
+    @Test
+    fun showSuggestionButtonKeepsEnglishLabelInVsComputerOnly() {
+        val vsComputer = GameMode.VsComputer(PieceColor.WHITE, AiDifficulty.MEDIUM)
+        // Play vs Computer ALWAYS displays and announces "Show Suggestion" in English, even in Hindi mode.
+        for (lang in AppLanguage.entries) {
+            assertEquals("Show Suggestion", liveHintButtonLabel(vsComputer, lang))
+        }
+        // Two Players keeps its existing Hint label in both English and Hindi (not renamed).
+        assertEquals("Hint", liveHintButtonLabel(GameMode.TwoPlayers, AppLanguage.ENGLISH_US))
+        assertEquals("Hint", liveHintButtonLabel(GameMode.TwoPlayers, AppLanguage.ENGLISH_UK))
+        assertEquals("Hint", liveHintButtonLabel(GameMode.TwoPlayers, AppLanguage.ENGLISH_INDIA))
+        assertEquals("हिंट", liveHintButtonLabel(GameMode.TwoPlayers, AppLanguage.HINDI))
+    }
+
+    @Test
+    fun hindiAndEnglishSuggestionsUseFutureTenseWhilePlayedMovesUsePastTense() {
+        val start = ChessEngine.initialState()
+        val e2e3 = ChessEngine.legalMovesFrom(start, sq("e2")).first { it.to == sq("e3") }
+        val afterE3 = ChessEngine.applyMove(start, e2e3)
+
+        // Hindi suggestion (unplayed) uses future tense with natural Devanagari square words.
+        val hiHintReason = ChessMoveExplainer.explainHintReason(start, e2e3, afterE3, AppLanguage.HINDI)
+        assertEquals("क्योंकि इससे ऊँट के लिए रास्ता खुल जाएगा।", hiHintReason)
+        assertEquals(
+            "सुझाव। प्यादे को ई दो से ई तीन पर चलें, क्योंकि इससे ऊँट के लिए रास्ता खुल जाएगा।",
+            ChessStrings.liveGameHint(e2e3, afterE3, hiHintReason, AppLanguage.HINDI)
+        )
+        // Played move explanation in Hindi stays in completed past tense.
+        assertEquals(
+            "क्योंकि इसने ऊँट के लिए रास्ता खोल दिया है।",
+            ChessMoveExplainer.explainMoveReason(start, e2e3, afterE3, AppLanguage.HINDI)
+        )
+
+        // English suggestion (unplayed) uses future tense while played move explanation uses past tense.
+        val enHintReason = ChessMoveExplainer.explainHintReason(start, e2e3, afterE3, AppLanguage.ENGLISH_US)
+        assertEquals("This will open the path for the bishop.", enHintReason)
+        assertEquals(
+            "Suggestion. Move the pawn from e2 to e3. This will open the path for the bishop.",
+            ChessStrings.liveGameHint(e2e3, afterE3, enHintReason, AppLanguage.ENGLISH_US)
+        )
+        assertEquals(
+            "Because it opened the path for the bishop.",
+            ChessMoveExplainer.explainMoveReason(start, e2e3, afterE3, AppLanguage.ENGLISH_US)
+        )
+
+        // Queen escaping attack uses feminine future tense in Hindi suggestion and feminine past tense when played.
+        val queenDanger = ChessEngine.fromFen("4k3/8/8/4r3/8/8/4Q3/K7 w - - 0 1")
+        val queenMove = ChessEngine.legalMovesFrom(queenDanger, sq("e2")).first { it.to == sq("f3") }
+        val afterQueenMove = ChessEngine.applyMove(queenDanger, queenMove)
+        assertEquals(
+            "क्योंकि इससे रानी ख़तरे से बाहर निकल जाएगी।",
+            ChessMoveExplainer.explainHintReason(queenDanger, queenMove, afterQueenMove, AppLanguage.HINDI)
+        )
+        assertEquals(
+            "क्योंकि रानी ख़तरे से बाहर निकल गई।",
+            ChessMoveExplainer.explainMoveReason(queenDanger, queenMove, afterQueenMove, AppLanguage.HINDI)
+        )
+    }
+
+    @Test
+    fun moveHistoryTracksPlayedMovesInSyncAndFormatsEnglishAndHindi() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+
+        // Empty state messaging in both English and Hindi.
+        assertEquals("No moves have been played yet.", ChessStrings.noMovesYet(AppLanguage.ENGLISH_US))
+        assertEquals("अभी तक कोई चाल नहीं चली गई है।", ChessStrings.noMovesYet(AppLanguage.HINDI))
+
+        // Start Two Players game -> history starts empty.
+        vm.startTwoPlayerGame()
+        assertTrue(vm.uiState.value.moveHistory.isEmpty())
+
+        // Play a sequence including a5->a6 and a queen move to test English & Hindi past tense + gender agreement.
+        val moves = listOf(
+            "a2" to "a4",
+            "e7" to "e5",
+            "a4" to "a5",
+            "d8" to "h4",
+            "a5" to "a6"
+        )
+        for ((from, to) in moves) {
+            vm.onSquareTapped(sq(from))
+            vm.onSquareTapped(sq(to))
+        }
+
+        val history = vm.uiState.value.moveHistory
+        assertEquals(5, history.size)
+        assertEquals(vm.uiState.value.history.size, history.size)
+
+        // Verify chronological order and exact past-tense formatting for Pawn a5->a6 (last move).
+        val lastMove = history.last()
+        assertEquals(sq("a5"), lastMove.from)
+        assertEquals(sq("a6"), lastMove.to)
+        assertEquals("Pawn moved from A5 to A6.", ChessStrings.formatMoveHistoryEntry(lastMove, AppLanguage.ENGLISH_US))
+        assertEquals("प्यादा ए पांच से ए छह पर चला।", ChessStrings.formatMoveHistoryEntry(lastMove, AppLanguage.HINDI))
+
+        // Verify feminine verb form for Queen in Hindi move history.
+        val queenMove = history[3]
+        assertEquals(PieceType.QUEEN, queenMove.piece.type)
+        assertEquals("Queen moved from D8 to H4.", ChessStrings.formatMoveHistoryEntry(queenMove, AppLanguage.ENGLISH_UK))
+        assertEquals("रानी डी आठ से एच चार पर चली।", ChessStrings.formatMoveHistoryEntry(queenMove, AppLanguage.HINDI))
+
+        // Undo removes the last move from moveHistory in sync with board state.
+        vm.onUndo()
+        assertEquals(4, vm.uiState.value.moveHistory.size)
+        assertEquals(sq("h4"), vm.uiState.value.moveHistory.last().to)
+
+        // Starting a new game resets moveHistory to empty.
+        vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY)
+        assertTrue(vm.uiState.value.moveHistory.isEmpty())
+    }
+
+    @Test
+    fun whiteAndBlackPieceListsShowActivePiecesOnlyAndRemoveCapturedPieces() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        vm.startTwoPlayerGame()
+
+        // Initially 16 white pieces and 16 black pieces on the board.
+        val initialWhite = ChessStrings.listPiecesOnBoard(vm.uiState.value.gameState, PieceColor.WHITE)
+        val initialBlack = ChessStrings.listPiecesOnBoard(vm.uiState.value.gameState, PieceColor.BLACK)
+        assertEquals(16, initialWhite.size)
+        assertEquals(16, initialBlack.size)
+        assertEquals("White king on E1", ChessStrings.formatPieceListEntry(initialWhite.first().first, initialWhite.first().second, AppLanguage.ENGLISH_US))
+        assertEquals("सफ़ेद राजा ई एक पर", ChessStrings.formatPieceListEntry(initialWhite.first().first, initialWhite.first().second, AppLanguage.HINDI))
+        assertEquals("Black queen on D8", ChessStrings.formatPieceListEntry(initialBlack[1].first, initialBlack[1].second, AppLanguage.ENGLISH_INDIA))
+        assertEquals("काली रानी डी आठ पर", ChessStrings.formatPieceListEntry(initialBlack[1].first, initialBlack[1].second, AppLanguage.HINDI))
+
+        // Play e2->e4, d7->d5, e4xd5 (white pawn captures black pawn on d5).
+        for ((from, to) in listOf("e2" to "e4", "d7" to "d5", "e4" to "d5")) {
+            vm.onSquareTapped(sq(from))
+            vm.onSquareTapped(sq(to))
+        }
+
+        val afterCaptureState = vm.uiState.value.gameState
+        val whiteAfterCapture = ChessStrings.listPiecesOnBoard(afterCaptureState, PieceColor.WHITE)
+        val blackAfterCapture = ChessStrings.listPiecesOnBoard(afterCaptureState, PieceColor.BLACK)
+
+        assertEquals(16, whiteAfterCapture.size)
+        assertEquals(15, blackAfterCapture.size)
+        // Captured black pawn on d5 must NOT appear in Black Pieces; white pawn on d5 MUST appear in White Pieces.
+        assertFalse(blackAfterCapture.any { (_, square) -> square == sq("d5") })
+        assertTrue(whiteAfterCapture.any { (piece, square) -> piece == Piece(PieceColor.WHITE, PieceType.PAWN) && square == sq("d5") })
+
+        // Verify Undo restores the captured black pawn back into Black Pieces.
+        vm.onUndo()
+        val blackAfterUndo = ChessStrings.listPiecesOnBoard(vm.uiState.value.gameState, PieceColor.BLACK)
+        assertEquals(16, blackAfterUndo.size)
+        assertTrue(blackAfterUndo.any { (piece, square) -> piece == Piece(PieceColor.BLACK, PieceType.PAWN) && square == sq("d5") })
     }
 }

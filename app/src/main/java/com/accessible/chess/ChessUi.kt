@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Pause
@@ -63,7 +64,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -848,11 +852,44 @@ private fun ChessBoardScreen(
     onPreviousPuzzle: () -> Unit = {},
     onNextPuzzle: () -> Unit
 ) {
+    var activeListDialog by remember { mutableStateOf<BoardListDialog?>(null) }
+    var pendingFocusReturn by remember { mutableStateOf<BoardListDialog?>(null) }
+    val windowInfo = LocalWindowInfo.current
+    val moveHistoryFocus = remember { FocusRequester() }
+    val whitePiecesFocus = remember { FocusRequester() }
+    val blackPiecesFocus = remember { FocusRequester() }
+
+    val closeListDialog: () -> Unit = {
+        val closing = activeListDialog
+        activeListDialog = null
+        if (closing != null) {
+            pendingFocusReturn = closing
+        }
+    }
+
+    // Restore TalkBack focus to the exact button that opened Move History / White Pieces / Black Pieces.
+    LaunchedEffect(activeListDialog, pendingFocusReturn, windowInfo.isWindowFocused) {
+        if (activeListDialog != null) return@LaunchedEffect
+        val target = pendingFocusReturn ?: return@LaunchedEffect
+        if (!windowInfo.isWindowFocused) return@LaunchedEffect
+        delay(240L)
+        try {
+            when (target) {
+                BoardListDialog.MOVE_HISTORY -> moveHistoryFocus.requestFocus()
+                BoardListDialog.WHITE_PIECES -> whitePiecesFocus.requestFocus()
+                BoardListDialog.BLACK_PIECES -> blackPiecesFocus.requestFocus()
+            }
+        } catch (_: Throwable) {
+        } finally {
+            pendingFocusReturn = null
+        }
+    }
+
     BackHandler {
-        if (uiState.showLeaveConfirmDialog) {
-            onCancelLeaveGame()
-        } else {
-            onRequestLeaveGame()
+        when {
+            activeListDialog != null -> closeListDialog()
+            uiState.showLeaveConfirmDialog -> onCancelLeaveGame()
+            else -> onRequestLeaveGame()
         }
     }
 
@@ -939,11 +976,18 @@ private fun ChessBoardScreen(
                         ControlsGrid(
                             canUndo = uiState.canUndo,
                             showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
-                            hintLabel = if (uiState.selectedLanguage == AppLanguage.HINDI) "हिंट" else "Hint",
+                            hintLabel = liveHintButtonLabel(uiState.mode, uiState.selectedLanguage),
+                            showBoardLists = uiState.mode !is GameMode.Puzzles,
+                            moveHistoryFocus = moveHistoryFocus,
+                            whitePiecesFocus = whitePiecesFocus,
+                            blackPiecesFocus = blackPiecesFocus,
                             onUndo = onUndo,
                             onRepeat = onRepeat,
                             onReadMyPieces = onReadMyPieces,
-                            onHint = onGameHint
+                            onHint = onGameHint,
+                            onOpenMoveHistory = { activeListDialog = BoardListDialog.MOVE_HISTORY },
+                            onOpenWhitePieces = { activeListDialog = BoardListDialog.WHITE_PIECES },
+                            onOpenBlackPieces = { activeListDialog = BoardListDialog.BLACK_PIECES }
                         )
                     }
                 }
@@ -1002,11 +1046,18 @@ private fun ChessBoardScreen(
                     ControlsGrid(
                         canUndo = uiState.canUndo,
                         showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
-                        hintLabel = if (uiState.selectedLanguage == AppLanguage.HINDI) "हिंट" else "Hint",
+                        hintLabel = liveHintButtonLabel(uiState.mode, uiState.selectedLanguage),
+                        showBoardLists = uiState.mode !is GameMode.Puzzles,
+                        moveHistoryFocus = moveHistoryFocus,
+                        whitePiecesFocus = whitePiecesFocus,
+                        blackPiecesFocus = blackPiecesFocus,
                         onUndo = onUndo,
                         onRepeat = onRepeat,
                         onReadMyPieces = onReadMyPieces,
                         onHint = onGameHint,
+                        onOpenMoveHistory = { activeListDialog = BoardListDialog.MOVE_HISTORY },
+                        onOpenWhitePieces = { activeListDialog = BoardListDialog.WHITE_PIECES },
+                        onOpenBlackPieces = { activeListDialog = BoardListDialog.BLACK_PIECES },
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 560.dp)
@@ -1024,6 +1075,27 @@ private fun ChessBoardScreen(
             onSelect = onPromotionSelected,
             onDismiss = onPromotionCanceled
         )
+    }
+
+    when (activeListDialog) {
+        BoardListDialog.MOVE_HISTORY -> MoveHistoryDialog(
+            moveHistory = uiState.moveHistory,
+            language = uiState.effectiveLanguage,
+            onDismiss = closeListDialog
+        )
+        BoardListDialog.WHITE_PIECES -> BoardPiecesDialog(
+            color = PieceColor.WHITE,
+            gameState = uiState.gameState,
+            language = uiState.effectiveLanguage,
+            onDismiss = closeListDialog
+        )
+        BoardListDialog.BLACK_PIECES -> BoardPiecesDialog(
+            color = PieceColor.BLACK,
+            gameState = uiState.gameState,
+            language = uiState.effectiveLanguage,
+            onDismiss = closeListDialog
+        )
+        null -> Unit
     }
 
     if (uiState.showLeaveConfirmDialog) {
@@ -1894,15 +1966,38 @@ private fun PieceDisc(
     }
 }
 
+private enum class BoardListDialog {
+    MOVE_HISTORY,
+    WHITE_PIECES,
+    BLACK_PIECES
+}
+
+/**
+ * Returns the exact live-game suggestion button label:
+ * - Play vs Computer ALWAYS uses "Show Suggestion" in English (even when Hindi is selected).
+ * - Other modes keep their existing Hint label untouched.
+ */
+internal fun liveHintButtonLabel(mode: GameMode, selectedLanguage: AppLanguage): String = when (mode) {
+    is GameMode.VsComputer -> "Show Suggestion"
+    else -> if (selectedLanguage == AppLanguage.HINDI) "हिंट" else "Hint"
+}
+
 @Composable
 private fun ControlsGrid(
     canUndo: Boolean,
     showHint: Boolean,
     hintLabel: String,
+    showBoardLists: Boolean,
+    moveHistoryFocus: FocusRequester,
+    whitePiecesFocus: FocusRequester,
+    blackPiecesFocus: FocusRequester,
     onUndo: () -> Unit,
     onRepeat: () -> Unit,
     onReadMyPieces: () -> Unit,
     onHint: () -> Unit,
+    onOpenMoveHistory: () -> Unit,
+    onOpenWhitePieces: () -> Unit,
+    onOpenBlackPieces: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1920,6 +2015,42 @@ private fun ControlsGrid(
                 tag = "control_live_hint",
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        if (showBoardLists) {
+            ControlActionButton(
+                label = "Move History",
+                icon = Icons.Rounded.History,
+                onClick = onOpenMoveHistory,
+                containerColor = HighContrastPalette.SurfaceElevated,
+                contentColor = HighContrastPalette.TextPrimary,
+                borderColor = HighContrastPalette.AccentCyan,
+                tag = "control_move_history",
+                focusRequester = moveHistoryFocus,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PieceListControlButton(
+                    label = "White Pieces",
+                    pieceColor = PieceColor.WHITE,
+                    onClick = onOpenWhitePieces,
+                    borderColor = HighContrastPalette.AccentGold,
+                    tag = "control_white_pieces",
+                    focusRequester = whitePiecesFocus,
+                    modifier = Modifier.weight(1f)
+                )
+                PieceListControlButton(
+                    label = "Black Pieces",
+                    pieceColor = PieceColor.BLACK,
+                    onClick = onOpenBlackPieces,
+                    borderColor = HighContrastPalette.AccentCyan,
+                    tag = "control_black_pieces",
+                    focusRequester = blackPiecesFocus,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
         ControlActionButton(
             label = "Undo",
@@ -1970,8 +2101,16 @@ private fun ControlActionButton(
     borderColor: Color,
     tag: String,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    focusRequester: FocusRequester? = null
 ) {
+    val focusModifier = if (focusRequester != null) {
+        Modifier
+            .focusRequester(focusRequester)
+            .focusable()
+    } else {
+        Modifier
+    }
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -1985,6 +2124,7 @@ private fun ControlActionButton(
         ),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         modifier = modifier
+            .then(focusModifier)
             .heightIn(min = 56.dp)
             .testTag(tag)
     ) {
@@ -2001,6 +2141,376 @@ private fun ControlActionButton(
             lineHeight = 18.sp,
             textAlign = TextAlign.Start
         )
+    }
+}
+
+@Composable
+private fun PieceListControlButton(
+    label: String,
+    pieceColor: PieceColor,
+    onClick: () -> Unit,
+    borderColor: Color,
+    tag: String,
+    focusRequester: FocusRequester,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(2.dp, borderColor),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = HighContrastPalette.SurfaceElevated,
+            contentColor = HighContrastPalette.TextPrimary
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        modifier = modifier
+            .focusRequester(focusRequester)
+            .focusable()
+            .heightIn(min = 56.dp)
+            .testTag(tag)
+    ) {
+        PieceDisc(
+            piece = Piece(pieceColor, PieceType.KING),
+            isCaptureHighlighted = false,
+            modifier = Modifier
+                .size(24.dp)
+                .clearAndSetSemantics {}
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 18.sp,
+            textAlign = TextAlign.Start
+        )
+    }
+}
+
+@Composable
+private fun MoveHistoryDialog(
+    moveHistory: List<ChessMove>,
+    language: AppLanguage,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
+    ) {
+        BackHandler(onBack = onDismiss)
+        val dialogWindowInfo = LocalWindowInfo.current
+        val headingFocus = remember { FocusRequester() }
+
+        LaunchedEffect(dialogWindowInfo.isWindowFocused) {
+            if (!dialogWindowInfo.isWindowFocused) return@LaunchedEffect
+            delay(180L)
+            try {
+                headingFocus.requestFocus()
+            } catch (_: Throwable) {
+            }
+        }
+
+        val lastMoveHeading = if (language == AppLanguage.HINDI) "आखिरी चाल" else "Last move"
+        val allMovesHeading = if (language == AppLanguage.HINDI) "सभी चालें" else "All moves"
+
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = HighContrastPalette.Surface,
+            border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .testTag("move_history_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+                    .semantics { isTraversalGroup = true },
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Move History",
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(headingFocus)
+                        .focusable()
+                        .testTag("move_history_title")
+                        .semantics {
+                            heading()
+                            traversalIndex = 0f
+                        }
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (moveHistory.isEmpty()) {
+                        Text(
+                            text = ChessStrings.noMovesYet(language),
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 17.sp,
+                            lineHeight = 23.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                                .testTag("move_history_empty")
+                                .semantics { traversalIndex = 1f }
+                        )
+                    } else {
+                        val lastMove = moveHistory.last()
+                        val lastSideLabel = ChessStrings.colorName(lastMove.piece.color, language)
+                            .replaceFirstChar { it.uppercase() }
+                        val lastEntryText = if (language == AppLanguage.HINDI) {
+                            "${moveHistory.size}. $lastSideLabel। ${ChessStrings.formatMoveHistoryEntry(lastMove, language)}"
+                        } else {
+                            "${moveHistory.size}. $lastSideLabel. ${ChessStrings.formatMoveHistoryEntry(lastMove, language)}"
+                        }
+
+                        Text(
+                            text = lastMoveHeading,
+                            color = HighContrastPalette.AccentGold,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("move_history_last_heading")
+                                .semantics {
+                                    heading()
+                                    traversalIndex = 1f
+                                }
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = HighContrastPalette.SurfaceElevated,
+                            border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("move_history_last_move")
+                                .semantics(mergeDescendants = true) { traversalIndex = 2f }
+                        ) {
+                            Text(
+                                text = lastEntryText,
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 17.sp,
+                                lineHeight = 23.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            )
+                        }
+
+                        Text(
+                            text = allMovesHeading,
+                            color = HighContrastPalette.AccentCyan,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .testTag("move_history_all_heading")
+                                .semantics {
+                                    heading()
+                                    traversalIndex = 3f
+                                }
+                        )
+
+                        moveHistory.forEachIndexed { index, move ->
+                            val sideLabel = ChessStrings.colorName(move.piece.color, language)
+                                .replaceFirstChar { it.uppercase() }
+                            val entryText = if (language == AppLanguage.HINDI) {
+                                "${index + 1}. $sideLabel। ${ChessStrings.formatMoveHistoryEntry(move, language)}"
+                            } else {
+                                "${index + 1}. $sideLabel. ${ChessStrings.formatMoveHistoryEntry(move, language)}"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = HighContrastPalette.Background,
+                                border = BorderStroke(1.5.dp, HighContrastPalette.Border),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("move_history_item_$index")
+                                    .semantics(mergeDescendants = true) {
+                                        traversalIndex = 4f + index
+                                    }
+                            ) {
+                                Text(
+                                    text = entryText,
+                                    color = HighContrastPalette.TextPrimary,
+                                    fontSize = 16.sp,
+                                    lineHeight = 22.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val closeIndex = if (moveHistory.isEmpty()) 2f else 4f + moveHistory.size
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("move_history_close")
+                        .semantics { traversalIndex = closeIndex }
+                ) {
+                    Text(
+                        text = "Close",
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoardPiecesDialog(
+    color: PieceColor,
+    gameState: ChessState,
+    language: AppLanguage,
+    onDismiss: () -> Unit
+) {
+    val title = if (color == PieceColor.WHITE) "White Pieces" else "Black Pieces"
+    val entries = remember(gameState, color) {
+        ChessStrings.listPiecesOnBoard(gameState, color)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
+    ) {
+        BackHandler(onBack = onDismiss)
+        val dialogWindowInfo = LocalWindowInfo.current
+        val headingFocus = remember { FocusRequester() }
+
+        LaunchedEffect(color, dialogWindowInfo.isWindowFocused) {
+            if (!dialogWindowInfo.isWindowFocused) return@LaunchedEffect
+            delay(180L)
+            try {
+                headingFocus.requestFocus()
+            } catch (_: Throwable) {
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = HighContrastPalette.Surface,
+            border = BorderStroke(
+                2.dp,
+                if (color == PieceColor.WHITE) HighContrastPalette.AccentGold else HighContrastPalette.AccentCyan
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .testTag(if (color == PieceColor.WHITE) "white_pieces_dialog" else "black_pieces_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+                    .semantics { isTraversalGroup = true },
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(headingFocus)
+                        .focusable()
+                        .testTag("piece_list_title")
+                        .semantics {
+                            heading()
+                            traversalIndex = 0f
+                        }
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    entries.forEachIndexed { index, (piece, square) ->
+                        val itemText = ChessStrings.formatPieceListEntry(piece, square, language)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = HighContrastPalette.SurfaceElevated,
+                            border = BorderStroke(1.5.dp, HighContrastPalette.Border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("piece_list_item_$index")
+                                .semantics(mergeDescendants = true) {
+                                    traversalIndex = 1f + index
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                PieceDisc(
+                                    piece = piece,
+                                    isCaptureHighlighted = false,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clearAndSetSemantics {}
+                                )
+                                Text(
+                                    text = itemText,
+                                    color = HighContrastPalette.TextPrimary,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("piece_list_close")
+                        .semantics { traversalIndex = 1f + entries.size }
+                ) {
+                    Text(
+                        text = "Close",
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
     }
 }
 

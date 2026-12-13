@@ -239,6 +239,7 @@ class SettingsStorage(context: Context) {
 object ChessStrings {
 
     private val HINDI_FILES = arrayOf("ए", "बी", "सी", "डी", "ई", "एफ़", "जी", "एच")
+    private val HINDI_RANKS = arrayOf("एक", "दो", "तीन", "चार", "पांच", "छह", "सात", "आठ")
 
     /** Returns true when a chess piece is grammatically feminine in Hindi (only the queen). */
     fun isFeminineHindi(type: PieceType): Boolean = type == PieceType.QUEEN
@@ -314,6 +315,10 @@ object ChessStrings {
         AppLanguage.HINDI -> "${HINDI_FILES[square.file]} ${square.rankNumber}"
         else -> square.toSpoken()
     }
+
+    /** Spoken Hindi square using Devanagari number words, e.g. A5 -> "ए पांच", E2 -> "ई दो". */
+    fun squareSpokenHindiWords(square: Square): String =
+        "${HINDI_FILES[square.file]} ${HINDI_RANKS[square.rank]}"
 
     fun difficultyName(difficulty: AiDifficulty, lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> when (difficulty) {
@@ -554,7 +559,7 @@ object ChessStrings {
         else -> "Hint. Move your ${piece.spokenName()} on ${from.toSpoken()}."
     }
 
-    /** Formats a live-game hint suggestion with Latin coordinates and the position-based future-tense reason. */
+    /** Formats a live-game suggestion with the position-based future-tense reason in English or Hindi. */
     fun liveGameHint(
         move: ChessMove,
         nextState: ChessState,
@@ -565,27 +570,28 @@ object ChessStrings {
         val toSq = move.to.toAlgebraic()
         return when (lang) {
             AppLanguage.HINDI -> {
+                val fromHi = squareSpokenHindiWords(move.from)
+                val toHi = squareSpokenHindiWords(move.to)
+                val trimmedReason = reason.trim()
                 val movePhrase = buildString {
                     when {
-                        move.isCastleKingSide -> append("राजा की तरफ़ कैसलिंग करें, राजा $fromSq से $toSq चलें")
-                        move.isCastleQueenSide -> append("रानी की तरफ़ कैसलिंग करें, राजा $fromSq से $toSq चलें")
-                        else -> append("${pieceTypeName(move.piece.type, lang)} $fromSq से $toSq चलें")
+                        move.isCastleKingSide -> append("राजा की तरफ़ कैसलिंग करें, राजा को $fromHi से $toHi पर चलें")
+                        move.isCastleQueenSide -> append("रानी की तरफ़ कैसलिंग करें, राजा को $fromHi से $toHi पर चलें")
+                        else -> append("${pieceTypeObliqueHindi(move.piece.type)} को $fromHi से $toHi पर चलें")
                     }
-                    if (move.capturedPiece != null) {
-                        append(", ${pieceNameObliqueHindi(move.capturedPiece)} को मारें")
+                    if (move.capturedPiece != null && !trimmedReason.contains("मार")) {
+                        append(" और ${pieceNameObliqueHindi(move.capturedPiece)} को मारें")
                         if (move.isEnPassant) append(" एन पासां से")
                     }
-                    if (move.promotion != null) {
-                        append(", ${pieceTypeName(move.promotion, lang)} बनाएं")
+                    if (move.promotion != null && !trimmedReason.contains("बन जाए")) {
+                        append(" और ${pieceTypeName(move.promotion, lang)} बनाएं")
                     }
-                    append("।")
                 }
-                val statusSuffix = when (nextState.status) {
-                    is GameStatus.Checkmate -> " शह और मात!"
-                    is GameStatus.Check -> " शह!"
-                    else -> ""
+                if (trimmedReason.startsWith("क्योंकि")) {
+                    "सुझाव। $movePhrase, $trimmedReason"
+                } else {
+                    "सुझाव। $movePhrase। $trimmedReason"
                 }
-                "सुझाव। $movePhrase$statusSuffix $reason"
             }
             else -> {
                 val movePhrase = buildString {
@@ -606,6 +612,93 @@ object ChessStrings {
                 "Suggestion. $movePhrase $reason"
             }
         }
+    }
+
+    /** Spoken/displayed empty-state text for Move History when no moves have been played yet. */
+    fun noMovesYet(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "अभी तक कोई चाल नहीं चली गई है।"
+        else -> "No moves have been played yet."
+    }
+
+    /**
+     * Formats one played move for Move History in past tense with the piece name and actual squares.
+     * English example: "Pawn moved from A5 to A6."
+     * Hindi example: "प्यादा ए पांच से ए छह पर चला।"
+     */
+    fun formatMoveHistoryEntry(move: ChessMove, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> {
+            val pieceLabel = pieceTypeName(move.piece.type, lang)
+            val fromHi = squareSpokenHindiWords(move.from)
+            val toHi = squareSpokenHindiWords(move.to)
+            val movedVerb = if (isFeminineHindi(move.piece.type)) "चली" else "चला"
+            buildString {
+                append("$pieceLabel $fromHi से $toHi पर $movedVerb")
+                when {
+                    move.isCastleKingSide -> append(", राजा की तरफ़ कैसलिंग की")
+                    move.isCastleQueenSide -> append(", रानी की तरफ़ कैसलिंग की")
+                }
+                if (move.capturedPiece != null) {
+                    append(", ${pieceNameObliqueHindi(move.capturedPiece)} को मारा")
+                    if (move.isEnPassant) append(" एन पासां से")
+                }
+                if (move.promotion != null) {
+                    val became = if (isFeminineHindi(move.promotion)) "बनी" else "बना"
+                    append(", ${pieceTypeName(move.promotion, lang)} $became")
+                }
+                append("।")
+            }
+        }
+        else -> {
+            val pieceLabel = move.piece.type.label.replaceFirstChar { it.uppercase() }
+            val fromSq = move.from.toAlgebraic().uppercase(Locale.ROOT)
+            val toSq = move.to.toAlgebraic().uppercase(Locale.ROOT)
+            buildString {
+                append("$pieceLabel moved from $fromSq to $toSq")
+                when {
+                    move.isCastleKingSide -> append(", castled kingside")
+                    move.isCastleQueenSide -> append(", castled queenside")
+                }
+                if (move.capturedPiece != null) {
+                    append(" and captured the ${move.capturedPiece.spokenName()}")
+                    if (move.isEnPassant) append(" en passant")
+                }
+                if (move.promotion != null) {
+                    append(" and promoted to a ${move.promotion.label}")
+                }
+                append(".")
+            }
+        }
+    }
+
+    /** Returns only the pieces of [color] still present on [state]'s board (excluding captured pieces). */
+    fun listPiecesOnBoard(state: ChessState, color: PieceColor): List<Pair<Piece, Square>> {
+        val result = mutableListOf<Pair<Piece, Square>>()
+        val order = listOf(
+            PieceType.KING,
+            PieceType.QUEEN,
+            PieceType.ROOK,
+            PieceType.BISHOP,
+            PieceType.KNIGHT,
+            PieceType.PAWN
+        )
+        for (type in order) {
+            for (file in 0..7) {
+                for (rank in 0..7) {
+                    val sq = Square(rank, file)
+                    val piece = state.pieceAt(sq)
+                    if (piece != null && piece.color == color && piece.type == type) {
+                        result.add(piece to sq)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /** Formats a single active piece and its current square for the White/Black Pieces TalkBack list. */
+    fun formatPieceListEntry(piece: Piece, square: Square, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "${pieceName(piece, lang)} ${squareSpokenHindiWords(square)} पर"
+        else -> "${pieceName(piece, lang).replaceFirstChar { it.uppercase() }} on ${square.toAlgebraic().uppercase(Locale.ROOT)}"
     }
 
     fun noHintAvailable(lang: AppLanguage): String = when (lang) {

@@ -83,7 +83,7 @@ object ChessMoveExplainer {
 
     /**
      * Returns the reason for a suggested move that has not been played yet.
-     * Uses future tense in English ("This will ...") so hints match upcoming moves.
+     * Uses future tense in both English and Hindi so suggestions describe the expected outcome.
      */
     fun explainHintReason(
         previousState: ChessState,
@@ -95,10 +95,11 @@ object ChessMoveExplainer {
         val enemyColor = moverColor.opposite()
         val movedPieceAfter = nextState.pieceAt(move.to) ?: move.piece
         val insight = analyzeMove(previousState, move, nextState, moverColor, enemyColor, movedPieceAfter)
-        if (lang == AppLanguage.HINDI) {
-            return buildReasonSentence(move, movedPieceAfter, moverColor, enemyColor, insight, lang)
+        return if (lang == AppLanguage.HINDI) {
+            buildHindiHintReasonSentence(move, movedPieceAfter, enemyColor, insight, lang)
+        } else {
+            buildEnglishHintReasonSentence(move, movedPieceAfter, enemyColor, insight, lang)
         }
-        return buildEnglishHintReasonSentence(move, movedPieceAfter, enemyColor, insight, lang)
     }
 
     private fun analyzeMove(
@@ -405,6 +406,82 @@ object ChessMoveExplainer {
                 "This will bring the $movedType into the game."
             ReasonKind.IMPROVE_POSITION ->
                 "This will improve the position of this $movedType."
+        }
+    }
+
+    private fun buildHindiHintReasonSentence(
+        move: ChessMove,
+        movedPieceAfter: Piece,
+        enemyColor: PieceColor,
+        insight: MoveInsight,
+        lang: AppLanguage
+    ): String {
+        val enemyOblique = ChessStrings.colorOblique(enemyColor, lang)
+        return when (insight.reason) {
+            ReasonKind.CHECKMATE ->
+                "क्योंकि इससे शह और मात हो जाएगी और आप खेल जीत जाएंगे।"
+            ReasonKind.ESCAPE_CHECK ->
+                if (move.piece.type == PieceType.KING) {
+                    "क्योंकि इससे राजा शह से बाहर निकल जाएगा।"
+                } else {
+                    "क्योंकि इससे राजा शह से बच जाएगा।"
+                }
+            ReasonKind.GIVE_CHECK ->
+                "क्योंकि इससे $enemyOblique राजा को शह लग जाएगी।"
+            ReasonKind.PROMOTION -> {
+                val promo = ChessStrings.pieceTypeName(move.promotion ?: PieceType.QUEEN, lang)
+                "क्योंकि इससे प्यादा मज़बूत $promo बन जाएगा।"
+            }
+            ReasonKind.CASTLING ->
+                "क्योंकि इससे राजा सुरक्षित हो जाएगा और हाथी खेल में आ जाएगा।"
+            ReasonKind.CAPTURE -> {
+                val capturedPiece = move.capturedPiece ?: Piece(enemyColor, PieceType.PAWN)
+                if (move.isEnPassant) {
+                    "क्योंकि इससे आप $enemyOblique प्यादे को एन पासां से मार देंगे।"
+                } else {
+                    "क्योंकि इससे आप ${ChessStrings.pieceNameObliqueHindi(capturedPiece)} को मार देंगे।"
+                }
+            }
+            ReasonKind.PIN -> {
+                val pinnedPiece = insight.pinnedPiece ?: Piece(enemyColor, PieceType.KNIGHT)
+                val pinVerb = if (ChessStrings.isFeminineHindi(pinnedPiece.type)) "हो जाएगी" else "हो जाएगा"
+                "क्योंकि इससे ${ChessStrings.pieceName(pinnedPiece, lang)} राजा के सामने पिन $pinVerb।"
+            }
+            ReasonKind.ESCAPE_ATTACK ->
+                if (ChessStrings.isFeminineHindi(movedPieceAfter.type)) {
+                    "क्योंकि इससे रानी ख़तरे से बाहर निकल जाएगी।"
+                } else {
+                    "क्योंकि इससे ${ChessStrings.pieceTypeName(movedPieceAfter.type, lang)} ख़तरे से बाहर निकल जाएगा।"
+                }
+            ReasonKind.ATTACK_PIECE -> {
+                val targetPiece = insight.targetPiece ?: Piece(enemyColor, PieceType.PAWN)
+                "क्योंकि इससे ${ChessStrings.pieceNameObliqueHindi(targetPiece)} पर हमला हो जाएगा।"
+            }
+            ReasonKind.DEFEND_PIECE -> {
+                val allyType = insight.allyPiece?.type ?: PieceType.PAWN
+                val allyPhrase = if (ChessStrings.isFeminineHindi(allyType)) {
+                    "ख़तरे में पड़ी रानी"
+                } else {
+                    "ख़तरे में पड़े ${ChessStrings.pieceTypeObliqueHindi(allyType)}"
+                }
+                "क्योंकि इससे $allyPhrase की रक्षा हो जाएगी।"
+            }
+            ReasonKind.OPEN_PATH -> {
+                val openedType = insight.openedPiece?.type ?: PieceType.BISHOP
+                "क्योंकि इससे ${ChessStrings.pieceTypeObliqueHindi(openedType)} के लिए रास्ता खुल जाएगा।"
+            }
+            ReasonKind.CONTROL_CENTRE ->
+                if (move.piece.type == PieceType.PAWN) {
+                    "क्योंकि इससे बीच में ज़्यादा जगह बन जाएगी।"
+                } else {
+                    "क्योंकि इससे बोर्ड के बीच पर नियंत्रण बन जाएगा।"
+                }
+            ReasonKind.DEVELOP_PIECE -> {
+                val comeVerb = if (ChessStrings.isFeminineHindi(movedPieceAfter.type)) "आ जाएगी" else "आ जाएगा"
+                "क्योंकि इससे ${ChessStrings.pieceTypeName(movedPieceAfter.type, lang)} खेल में आगे $comeVerb।"
+            }
+            ReasonKind.IMPROVE_POSITION ->
+                "क्योंकि इससे ${ChessStrings.pieceTypeObliqueHindi(movedPieceAfter.type)} की स्थिति बेहतर हो जाएगी।"
         }
     }
 

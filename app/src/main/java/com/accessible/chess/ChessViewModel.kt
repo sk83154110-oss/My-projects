@@ -105,6 +105,7 @@ data class ChessUiState(
     val legalMovesForSelection: List<ChessMove> = emptyList(),
     val pendingPromotion: PendingPromotion? = null,
     val history: List<ChessState> = emptyList(),
+    val moveHistory: List<ChessMove> = emptyList(),
     val isComputerThinking: Boolean = false,
     val isDemoRunning: Boolean = false,
     val isDemoPaused: Boolean = false,
@@ -932,6 +933,7 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 history = emptyList(),
+                moveHistory = emptyList(),
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
                 gameEndExplanation = "",
@@ -961,6 +963,7 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 history = emptyList(),
+                moveHistory = emptyList(),
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
                 gameEndExplanation = "",
@@ -1002,6 +1005,7 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 history = emptyList(),
+                moveHistory = emptyList(),
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
                 gameEndExplanation = "",
@@ -1051,6 +1055,7 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 history = emptyList(),
+                moveHistory = emptyList(),
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
                 gameEndExplanation = "",
@@ -1175,6 +1180,7 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 history = emptyList(),
+                moveHistory = emptyList(),
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
                 gameEndExplanation = "",
@@ -1486,6 +1492,7 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 history = remainingHistory,
+                moveHistory = current.moveHistory.take(remainingHistory.size),
                 isComputerThinking = false,
                 lastAnnouncement = message
             )
@@ -1587,6 +1594,7 @@ class ChessViewModel @JvmOverloads constructor(
                     legalMovesForSelection = emptyList(),
                     pendingPromotion = null,
                     history = it.history + state,
+                    moveHistory = it.moveHistory + move,
                     puzzleRemainingMoves = 0,
                     puzzleSolved = true,
                     solvedPuzzleIndices = it.solvedPuzzleIndices + it.puzzleIndex,
@@ -1605,6 +1613,7 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 history = it.history + state,
+                moveHistory = it.moveHistory + move,
                 isComputerThinking = true,
                 lastAnnouncement = goodMessage
             )
@@ -1627,6 +1636,7 @@ class ChessViewModel @JvmOverloads constructor(
                 it.copy(
                     gameState = afterReply,
                     history = it.history + nextState,
+                    moveHistory = it.moveHistory + reply,
                     puzzleRemainingMoves = 1,
                     isComputerThinking = false,
                     lastAnnouncement = replyMessage
@@ -1834,6 +1844,7 @@ class ChessViewModel @JvmOverloads constructor(
                 legalMovesForSelection = emptyList(),
                 pendingPromotion = null,
                 history = updatedHistory,
+                moveHistory = current.moveHistory + move,
                 gameEndExplanation = gameEndExplanation,
                 currentMoveExplanation = moveExplanation,
                 isComputerThinking = false,
