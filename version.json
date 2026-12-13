@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "1.8",
-  "whatsNew": "New game button removed from every screen.\nA sound preview now turns the background music off while it plays.\nEnglish voices limited to US, UK and India, matching the chosen variant.\nEnglish grammar and tense fixed in announcements.\nWhat's new now shown as a list, one change per swipe.",
+  "versionCode": 9,
+  "versionName": "1.9",
+  "whatsNew": "Game sound previews now play alongside background music without turning it off.\nAdded an independent On/Off switch for every game sound in Sound settings.\nPlay vs Computer now defaults to Easy and Computer vs Computer defaults to Level 1.\nAdded a Move delay setting under Move explanation (2 to 4 seconds, default 2.5 seconds).\nRenamed the Play vs Computer hint button to Show Suggestion with future-tense hints.\nAdded Move History, White Pieces, and Black Pieces lists during games.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
