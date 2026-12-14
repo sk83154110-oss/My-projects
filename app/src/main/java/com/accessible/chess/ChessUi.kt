@@ -52,7 +52,6 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -220,14 +219,12 @@ fun AccessibleChessApp(
     onReadMyPieces: () -> Unit,
     onPauseDemo: () -> Unit,
     onResumeDemo: () -> Unit,
-    onStopDemo: () -> Unit,
     onHint: () -> Unit,
     onGameHint: () -> Unit = {},
     onPreviousPuzzle: () -> Unit = {},
     onNextPuzzle: () -> Unit,
     onToggleMoveExplanation: (Boolean) -> Unit = {},
-    onToggleMoveAnnouncement: (Boolean) -> Unit = {},
-    onToggleMoveExplanationDetail: (Boolean) -> Unit = {},
+    onToggleMoveAndExplanation: (Boolean) -> Unit = {},
     onToggleTurnAnnouncement: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onUpdateNow: (String) -> Unit = {},
@@ -270,8 +267,7 @@ fun AccessibleChessApp(
             availableVoices = uiState.availableVoices,
             speechRate = uiState.speechRate,
             moveExplanationEnabled = uiState.moveExplanationEnabled,
-            moveAnnouncementEnabled = uiState.moveAnnouncementEnabled,
-            moveExplanationDetailEnabled = uiState.moveExplanationDetailEnabled,
+            moveAndExplanationEnabled = uiState.moveAndExplanationEnabled,
             turnAnnouncementEnabled = uiState.turnAnnouncementEnabled,
             isCheckingForUpdates = uiState.isCheckingForUpdates,
             onSelectLanguage = onSelectLanguage,
@@ -281,8 +277,7 @@ fun AccessibleChessApp(
             onPlaySample = onPlaySample,
             onOpenSoundSettings = onOpenSoundSettings,
             onToggleMoveExplanation = onToggleMoveExplanation,
-            onToggleMoveAnnouncement = onToggleMoveAnnouncement,
-            onToggleMoveExplanationDetail = onToggleMoveExplanationDetail,
+            onToggleMoveAndExplanation = onToggleMoveAndExplanation,
             onToggleTurnAnnouncement = onToggleTurnAnnouncement,
             onCheckForUpdates = onCheckForUpdates,
             onBack = onBackToStart
@@ -341,7 +336,6 @@ fun AccessibleChessApp(
             onReadMyPieces = onReadMyPieces,
             onPauseDemo = onPauseDemo,
             onResumeDemo = onResumeDemo,
-            onStopDemo = onStopDemo,
             onHint = onHint,
             onGameHint = onGameHint,
             onPreviousPuzzle = onPreviousPuzzle,
@@ -848,7 +842,7 @@ internal fun SelectableOptionButton(
 // ============================================================================
 
 @Composable
-private fun ChessBoardScreen(
+internal fun ChessBoardScreen(
     uiState: ChessUiState,
     onRequestLeaveGame: () -> Unit,
     onConfirmLeaveGame: () -> Unit,
@@ -862,7 +856,6 @@ private fun ChessBoardScreen(
     onReadMyPieces: () -> Unit,
     onPauseDemo: () -> Unit,
     onResumeDemo: () -> Unit,
-    onStopDemo: () -> Unit,
     onHint: () -> Unit,
     onGameHint: () -> Unit = {},
     onPreviousPuzzle: () -> Unit = {},
@@ -979,7 +972,6 @@ private fun ChessBoardScreen(
                             uiState = uiState,
                             onPauseDemo = onPauseDemo,
                             onResumeDemo = onResumeDemo,
-                            onStopDemo = onStopDemo,
                             onHint = onHint,
                             onPreviousPuzzle = onPreviousPuzzle,
                             onNextPuzzle = onNextPuzzle
@@ -1041,7 +1033,6 @@ private fun ChessBoardScreen(
                         uiState = uiState,
                         onPauseDemo = onPauseDemo,
                         onResumeDemo = onResumeDemo,
-                        onStopDemo = onStopDemo,
                         onHint = onHint,
                         onPreviousPuzzle = onPreviousPuzzle,
                         onNextPuzzle = onNextPuzzle,
@@ -1536,7 +1527,6 @@ private fun ModeSpecificControls(
     uiState: ChessUiState,
     onPauseDemo: () -> Unit,
     onResumeDemo: () -> Unit,
-    onStopDemo: () -> Unit,
     onHint: () -> Unit,
     onPreviousPuzzle: () -> Unit,
     onNextPuzzle: () -> Unit,
@@ -1573,17 +1563,6 @@ private fun ModeSpecificControls(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                ControlActionButton(
-                    label = "Stop demo",
-                    icon = Icons.Rounded.Stop,
-                    onClick = onStopDemo,
-                    enabled = uiState.isDemoRunning || uiState.isDemoPaused,
-                    containerColor = HighContrastPalette.AccentDanger,
-                    contentColor = HighContrastPalette.TextPrimary,
-                    borderColor = HighContrastPalette.AccentDanger,
-                    tag = "control_stop_demo",
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
         is GameMode.Puzzles -> {

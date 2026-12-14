@@ -1817,8 +1817,7 @@ class ChessUpgradeTest {
 
             // Helper to run 1 live demo move with specific switch states and capture its AudioFeedbackEvent.
             suspend fun runSingleMove(
-                moveOn: Boolean,
-                detailOn: Boolean,
+                moveAndExplOn: Boolean,
                 turnOn: Boolean
             ): Pair<ChessViewModel, AudioFeedbackEvent> {
                 val vm = ChessViewModel(
@@ -1829,8 +1828,7 @@ class ChessUpgradeTest {
                 )
                 vm.onLanguageUpdated(lang, activeVoiceName = null, supportsHindi = isHi)
                 vm.setMoveExplanationEnabled(true)
-                vm.setMoveAnnouncementEnabled(moveOn)
-                vm.setMoveExplanationDetailEnabled(detailOn)
+                vm.setMoveAndExplanationEnabled(moveAndExplOn)
                 vm.setTurnAnnouncementEnabled(turnOn)
 
                 val captured = mutableListOf<AudioFeedbackEvent>()
@@ -1839,7 +1837,6 @@ class ChessUpgradeTest {
                 vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
                 advanceTimeBy(60L)
                 runCurrent()
-                // Second emitted event (index 1) is move 1 (index 0 is GAME_START).
                 val moveEvent = captured.last { it.cue != SoundCue.Event(SoundEvent.GAME_START) }
                 vm.stopDemo()
                 advanceUntilIdle()
@@ -1847,53 +1844,43 @@ class ChessUpgradeTest {
                 return vm to moveEvent
             }
 
-            // A. Move announcement ONLY
-            val (_, moveOnly) = runSingleMove(moveOn = true, detailOn = false, turnOn = false)
-            assertTrue("Move announcement should be spoken ($lang): ${moveOnly.speech}", moveOnly.speech.isNotBlank())
+            // A. Move and explanation ON, Turn announcement ON -> move + detail (no repetition) + turn
+            val (_, bothOn) = runSingleMove(moveAndExplOn = true, turnOn = true)
+            assertTrue("Move announcement should be spoken ($lang): ${bothOn.speech}", bothOn.speech.isNotBlank())
             if (isHi) {
-                assertTrue("Hindi move announcement should include पर गया/गई: ${moveOnly.speech}",
-                    moveOnly.speech.contains("पर गया") || moveOnly.speech.contains("पर गई"))
+                assertTrue("Hindi move announcement should include पर गया/गई: ${bothOn.speech}",
+                    bothOn.speech.contains("पर गया") || bothOn.speech.contains("पर गई"))
             } else {
-                assertTrue("English move announcement should include moved from: ${moveOnly.speech}",
-                    moveOnly.speech.contains("moved from") || moveOnly.speech.contains("castled"))
+                assertTrue("English move announcement should include moved from: ${bothOn.speech}",
+                    bothOn.speech.contains("moved from") || bothOn.speech.contains("castled"))
             }
-            assertNull("Detail must be omitted when off ($lang)", moveOnly.followUpSpeech)
-            assertNull("Turn must be omitted when off ($lang)", moveOnly.trailingSpeech)
-            assertNotNull("Must wait on move announcement completion ($lang)", moveOnly.completionId)
-
-            // B. Move explanation detail ONLY (must NOT repeat move announcement or say whose turn is next)
-            val (_, detailOnly) = runSingleMove(moveOn = false, detailOn = true, turnOn = false)
-            assertEquals("Move announcement must be blank when off ($lang)", "", detailOnly.speech)
-            val detail = detailOnly.followUpSpeech
-            assertNotNull("Detail must be spoken when on ($lang)", detail)
+            val detail = bothOn.followUpSpeech
+            assertNotNull("Explanation detail must be spoken when merged switch is on ($lang)", detail)
             assertFalse("Detail must NOT repeat move announcement ($lang): $detail",
                 detail!!.contains("moved from") || detail.contains("पर गया") || detail.contains("पर गई"))
             assertFalse("Detail must NOT announce next turn ($lang): $detail",
                 detail.contains("to move") || detail.contains("की चाल है"))
-            assertNull("Turn must be omitted when off ($lang)", detailOnly.trailingSpeech)
-            assertNotNull("Must wait on detail completion ($lang)", detailOnly.completionId)
+            assertEquals(if (isHi) "अब काले की चाल है।" else "Black to move.", bothOn.trailingSpeech)
+            assertNotNull("Must wait on last spoken part completion ($lang)", bothOn.completionId)
 
-            // C. Turn announcement ONLY
-            val (_, turnOnly) = runSingleMove(moveOn = false, detailOn = false, turnOn = true)
-            assertEquals("", turnOnly.speech)
-            assertNull(turnOnly.followUpSpeech)
+            // B. Move and explanation ON, Turn announcement OFF -> move + detail, NO turn
+            val (_, moveAndExplOnly) = runSingleMove(moveAndExplOn = true, turnOn = false)
+            assertTrue(moveAndExplOnly.speech.isNotBlank())
+            assertNotNull(moveAndExplOnly.followUpSpeech)
+            assertNull("Turn must be omitted when off ($lang)", moveAndExplOnly.trailingSpeech)
+            assertNotNull("Must wait on explanation completion ($lang)", moveAndExplOnly.completionId)
+
+            // C. Move and explanation OFF, Turn announcement ON -> skips optional move/detail, speaks turn only
+            val (_, turnOnly) = runSingleMove(moveAndExplOn = false, turnOn = true)
+            assertEquals("Optional move speech skipped on ordinary opening move ($lang)", "", turnOnly.speech)
+            assertNull("Explanation skipped when merged switch is off ($lang)", turnOnly.followUpSpeech)
             assertEquals(
                 if (isHi) "अब काले की चाल है।" else "Black to move.",
                 turnOnly.trailingSpeech
             )
             assertNotNull("Must wait on turn completion ($lang)", turnOnly.completionId)
 
-            // D. First switch OFF, explanation detail + turn ON
-            val (_, detailAndTurn) = runSingleMove(moveOn = false, detailOn = true, turnOn = true)
-            assertEquals("", detailAndTurn.speech)
-            assertNotNull(detailAndTurn.followUpSpeech)
-            assertEquals(
-                if (isHi) "अब काले की चाल है।" else "Black to move.",
-                detailAndTurn.trailingSpeech
-            )
-            assertNotNull(detailAndTurn.completionId)
-
-            // E. All three switches OFF -> nothing to speak, completionId == null, uses explanation-off fast pacing!
+            // D. Both switches OFF -> ordinary moves have no speech, completionId == null, uses fast pacing
             val silentVm = ChessViewModel(
                 computeDispatcher = testDispatcher,
                 aiDelayMs = 0L,
@@ -1902,8 +1889,7 @@ class ChessUpgradeTest {
             )
             silentVm.onLanguageUpdated(lang, activeVoiceName = null, supportsHindi = isHi)
             silentVm.setMoveExplanationEnabled(true)
-            silentVm.setMoveAnnouncementEnabled(false)
-            silentVm.setMoveExplanationDetailEnabled(false)
+            silentVm.setMoveAndExplanationEnabled(false)
             silentVm.setTurnAnnouncementEnabled(false)
 
             val silentEvents = mutableListOf<AudioFeedbackEvent>()
@@ -1916,11 +1902,11 @@ class ChessUpgradeTest {
             silentVm.stopDemo()
             advanceUntilIdle()
 
-            assertTrue("With all 3 parts off, demo should advance using explanation-off pacing ($lang)",
+            assertTrue("With both switches off, demo should advance using explanation-off pacing ($lang)",
                 silentVm.uiState.value.history.size >= 2)
             val silentMoveEvents = silentEvents.filter { it.cue != SoundCue.Event(SoundEvent.GAME_START) }
             assertTrue("Expected silent move events", silentMoveEvents.isNotEmpty())
-            assertTrue("No speech parts or completionId when all 3 are off ($lang)",
+            assertTrue("No speech parts or completionId on ordinary moves when both are off ($lang)",
                 silentMoveEvents.all {
                     it.speech.isEmpty() && it.followUpSpeech == null && it.trailingSpeech == null && it.completionId == null
                 }
@@ -1953,28 +1939,27 @@ class ChessUpgradeTest {
             speechCompletionTimeoutMs = 5000L
         )
         // Configure custom sub-switch combination, then toggle main Move explanation OFF and back ON.
-        vm.setMoveAnnouncementEnabled(false)
-        vm.setMoveExplanationDetailEnabled(true)
-        vm.setTurnAnnouncementEnabled(false)
+        vm.setMoveAndExplanationEnabled(false)
+        vm.setTurnAnnouncementEnabled(true)
 
         vm.setMoveExplanationEnabled(false)
         // Sub-switch values stay saved without resetting!
         assertFalse(vm.uiState.value.moveExplanationEnabled)
-        assertFalse(vm.uiState.value.moveAnnouncementEnabled)
-        assertTrue(vm.uiState.value.moveExplanationDetailEnabled)
-        assertFalse(vm.uiState.value.turnAnnouncementEnabled)
+        assertFalse(vm.uiState.value.moveAndExplanationEnabled)
+        assertTrue(vm.uiState.value.turnAnnouncementEnabled)
 
         vm.setMoveExplanationEnabled(true)
         assertTrue(vm.uiState.value.moveExplanationEnabled)
-        assertFalse(vm.uiState.value.moveAnnouncementEnabled)
-        assertTrue(vm.uiState.value.moveExplanationDetailEnabled)
-        assertFalse(vm.uiState.value.turnAnnouncementEnabled)
+        assertFalse(vm.uiState.value.moveAndExplanationEnabled)
+        assertTrue(vm.uiState.value.turnAnnouncementEnabled)
 
         // Pausing during speech must prevent the next move even if speech completion callback fires.
         val events = mutableListOf<AudioFeedbackEvent>()
         val job = launch { vm.audioEvents.collect { events.add(it) } }
+        runCurrent()
         vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
         advanceTimeBy(60L)
+        runCurrent()
         assertEquals(1, vm.uiState.value.history.size)
         val move1CompletionId = events.last { it.completionId != null }.completionId!!
 
@@ -1998,6 +1983,259 @@ class ChessUpgradeTest {
         vm.stopDemo()
         advanceUntilIdle()
         job.cancel()
+    }
+
+    @Test
+    fun pinsAndCastlingAreAnnouncedOnceInHindiAndEnglishAcrossModesAndWhenMergedSwitchOff() = runTest(testDispatcher) {
+        fun countOccurrences(text: String, needle: String): Int {
+            var count = 0
+            var idx = text.indexOf(needle)
+            while (idx >= 0) {
+                count++
+                idx = text.indexOf(needle, idx + needle.length)
+            }
+            return count
+        }
+
+        // 1. Direct pin detection & announcements for both colors (and feminine queen in Hindi),
+        //    plus verifying a persistent pin is NOT announced again on later moves.
+        // Black played ...d6 so d7 is empty and Bb5 pins Nc6 directly against Ke8.
+        val beforeWhitePin = ChessEngine.fromFen("r1bqkbnr/ppp2ppp/2np4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 4")
+        val bb5 = ChessEngine.legalMovesFrom(beforeWhitePin, sq("f1")).first { it.to == sq("b5") }
+        val afterWhitePin = ChessEngine.applyMove(beforeWhitePin, bb5)
+        val whiteNewlyPinned = ChessEngine.findNewlyPinnedPieces(beforeWhitePin, afterWhitePin, bb5)
+        assertEquals(1, whiteNewlyPinned.size)
+        assertEquals(Piece(PieceColor.BLACK, PieceType.KNIGHT), whiteNewlyPinned.first().piece)
+        assertEquals(sq("c6"), whiteNewlyPinned.first().square)
+
+        val enWhitePinAnn = ChessEngine.formatMoveAnnouncement(bb5, afterWhitePin, AppLanguage.ENGLISH_US, includeTurnSuffix = true, newlyPinned = whiteNewlyPinned)
+        assertTrue("EN pin announcement must name pinned piece and square: $enWhitePinAnn",
+            enWhitePinAnn.contains("Pin! Black knight on c 6 is pinned to the king."))
+        assertTrue(enWhitePinAnn.endsWith("Black to move."))
+        assertEquals(1, countOccurrences(enWhitePinAnn, "Pin!"))
+
+        val hiWhitePinAnn = ChessEngine.formatMoveAnnouncement(bb5, afterWhitePin, AppLanguage.HINDI, includeTurnSuffix = true, newlyPinned = whiteNewlyPinned)
+        assertTrue("HI pin announcement must name pinned piece and square: $hiWhitePinAnn",
+            hiWhitePinAnn.contains("पिन! काला घोड़ा सी छह पर राजा के सामने पिन हो गया है।"))
+        assertTrue(hiWhitePinAnn.endsWith("अब काले की चाल है।"))
+        assertEquals(1, countOccurrences(hiWhitePinAnn, "पिन!"))
+
+        // Later move while the pin on c6 stays in place (a7 -> a6): MUST NOT announce the same pin again!
+        val a6Move = ChessEngine.legalMovesFrom(afterWhitePin, sq("a7")).first { it.to == sq("a6") }
+        val afterA6 = ChessEngine.applyMove(afterWhitePin, a6Move)
+        val repeatedPinned = ChessEngine.findNewlyPinnedPieces(afterWhitePin, afterA6, a6Move)
+        assertTrue("Existing pin still in place must NOT be reported again", repeatedPinned.isEmpty())
+        val enAfterA6 = ChessEngine.formatMoveAnnouncement(a6Move, afterA6, AppLanguage.ENGLISH_US, newlyPinned = repeatedPinned)
+        val hiAfterA6 = ChessEngine.formatMoveAnnouncement(a6Move, afterA6, AppLanguage.HINDI, newlyPinned = repeatedPinned)
+        assertFalse(enAfterA6.contains("Pin!"))
+        assertFalse(hiAfterA6.contains("पिन!"))
+
+        // Black pinning a White piece (Bb4 pinning White knight on c3 to king on e1 with d2 empty).
+        val beforeBlackPin = ChessEngine.fromFen("rnbqkbnr/pppp1ppp/8/4p3/4P3/2NP4/PPP2PPP/R1BQKBNR b KQkq - 0 3")
+        val bb4 = ChessEngine.legalMovesFrom(beforeBlackPin, sq("f8")).first { it.to == sq("b4") }
+        val afterBlackPin = ChessEngine.applyMove(beforeBlackPin, bb4)
+        val blackNewlyPinned = ChessEngine.findNewlyPinnedPieces(beforeBlackPin, afterBlackPin, bb4)
+        assertEquals(listOf(PinnedPieceInfo(Piece(PieceColor.WHITE, PieceType.KNIGHT), sq("c3"))), blackNewlyPinned)
+        assertTrue(ChessStrings.formatPinAnnouncement(blackNewlyPinned, AppLanguage.ENGLISH_US)
+            .contains("Pin! White knight on c 3 is pinned to the king."))
+        assertTrue(ChessStrings.formatPinAnnouncement(blackNewlyPinned, AppLanguage.HINDI)
+            .contains("पिन! सफ़ेद घोड़ा सी तीन पर राजा के सामने पिन हो गया है।"))
+
+        // Feminine Hindi piece (Black queen pinned on d7) uses feminine verb "हो गई है".
+        val beforeQueenPin = ChessEngine.fromFen("3k4/3q4/8/8/8/8/8/R3K3 w - - 0 1")
+        val rd1 = ChessEngine.legalMovesFrom(beforeQueenPin, sq("a1")).first { it.to == sq("d1") }
+        val afterQueenPin = ChessEngine.applyMove(beforeQueenPin, rd1)
+        val queenPinned = ChessEngine.findNewlyPinnedPieces(beforeQueenPin, afterQueenPin, rd1)
+        assertEquals("पिन! काली रानी डी सात पर राजा के सामने पिन हो गई है।",
+            ChessStrings.formatPinAnnouncement(queenPinned, AppLanguage.HINDI))
+
+        // 2. Kingside & queenside castling for both colors in English & Hindi — spoken ONCE whether optional speech is ON or OFF.
+        val castleStateWhite = ChessEngine.fromFen("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1")
+        val whiteOO = ChessEngine.legalMovesFrom(castleStateWhite, sq("e1")).first { it.isCastleKingSide }
+        val whiteOOO = ChessEngine.legalMovesFrom(castleStateWhite, sq("e1")).first { it.isCastleQueenSide }
+        val castleStateBlack = ChessEngine.fromFen("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R b KQkq - 0 1")
+        val blackOO = ChessEngine.legalMovesFrom(castleStateBlack, sq("e8")).first { it.isCastleKingSide }
+        val blackOOO = ChessEngine.legalMovesFrom(castleStateBlack, sq("e8")).first { it.isCastleQueenSide }
+
+        for (lang in listOf(AppLanguage.ENGLISH_US, AppLanguage.HINDI)) {
+            val isHi = lang == AppLanguage.HINDI
+            val castleWord = if (isHi) "कैसलिंग" else "castled"
+
+            // Move & explanation ON (uses existing move announcement; must speak castling exactly ONCE)
+            val wOOOn = ChessEngine.formatMoveAnnouncement(whiteOO, ChessEngine.applyMove(castleStateWhite, whiteOO), lang, includeTurnSuffix = false)
+            val wOOOOn = ChessEngine.formatMoveAnnouncement(whiteOOO, ChessEngine.applyMove(castleStateWhite, whiteOOO), lang, includeTurnSuffix = false)
+            val bOOOn = ChessEngine.formatMoveAnnouncement(blackOO, ChessEngine.applyMove(castleStateBlack, blackOO), lang, includeTurnSuffix = false)
+            val bOOOOn = ChessEngine.formatMoveAnnouncement(blackOOO, ChessEngine.applyMove(castleStateBlack, blackOOO), lang, includeTurnSuffix = false)
+            assertEquals(1, countOccurrences(wOOOn, castleWord))
+            assertEquals(1, countOccurrences(wOOOOn, castleWord))
+            assertEquals(1, countOccurrences(bOOOn, castleWord))
+            assertEquals(1, countOccurrences(bOOOOn, castleWord))
+
+            // Move & explanation OFF (mandatory event announcement; STILL speaks castling ONCE with color + side)
+            val wOOOff = ChessStrings.formatMandatoryEventAnnouncement(whiteOO, ChessEngine.applyMove(castleStateWhite, whiteOO), emptyList(), lang)
+            val wOOOOff = ChessStrings.formatMandatoryEventAnnouncement(whiteOOO, ChessEngine.applyMove(castleStateWhite, whiteOOO), emptyList(), lang)
+            val bOOOff = ChessStrings.formatMandatoryEventAnnouncement(blackOO, ChessEngine.applyMove(castleStateBlack, blackOO), emptyList(), lang)
+            val bOOOOff = ChessStrings.formatMandatoryEventAnnouncement(blackOOO, ChessEngine.applyMove(castleStateBlack, blackOOO), emptyList(), lang)
+
+            if (isHi) {
+                assertEquals("सफ़ेद ने राजा की तरफ़ कैसलिंग की।", wOOOff)
+                assertEquals("सफ़ेद ने रानी की तरफ़ कैसलिंग की।", wOOOOff)
+                assertEquals("काले ने राजा की तरफ़ कैसलिंग की।", bOOOff)
+                assertEquals("काले ने रानी की तरफ़ कैसलिंग की।", bOOOOff)
+            } else {
+                assertEquals("White castled kingside.", wOOOff)
+                assertEquals("White castled queenside.", wOOOOff)
+                assertEquals("Black castled kingside.", bOOOff)
+                assertEquals("Black castled queenside.", bOOOOff)
+            }
+            assertEquals(1, countOccurrences(wOOOff, castleWord))
+            assertEquals(1, countOccurrences(bOOOOff, castleWord))
+
+            // Newly created pin when merged switch is OFF -> still audible!
+            val pinOff = ChessStrings.formatMandatoryEventAnnouncement(bb5, afterWhitePin, whiteNewlyPinned, lang)
+            assertTrue("Pin must remain audible when merged switch is off ($lang): $pinOff",
+                pinOff.contains(if (isHi) "पिन! काला घोड़ा सी छह पर राजा के सामने पिन हो गया है।" else "Pin! Black knight on c 6 is pinned to the king."))
+
+            // Check & Checkmate remain audible and unchanged when merged switch is OFF!
+            val checkBefore = ChessEngine.fromFen("4k3/8/8/8/8/8/8/4K2R w - - 0 1")
+            val checkMove = ChessEngine.legalMovesFrom(checkBefore, sq("h1")).first { it.to == sq("h8") }
+            val checkOff = ChessStrings.formatMandatoryEventAnnouncement(checkMove, ChessEngine.applyMove(checkBefore, checkMove), emptyList(), lang)
+            assertEquals(if (isHi) "शह!" else "Check!", checkOff)
+
+            val mateBefore = ChessEngine.fromFen("6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1")
+            val mateMove = ChessEngine.legalMovesFrom(mateBefore, sq("e1")).first { it.to == sq("e8") }
+            val mateOff = ChessStrings.formatMandatoryEventAnnouncement(mateMove, ChessEngine.applyMove(mateBefore, mateMove), emptyList(), lang)
+            assertEquals(if (isHi) "शह और मात! सफ़ेद जीता।" else "Checkmate! White won.", mateOff)
+        }
+
+        // 3. End-to-end Two Players mode: Ruy Lopez pin (1. e4 e5 2. Nf3 Nc6 3. Bb5 a6)
+        //    announces pin on move 3 and does NOT repeat it on move 3...a6.
+        for (lang in listOf(AppLanguage.ENGLISH_US, AppLanguage.HINDI)) {
+            val isHi = lang == AppLanguage.HINDI
+            val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L)
+            vm.onLanguageUpdated(lang, activeVoiceName = null, supportsHindi = isHi)
+            val events = mutableListOf<AudioFeedbackEvent>()
+            val job = launch { vm.audioEvents.collect { events.add(it) } }
+            runCurrent()
+
+            vm.startTwoPlayerGame()
+            runCurrent()
+
+            fun play(from: String, to: String): AudioFeedbackEvent {
+                vm.onSquareTapped(sq(from))
+                vm.onSquareTapped(sq(to))
+                runCurrent()
+                return events.last()
+            }
+
+            play("e2", "e4")
+            play("e7", "e5")
+            play("g1", "f3")
+            play("d7", "d6")
+            play("b1", "c3")
+            play("b8", "c6")
+            val pinEvent = play("f1", "b5")
+            assertEquals(SoundCue.Event(SoundEvent.PIN), pinEvent.cue)
+            assertTrue("Two Players must announce newly created pin ($lang): ${pinEvent.speech}",
+                pinEvent.speech.contains(if (isHi) "पिन! काला घोड़ा सी छह पर राजा के सामने पिन हो गया है।" else "Pin! Black knight on c 6 is pinned to the king."))
+
+            val nextEvent = play("a7", "a6")
+            assertFalse("Two Players must NOT repeat existing pin on later move ($lang): ${nextEvent.speech}",
+                nextEvent.speech.contains(if (isHi) "पिन!" else "Pin!"))
+            job.cancel()
+        }
+
+        // 4. End-to-end Computer vs Computer (Demo) with Move and explanation OFF:
+        //    paused manual castling and pin moves MUST still announce castling/pin once and preserve sound effects.
+        for (lang in listOf(AppLanguage.ENGLISH_US, AppLanguage.HINDI)) {
+            val isHi = lang == AppLanguage.HINDI
+            val vm = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 50L,
+                awaitSpeechCompletionInDemo = true
+            )
+            vm.onLanguageUpdated(lang, activeVoiceName = null, supportsHindi = isHi)
+            vm.setMoveExplanationEnabled(true)
+            vm.setMoveAndExplanationEnabled(false)
+            vm.setTurnAnnouncementEnabled(false)
+
+            val events = mutableListOf<AudioFeedbackEvent>()
+            val job = launch { vm.audioEvents.collect { events.add(it) } }
+            runCurrent()
+
+            // Start demo, pause immediately, and play manual opening leading to White kingside castling.
+            vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+            vm.pauseDemo()
+            runCurrent()
+
+            // Build a quick sequence via Two Players -> no, test directly in Demo mode by playing e2e4, e7e5, Nf3, Nc6, Bc4, Bc5, O-O.
+            fun playDemoManual(from: String, to: String): AudioFeedbackEvent {
+                vm.onSquareTapped(sq(from))
+                vm.onSquareTapped(sq(to))
+                runCurrent()
+                return events.last()
+            }
+
+            playDemoManual("e2", "e4")
+            playDemoManual("e7", "e5")
+            playDemoManual("g1", "f3")
+            playDemoManual("d7", "d6")
+            playDemoManual("b1", "c3")
+            playDemoManual("b8", "c6")
+            val pinDemoEvent = playDemoManual("f1", "b5")
+            assertEquals(SoundCue.Event(SoundEvent.PIN), pinDemoEvent.cue)
+            assertEquals(
+                if (isHi) "पिन! काला घोड़ा सी छह पर राजा के सामने पिन हो गया है।" else "Pin! Black knight on c 6 is pinned to the king.",
+                pinDemoEvent.speech
+            )
+            assertNull("Optional explanation must stay skipped when merged switch is off", pinDemoEvent.followUpSpeech)
+            assertNull("Turn announcement stays off", pinDemoEvent.trailingSpeech)
+            assertNotNull("Must wait for mandatory pin announcement completion", pinDemoEvent.completionId)
+
+            // Black plays a7-a6 while c6 is still pinned -> no speech and no repeated pin!
+            val stillPinnedEvent = playDemoManual("a7", "a6")
+            assertEquals("", stillPinnedEvent.speech)
+            assertNull(stillPinnedEvent.completionId)
+
+            // Now White castles kingside (e1 -> g1): castling is spoken ONCE even with merged switch OFF!
+            val castleDemoEvent = playDemoManual("e1", "g1")
+            assertEquals(SoundCue.Event(SoundEvent.CASTLING), castleDemoEvent.cue)
+            assertEquals(
+                if (isHi) "सफ़ेद ने राजा की तरफ़ कैसलिंग की।" else "White castled kingside.",
+                castleDemoEvent.speech
+            )
+            assertNull(castleDemoEvent.followUpSpeech)
+            assertNotNull("Must wait for mandatory castling announcement completion", castleDemoEvent.completionId)
+
+            vm.stopDemo()
+            advanceUntilIdle()
+            job.cancel()
+        }
+
+        // 5. Puzzles mode: a winning castling checkmate puzzle announces castling once and preserves checkmate.
+        val castleMatePuzzle = ChessPuzzle(
+            id = 999,
+            title = "Castling Mate Test",
+            mateIn = 1,
+            fen = "4rkr1/4p1pp/4P3/8/8/8/8/4K2R w K - 0 1",
+            keyFrom = "e1",
+            keyTo = "g1"
+        )
+        val puzVm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L)
+        val puzEvents = mutableListOf<AudioFeedbackEvent>()
+        val puzJob = launch { puzVm.audioEvents.collect { puzEvents.add(it) } }
+        runCurrent()
+        puzVm.startRandomPuzzleSession(customSession = listOf(castleMatePuzzle))
+        runCurrent()
+        puzVm.onSquareTapped(sq("e1"))
+        puzVm.onSquareTapped(sq("g1"))
+        runCurrent()
+        val puzSpeech = puzEvents.last().speech
+        assertTrue("Puzzle castling checkmate must announce castling and checkmate: $puzSpeech",
+            puzSpeech.contains("White castled kingside") && puzSpeech.contains("Checkmate!"))
+        assertEquals(1, countOccurrences(puzSpeech, "castled"))
+        puzJob.cancel()
     }
 
     @Test

@@ -194,18 +194,26 @@ class SettingsStorage(context: Context) {
         prefs.edit().putBoolean(KEY_MOVE_EXPLANATION, enabled).apply()
     }
 
-    /** Independent switch for speaking the move announcement part (defaults to ON). */
-    fun loadMoveAnnouncementEnabled(): Boolean = prefs.getBoolean(KEY_MOVE_ANNOUNCEMENT, true)
-
-    fun saveMoveAnnouncementEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_MOVE_ANNOUNCEMENT, enabled).apply()
+    /**
+     * Merged switch for speaking the move and its explanation (defaults to ON for new installs).
+     * Migrates existing installs: OFF only when both previous switches were OFF; ON if either was ON.
+     */
+    fun loadMoveAndExplanationEnabled(): Boolean {
+        if (prefs.contains(KEY_MOVE_AND_EXPLANATION)) {
+            return prefs.getBoolean(KEY_MOVE_AND_EXPLANATION, true)
+        }
+        val hasLegacyMove = prefs.contains(KEY_LEGACY_MOVE_ANNOUNCEMENT)
+        val hasLegacyDetail = prefs.contains(KEY_LEGACY_MOVE_EXPLANATION_DETAIL)
+        if (!hasLegacyMove && !hasLegacyDetail) {
+            return true
+        }
+        val legacyMove = prefs.getBoolean(KEY_LEGACY_MOVE_ANNOUNCEMENT, true)
+        val legacyDetail = prefs.getBoolean(KEY_LEGACY_MOVE_EXPLANATION_DETAIL, true)
+        return legacyMove || legacyDetail
     }
 
-    /** Independent switch for speaking the move explanation detail part (defaults to ON). */
-    fun loadMoveExplanationDetailEnabled(): Boolean = prefs.getBoolean(KEY_MOVE_EXPLANATION_DETAIL, true)
-
-    fun saveMoveExplanationDetailEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_MOVE_EXPLANATION_DETAIL, enabled).apply()
+    fun saveMoveAndExplanationEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOVE_AND_EXPLANATION, enabled).apply()
     }
 
     /** Independent switch for speaking whose turn is next (defaults to ON). */
@@ -287,8 +295,9 @@ class SettingsStorage(context: Context) {
         private const val KEY_ENGINE_PACKAGE = "tts_engine_package"
         private const val KEY_VOICE_NAME = "tts_voice_name"
         private const val KEY_MOVE_EXPLANATION = "move_explanation_enabled"
-        private const val KEY_MOVE_ANNOUNCEMENT = "move_announcement_enabled"
-        private const val KEY_MOVE_EXPLANATION_DETAIL = "move_explanation_detail_enabled"
+        private const val KEY_MOVE_AND_EXPLANATION = "move_and_explanation_enabled"
+        private const val KEY_LEGACY_MOVE_ANNOUNCEMENT = "move_announcement_enabled"
+        private const val KEY_LEGACY_MOVE_EXPLANATION_DETAIL = "move_explanation_detail_enabled"
         private const val KEY_TURN_ANNOUNCEMENT = "turn_announcement_enabled"
         private const val KEY_SPEECH_RATE = "speech_rate"
         private const val KEY_BG_MUSIC_ENABLED = "bg_music_enabled"
@@ -783,14 +792,89 @@ object ChessStrings {
         }
     }
 
+    /** Short castling event announcement used when optional move speech is off. */
+    fun formatCastlingAnnouncement(move: ChessMove, lang: AppLanguage): String = when {
+        move.isCastleKingSide -> when (lang) {
+            AppLanguage.HINDI -> "${colorOblique(move.piece.color, lang)} ने राजा की तरफ़ कैसलिंग की।"
+            else -> "${move.piece.color.capitalized()} castled kingside."
+        }
+        move.isCastleQueenSide -> when (lang) {
+            AppLanguage.HINDI -> "${colorOblique(move.piece.color, lang)} ने रानी की तरफ़ कैसलिंग की।"
+            else -> "${move.piece.color.capitalized()} castled queenside."
+        }
+        else -> ""
+    }
+
+    /** Spoken announcement for one or more pieces newly pinned against their king. */
+    fun formatPinAnnouncement(
+        newlyPinned: List<PinnedPieceInfo>,
+        lang: AppLanguage
+    ): String {
+        if (newlyPinned.isEmpty()) return ""
+        return when (lang) {
+            AppLanguage.HINDI -> {
+                val details = newlyPinned.joinToString(" ") { info ->
+                    val verb = if (isFeminineHindi(info.piece.type)) "हो गई है" else "हो गया है"
+                    "${pieceName(info.piece, lang)} ${squareSpokenHindiWords(info.square)} पर राजा के सामने पिन $verb।"
+                }
+                "पिन! $details"
+            }
+            else -> {
+                val details = newlyPinned.joinToString(" ") { info ->
+                    val pieceLabel = pieceName(info.piece, lang).replaceFirstChar { it.uppercase() }
+                    "$pieceLabel on ${info.square.toSpoken()} is pinned to the king."
+                }
+                "Pin! $details"
+            }
+        }
+    }
+
+    /** Status-only event phrase (check, checkmate, stalemate, or draw; empty when active). */
+    fun formatStatusPhrase(nextState: ChessState, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> when (val status = nextState.status) {
+            is GameStatus.Checkmate -> "शह और मात! ${colorName(status.winner, lang)} जीता।"
+            is GameStatus.Stalemate -> "स्टेलमेट। खेल बराबरी पर छूटा।"
+            is GameStatus.DrawInsufficientMaterial -> "अपर्याप्त मोहरों के कारण ड्रॉ।"
+            is GameStatus.DrawFiftyMove -> "पचास चाल नियम से ड्रॉ।"
+            is GameStatus.Check -> "शह!"
+            is GameStatus.Active -> ""
+        }
+        else -> when (val status = nextState.status) {
+            is GameStatus.Checkmate -> "Checkmate! ${status.winner.capitalized()} won."
+            is GameStatus.Stalemate -> "Stalemate. The game ended in a draw."
+            is GameStatus.DrawInsufficientMaterial -> "Draw by insufficient material."
+            is GameStatus.DrawFiftyMove -> "Draw by the fifty move rule."
+            is GameStatus.Check -> "Check!"
+            is GameStatus.Active -> ""
+        }
+    }
+
+    /**
+     * Mandatory game-event announcements (castling, check/checkmate/draw, and newly created pins)
+     * spoken even when optional move and explanation speech is turned off.
+     */
+    fun formatMandatoryEventAnnouncement(
+        move: ChessMove,
+        nextState: ChessState,
+        newlyPinned: List<PinnedPieceInfo>,
+        lang: AppLanguage
+    ): String {
+        return listOf(
+            formatCastlingAnnouncement(move, lang),
+            formatStatusPhrase(nextState, lang),
+            formatPinAnnouncement(newlyPinned, lang)
+        ).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
     fun formatMoveAnnouncement(
         move: ChessMove,
         nextState: ChessState,
         lang: AppLanguage,
-        includeTurnSuffix: Boolean = true
-    ): String = when (lang) {
-        AppLanguage.HINDI -> {
-            val movePhrase = buildString {
+        includeTurnSuffix: Boolean = true,
+        newlyPinned: List<PinnedPieceInfo> = emptyList()
+    ): String {
+        val movePhrase = when (lang) {
+            AppLanguage.HINDI -> buildString {
                 val actor = pieceName(move.piece, lang)
                 val fromSq = squareSpokenHindiWords(move.from)
                 val toSq = squareSpokenHindiWords(move.to)
@@ -813,26 +897,7 @@ object ChessStrings {
                 }
                 append("।")
             }
-            val statusPhrase = when (val status = nextState.status) {
-                is GameStatus.Checkmate -> "शह और मात! ${colorName(status.winner, lang)} जीता।"
-                is GameStatus.Stalemate -> "स्टेलमेट। खेल बराबरी पर छूटा।"
-                is GameStatus.DrawInsufficientMaterial -> "अपर्याप्त मोहरों के कारण ड्रॉ।"
-                is GameStatus.DrawFiftyMove -> "पचास चाल नियम से ड्रॉ।"
-                is GameStatus.Check -> if (includeTurnSuffix) {
-                    "शह! ${turnToMove(nextState.turn, lang)}"
-                } else {
-                    "शह!"
-                }
-                is GameStatus.Active -> if (includeTurnSuffix) {
-                    turnToMove(nextState.turn, lang)
-                } else {
-                    ""
-                }
-            }
-            if (statusPhrase.isNotEmpty()) "$movePhrase $statusPhrase" else movePhrase
-        }
-        else -> {
-            val movePhrase = buildString {
+            else -> buildString {
                 val actor = move.piece.spokenName().replaceFirstChar { it.uppercase() }
                 when {
                     move.isCastleKingSide ->
@@ -851,24 +916,17 @@ object ChessStrings {
                 }
                 append(".")
             }
-            val statusPhrase = when (val status = nextState.status) {
-                is GameStatus.Checkmate -> "Checkmate! ${status.winner.capitalized()} won."
-                is GameStatus.Stalemate -> "Stalemate. The game ended in a draw."
-                is GameStatus.DrawInsufficientMaterial -> "Draw by insufficient material."
-                is GameStatus.DrawFiftyMove -> "Draw by the fifty move rule."
-                is GameStatus.Check -> if (includeTurnSuffix) {
-                    "Check! ${nextState.turn.capitalized()} to move."
-                } else {
-                    "Check!"
-                }
-                is GameStatus.Active -> if (includeTurnSuffix) {
-                    "${nextState.turn.capitalized()} to move."
-                } else {
-                    ""
-                }
-            }
-            if (statusPhrase.isNotEmpty()) "$movePhrase $statusPhrase" else movePhrase
         }
+        val statusPhrase = formatStatusPhrase(nextState, lang)
+        val pinPhrase = formatPinAnnouncement(newlyPinned, lang)
+        val turnPhrase = if (includeTurnSuffix && !nextState.status.isGameOver) {
+            turnToMove(nextState.turn, lang)
+        } else {
+            ""
+        }
+        return listOf(movePhrase, statusPhrase, pinPhrase, turnPhrase)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
     }
 
     fun describePiecesForColor(state: ChessState, color: PieceColor, lang: AppLanguage): String {

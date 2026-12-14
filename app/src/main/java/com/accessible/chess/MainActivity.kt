@@ -53,8 +53,7 @@ class MainActivity : ComponentActivity() {
         val savedSoundEnabled = settingsStorage.loadSoundEnabledStates()
         val savedCustomSounds = settingsStorage.loadCustomSounds()
         val savedMoveExplanation = settingsStorage.loadMoveExplanationEnabled()
-        val savedMoveAnnouncement = settingsStorage.loadMoveAnnouncementEnabled()
-        val savedMoveExplanationDetail = settingsStorage.loadMoveExplanationDetailEnabled()
+        val savedMoveAndExplanation = settingsStorage.loadMoveAndExplanationEnabled()
         val savedTurnAnnouncement = settingsStorage.loadTurnAnnouncementEnabled()
         val savedSpeechRate = settingsStorage.loadSpeechRate()
         val savedBgMusicTracks = settingsStorage.loadBackgroundMusicTracks()
@@ -70,8 +69,7 @@ class MainActivity : ComponentActivity() {
             soundEnabled = savedSoundEnabled,
             customSounds = savedCustomSounds,
             moveExplanationEnabled = savedMoveExplanation,
-            moveAnnouncementEnabled = savedMoveAnnouncement,
-            moveExplanationDetailEnabled = savedMoveExplanationDetail,
+            moveAndExplanationEnabled = savedMoveAndExplanation,
             turnAnnouncementEnabled = savedTurnAnnouncement,
             speechRate = savedSpeechRate,
             bgMusicTracks = savedBgMusicTracks,
@@ -400,7 +398,6 @@ class MainActivity : ComponentActivity() {
                     onReadMyPieces = viewModel::onReadMyPieces,
                     onPauseDemo = viewModel::pauseDemo,
                     onResumeDemo = viewModel::resumeDemo,
-                    onStopDemo = viewModel::stopDemo,
                     onHint = viewModel::requestPuzzleHint,
                     onGameHint = viewModel::requestGameHint,
                     onPreviousPuzzle = viewModel::previousPuzzle,
@@ -409,13 +406,9 @@ class MainActivity : ComponentActivity() {
                         settingsStorage.saveMoveExplanationEnabled(enabled)
                         viewModel.setMoveExplanationEnabled(enabled)
                     },
-                    onToggleMoveAnnouncement = { enabled ->
-                        settingsStorage.saveMoveAnnouncementEnabled(enabled)
-                        viewModel.setMoveAnnouncementEnabled(enabled)
-                    },
-                    onToggleMoveExplanationDetail = { enabled ->
-                        settingsStorage.saveMoveExplanationDetailEnabled(enabled)
-                        viewModel.setMoveExplanationDetailEnabled(enabled)
+                    onToggleMoveAndExplanation = { enabled ->
+                        settingsStorage.saveMoveAndExplanationEnabled(enabled)
+                        viewModel.setMoveAndExplanationEnabled(enabled)
                     },
                     onToggleTurnAnnouncement = { enabled ->
                         settingsStorage.saveTurnAnnouncementEnabled(enabled)

@@ -121,8 +121,7 @@ data class ChessUiState(
     val solvedPuzzleIndices: Set<Int> = emptySet(),
     val lastAnnouncement: String = "",
     val moveExplanationEnabled: Boolean = true,
-    val moveAnnouncementEnabled: Boolean = true,
-    val moveExplanationDetailEnabled: Boolean = true,
+    val moveAndExplanationEnabled: Boolean = true,
     val turnAnnouncementEnabled: Boolean = true,
     val speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
     val currentMoveExplanation: String = "",
@@ -228,16 +227,11 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Toggles the Move announcement spoken part independently (persisted by MainActivity). */
-    fun setMoveAnnouncementEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(moveAnnouncementEnabled = enabled) }
-    }
-
-    /** Toggles the Move explanation detail spoken part independently (persisted by MainActivity). */
-    fun setMoveExplanationDetailEnabled(enabled: Boolean) {
+    /** Toggles the merged Move and explanation spoken part independently (persisted by MainActivity). */
+    fun setMoveAndExplanationEnabled(enabled: Boolean) {
         _uiState.update {
             it.copy(
-                moveExplanationDetailEnabled = enabled,
+                moveAndExplanationEnabled = enabled,
                 currentMoveExplanation = if (enabled) it.currentMoveExplanation else ""
             )
         }
@@ -321,8 +315,7 @@ class ChessViewModel @JvmOverloads constructor(
         customSounds: Map<SoundEvent, List<CustomSoundEntry>> = emptyMap(),
         soundEnabled: Map<SoundEvent, Boolean> = emptyMap(),
         moveExplanationEnabled: Boolean = true,
-        moveAnnouncementEnabled: Boolean = true,
-        moveExplanationDetailEnabled: Boolean = true,
+        moveAndExplanationEnabled: Boolean = true,
         turnAnnouncementEnabled: Boolean = true,
         speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
         bgMusicTracks: List<CustomSoundEntry> = emptyList(),
@@ -360,8 +353,7 @@ class ChessViewModel @JvmOverloads constructor(
                 soundEnabled = normalizedEnabled,
                 customSounds = normalizedCustom,
                 moveExplanationEnabled = moveExplanationEnabled,
-                moveAnnouncementEnabled = moveAnnouncementEnabled,
-                moveExplanationDetailEnabled = moveExplanationDetailEnabled,
+                moveAndExplanationEnabled = moveAndExplanationEnabled,
                 turnAnnouncementEnabled = turnAnnouncementEnabled,
                 speechRate = normalizedSpeechRate,
                 bgMusicTracks = bgMusicTracks,
@@ -1649,7 +1641,13 @@ class ChessViewModel @JvmOverloads constructor(
         }
 
         val nextState = ChessEngine.applyMove(state, move)
-        val baseAnnouncement = ChessEngine.formatMoveAnnouncement(move, nextState, lang)
+        val newlyPinned = ChessEngine.findNewlyPinnedPieces(state, nextState, move)
+        val baseAnnouncement = ChessEngine.formatMoveAnnouncement(
+            move = move,
+            nextState = nextState,
+            lang = lang,
+            newlyPinned = newlyPinned
+        )
         val cue = soundCueForMove(state, move, nextState, current.mode)
 
         if (nextState.status is GameStatus.Checkmate) {
@@ -1697,7 +1695,8 @@ class ChessViewModel @JvmOverloads constructor(
                 return@launch
             }
             val afterReply = ChessEngine.applyMove(nextState, reply)
-            val replyMessage = "${ChessEngine.formatMoveAnnouncement(reply, afterReply, lang)} ${ChessStrings.puzzleFindCheckmateSuffix(lang)}"
+            val replyNewlyPinned = ChessEngine.findNewlyPinnedPieces(nextState, afterReply, reply)
+            val replyMessage = "${ChessEngine.formatMoveAnnouncement(reply, afterReply, lang, newlyPinned = replyNewlyPinned)} ${ChessStrings.puzzleFindCheckmateSuffix(lang)}"
             val replyCue = soundCueForMove(nextState, reply, afterReply, _uiState.value.mode)
             _uiState.update {
                 it.copy(
@@ -1879,15 +1878,17 @@ class ChessViewModel @JvmOverloads constructor(
         val previousState = current.gameState
         val nextState = ChessEngine.applyMove(previousState, move)
         val updatedHistory = current.history + previousState
+        val newlyPinned = ChessEngine.findNewlyPinnedPieces(previousState, nextState, move)
         val shouldExplainMove = current.mode is GameMode.Demo && current.moveExplanationEnabled
 
         val announcement = if (shouldExplainMove) {
-            if (current.moveAnnouncementEnabled) {
+            if (current.moveAndExplanationEnabled) {
                 val baseAnnouncement = ChessEngine.formatMoveAnnouncement(
                     move = move,
                     nextState = nextState,
                     lang = lang,
-                    includeTurnSuffix = false
+                    includeTurnSuffix = false,
+                    newlyPinned = newlyPinned
                 )
                 if (!extraAnnouncementSuffix.isNullOrBlank()) {
                     "$baseAnnouncement $extraAnnouncementSuffix"
@@ -1895,14 +1896,22 @@ class ChessViewModel @JvmOverloads constructor(
                     baseAnnouncement
                 }
             } else {
-                ""
+                // Keep mandatory game events (castling, check/checkmate/draw, and newly created pins)
+                // audible even when optional move and explanation speech is off.
+                ChessStrings.formatMandatoryEventAnnouncement(
+                    move = move,
+                    nextState = nextState,
+                    newlyPinned = newlyPinned,
+                    lang = lang
+                )
             }
         } else {
             val baseAnnouncement = ChessEngine.formatMoveAnnouncement(
                 move = move,
                 nextState = nextState,
                 lang = lang,
-                includeTurnSuffix = true
+                includeTurnSuffix = true,
+                newlyPinned = newlyPinned
             )
             if (!extraAnnouncementSuffix.isNullOrBlank()) {
                 "$baseAnnouncement $extraAnnouncementSuffix"
@@ -1916,7 +1925,7 @@ class ChessViewModel @JvmOverloads constructor(
         } else {
             ""
         }
-        val moveExplanation = if (shouldExplainMove && current.moveExplanationDetailEnabled) {
+        val moveExplanation = if (shouldExplainMove && current.moveAndExplanationEnabled) {
             ChessMoveExplainer.explainMoveDetail(previousState, move, nextState, lang)
         } else {
             ""

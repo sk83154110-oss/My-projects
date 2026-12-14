@@ -28,6 +28,9 @@ data class Piece(val color: PieceColor, val type: PieceType) {
     fun spokenName(): String = "${color.label} ${type.label}"
 }
 
+/** A piece currently pinned against its own king and the square it stands on. */
+data class PinnedPieceInfo(val piece: Piece, val square: Square)
+
 /** Board coordinate: rank 0..7 corresponds to chess ranks 1..8, file 0..7 to files a..h. */
 data class Square(val rank: Int, val file: Int) {
     val index: Int get() = rank * 8 + file
@@ -325,8 +328,9 @@ object ChessEngine {
         move: ChessMove,
         nextState: ChessState,
         lang: AppLanguage = AppLanguage.ENGLISH_US,
-        includeTurnSuffix: Boolean = true
-    ): String = ChessStrings.formatMoveAnnouncement(move, nextState, lang, includeTurnSuffix)
+        includeTurnSuffix: Boolean = true,
+        newlyPinned: List<PinnedPieceInfo> = emptyList()
+    ): String = ChessStrings.formatMoveAnnouncement(move, nextState, lang, includeTurnSuffix, newlyPinned)
 
     /** Formats all remaining pieces for one color into short spoken sentences. */
     fun describePiecesForColor(
@@ -660,6 +664,40 @@ object ChessEngine {
     }
 
     /**
+     * Returns all pieces that became newly pinned against their own king by the move from
+     * [previousState] to [nextState], using [findPinnedSquares]. Already-pinned pieces that remain
+     * pinned (including a pinned piece sliding along its own pin ray) are not returned again.
+     */
+    fun findNewlyPinnedPieces(
+        previousState: ChessState,
+        nextState: ChessState,
+        move: ChessMove? = null
+    ): List<PinnedPieceInfo> {
+        val newlyPinned = mutableListOf<PinnedPieceInfo>()
+        val colorOrder = if (move != null) {
+            listOf(move.piece.color.opposite(), move.piece.color)
+        } else {
+            PieceColor.entries.toList()
+        }
+        for (color in colorOrder) {
+            val prevPinned = findPinnedSquares(previousState.board, color)
+            val nextPinned = findPinnedSquares(nextState.board, color)
+            for (sq in nextPinned.sortedWith(compareBy<Square> { it.file }.thenBy { it.rank })) {
+                // Sliding an already-pinned piece along its own pin ray is not a newly created pin.
+                if (move != null && sq == move.to && move.from in prevPinned) {
+                    continue
+                }
+                val pieceNow = nextState.pieceAt(sq) ?: continue
+                val pieceBefore = previousState.pieceAt(sq)
+                if (sq !in prevPinned || pieceNow != pieceBefore) {
+                    newlyPinned.add(PinnedPieceInfo(piece = pieceNow, square = sq))
+                }
+            }
+        }
+        return newlyPinned
+    }
+
+    /**
      * Returns true if the move from [previousState] to [nextState] caused at least one piece
      * to become newly pinned against its own king.
      */
@@ -667,24 +705,7 @@ object ChessEngine {
         previousState: ChessState,
         nextState: ChessState,
         move: ChessMove? = null
-    ): Boolean {
-        for (color in PieceColor.entries) {
-            val prevPinned = findPinnedSquares(previousState.board, color)
-            val nextPinned = findPinnedSquares(nextState.board, color)
-            for (sq in nextPinned) {
-                // Sliding an already-pinned piece along its own pin ray is not a newly created pin.
-                if (move != null && sq == move.to && move.from in prevPinned) {
-                    continue
-                }
-                val pieceNow = nextState.pieceAt(sq)
-                val pieceBefore = previousState.pieceAt(sq)
-                if (sq !in prevPinned || pieceNow != pieceBefore) {
-                    return true
-                }
-            }
-        }
-        return false
-    }
+    ): Boolean = findNewlyPinnedPieces(previousState, nextState, move).isNotEmpty()
 
     /** Evaluates checkmate, stalemate, insufficient material, fifty-move draw, check, or active. */
     fun evaluateStatus(state: ChessState): GameStatus {

@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -38,35 +39,61 @@ class SettingsAccessibilityRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun settingsStoragePersistsSpeechRateAndThreeSpokenPartSwitches() {
+    fun settingsStoragePersistsSpeechRateAndMigratesLegacyMoveSwitchesCleanly() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("accessible_chess_settings", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val fresh = SettingsStorage(context)
+        // Fresh install defaults
+        assertEquals(1.0f, fresh.loadSpeechRate(), 0.0001f)
+        assertTrue(fresh.loadMoveAndExplanationEnabled())
+        assertTrue(fresh.loadTurnAnnouncementEnabled())
+
+        // Migration 1: existing install with BOTH legacy switches OFF -> merged is OFF; Turn stays untouched.
+        prefs.edit().clear()
+            .putBoolean("move_announcement_enabled", false)
+            .putBoolean("move_explanation_detail_enabled", false)
+            .putBoolean("turn_announcement_enabled", false)
+            .commit()
+        assertFalse(SettingsStorage(context).loadMoveAndExplanationEnabled())
+        assertFalse(SettingsStorage(context).loadTurnAnnouncementEnabled())
+
+        // Migration 2: existing install with ONLY move announcement ON -> merged is ON.
+        prefs.edit().clear()
+            .putBoolean("move_announcement_enabled", true)
+            .putBoolean("move_explanation_detail_enabled", false)
+            .putBoolean("turn_announcement_enabled", true)
+            .commit()
+        assertTrue(SettingsStorage(context).loadMoveAndExplanationEnabled())
+        assertTrue(SettingsStorage(context).loadTurnAnnouncementEnabled())
+
+        // Migration 3: existing install with ONLY explanation detail ON -> merged is ON.
+        prefs.edit().clear()
+            .putBoolean("move_announcement_enabled", false)
+            .putBoolean("move_explanation_detail_enabled", true)
+            .putBoolean("turn_announcement_enabled", false)
+            .commit()
+        assertTrue(SettingsStorage(context).loadMoveAndExplanationEnabled())
+        assertFalse(SettingsStorage(context).loadTurnAnnouncementEnabled())
+
+        // Saving new merged switch persists across restart and overrides legacy keys.
         val storage = SettingsStorage(context)
-
-        // Defaults
-        assertEquals(1.0f, storage.loadSpeechRate(), 0.0001f)
-        assertTrue(storage.loadMoveAnnouncementEnabled())
-        assertTrue(storage.loadMoveExplanationDetailEnabled())
-        assertTrue(storage.loadTurnAnnouncementEnabled())
-
-        // Save new values and reload from a fresh SettingsStorage instance (simulating app restart).
         storage.saveSpeechRate(1.6f)
-        storage.saveMoveAnnouncementEnabled(false)
-        storage.saveMoveExplanationDetailEnabled(true)
-        storage.saveTurnAnnouncementEnabled(false)
+        storage.saveMoveAndExplanationEnabled(false)
+        storage.saveTurnAnnouncementEnabled(true)
 
         val reloaded = SettingsStorage(context)
         assertEquals(1.6f, reloaded.loadSpeechRate(), 0.0001f)
-        assertFalse(reloaded.loadMoveAnnouncementEnabled())
-        assertTrue(reloaded.loadMoveExplanationDetailEnabled())
-        assertFalse(reloaded.loadTurnAnnouncementEnabled())
+        assertFalse(reloaded.loadMoveAndExplanationEnabled())
+        assertTrue(reloaded.loadTurnAnnouncementEnabled())
     }
 
     @Test
-    fun settingsScreenHasVoiceSpeechRatePlaySampleSwipeOrderAndIndependentSwitches() {
+    fun settingsScreenHasVoiceSpeechRatePlaySampleSwipeOrderAndTwoMergedSwitches() {
         var speechRate by mutableFloatStateOf(1.0f)
         var moveExplanation by mutableStateOf(true)
-        var moveAnnouncement by mutableStateOf(true)
-        var moveDetail by mutableStateOf(true)
+        var moveAndExplanation by mutableStateOf(true)
         var turnAnnouncement by mutableStateOf(true)
         var samplePlayedAtRate: Float? = null
 
@@ -79,8 +106,7 @@ class SettingsAccessibilityRobolectricTest {
                 availableVoices = listOf(TtsVoiceOption("en-us-1", "English US · Voice 1", "en-US", false)),
                 speechRate = speechRate,
                 moveExplanationEnabled = moveExplanation,
-                moveAnnouncementEnabled = moveAnnouncement,
-                moveExplanationDetailEnabled = moveDetail,
+                moveAndExplanationEnabled = moveAndExplanation,
                 turnAnnouncementEnabled = turnAnnouncement,
                 onSelectLanguage = {},
                 onSelectEngine = {},
@@ -89,20 +115,22 @@ class SettingsAccessibilityRobolectricTest {
                 onPlaySample = { samplePlayedAtRate = speechRate },
                 onOpenSoundSettings = {},
                 onToggleMoveExplanation = { moveExplanation = it },
-                onToggleMoveAnnouncement = { moveAnnouncement = it },
-                onToggleMoveExplanationDetail = { moveDetail = it },
+                onToggleMoveAndExplanation = { moveAndExplanation = it },
                 onToggleTurnAnnouncement = { turnAnnouncement = it },
                 onBack = {}
             )
         }
         composeRule.waitForIdle()
 
-        // 1. Move delay dropdown is completely removed.
+        // 1. Move delay and old split switches are completely removed.
         composeRule.onNodeWithTag("settings_move_delay_dropdown").assertDoesNotExist()
         composeRule.onNodeWithText("Move delay").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_move_announcement_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_move_explanation_detail_switch").assertDoesNotExist()
+        composeRule.onNodeWithText("Move announcement").assertDoesNotExist()
+        composeRule.onNodeWithText("Move explanation detail").assertDoesNotExist()
 
         // 2. Verify TalkBack traversal order: Voice dropdown -> Speech rate slider -> Play sample
-        // with NO separate heading or extra value focus stop between them!
         val focusableTags = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         val voiceIdx = focusableTags.indexOf("settings_voice_dropdown")
         val sliderIdx = focusableTags.indexOf("settings_speech_rate_slider")
@@ -128,45 +156,120 @@ class SettingsAccessibilityRobolectricTest {
             sliderNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
         )
 
-        // Play sample uses the updated speech rate.
         composeRule.onNodeWithTag("settings_play_sample").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1.4f, samplePlayedAtRate ?: -1f, 0.0001f)
 
-        // 4. Verify the 3 independent switches appear below Move explanation with Role.Switch and preserve state when hidden.
-        val moveAnnSwitch = composeRule.onNodeWithTag("settings_move_announcement_switch")
-        val detailSwitch = composeRule.onNodeWithTag("settings_move_explanation_detail_switch")
+        // 4. Verify the 2 switches below Move explanation: "Move and explanation" and "Turn announcement".
+        val mergedSwitch = composeRule.onNodeWithTag("settings_move_and_explanation_switch")
         val turnSwitch = composeRule.onNodeWithTag("settings_turn_announcement_switch")
 
-        moveAnnSwitch.performScrollTo().assertIsOn()
-        detailSwitch.performScrollTo().assertIsOn()
+        mergedSwitch.performScrollTo().assertIsOn()
         turnSwitch.performScrollTo().assertIsOn()
-        assertEquals(Role.Switch, moveAnnSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
-        assertEquals(Role.Switch, detailSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+        assertEquals(Role.Switch, mergedSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
         assertEquals(Role.Switch, turnSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+        assertTrue(
+            mergedSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+                ?.any { it.text == "Move and explanation" } == true
+        )
 
-        // Turn Move announcement OFF, then turn Move explanation OFF -> all 3 hide without resetting!
-        moveAnnSwitch.performScrollTo().performClick()
+        // Turn Move and explanation OFF, then turn Move explanation OFF -> both hide without resetting!
+        mergedSwitch.performScrollTo().performClick()
         composeRule.waitForIdle()
-        assertFalse(moveAnnouncement)
-        moveAnnSwitch.assertIsOff()
+        assertFalse(moveAndExplanation)
+        mergedSwitch.assertIsOff()
 
         composeRule.onNodeWithTag("settings_move_explanation_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(moveExplanation)
-        moveAnnSwitch.assertDoesNotExist()
-        detailSwitch.assertDoesNotExist()
+        mergedSwitch.assertDoesNotExist()
         turnSwitch.assertDoesNotExist()
-        assertFalse("Saved Move announcement value must NOT reset when hidden", moveAnnouncement)
-        assertTrue(moveDetail)
-        assertTrue(turnAnnouncement)
+        assertFalse("Saved Move and explanation value must NOT reset when hidden", moveAndExplanation)
+        assertTrue("Saved Turn announcement value must NOT reset when hidden", turnAnnouncement)
 
-        // Turn Move explanation back ON -> all 3 reappear with their saved values!
+        // Turn Move explanation back ON -> both reappear with their saved values!
         composeRule.onNodeWithTag("settings_move_explanation_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
-        moveAnnSwitch.performScrollTo().assertIsOff()
-        detailSwitch.performScrollTo().assertIsOn()
+        mergedSwitch.performScrollTo().assertIsOff()
         turnSwitch.performScrollTo().assertIsOn()
+    }
+
+    @Test
+    fun computerVsComputerRemovesStopDemoFromUiAndTalkBackWhileKeepingPauseResumeAndLeaveGame() {
+        var uiState by mutableStateOf(
+            ChessUiState(
+                screen = AppScreen.Board,
+                mode = GameMode.Demo(level = 2, userSide = PieceColor.WHITE),
+                isDemoRunning = true,
+                isDemoPaused = false,
+                showLeaveConfirmDialog = false
+            )
+        )
+        var leftGame = false
+
+        composeRule.setContent {
+            ChessBoardScreen(
+                uiState = uiState,
+                onRequestLeaveGame = { uiState = uiState.copy(showLeaveConfirmDialog = true) },
+                onConfirmLeaveGame = {
+                    leftGame = true
+                    uiState = uiState.copy(showLeaveConfirmDialog = false)
+                },
+                onCancelLeaveGame = { uiState = uiState.copy(showLeaveConfirmDialog = false) },
+                onBackToStart = { leftGame = true },
+                onSquareTap = {},
+                onPromotionSelected = {},
+                onPromotionCanceled = {},
+                onUndo = {},
+                onRepeat = {},
+                onReadMyPieces = {},
+                onPauseDemo = { uiState = uiState.copy(isDemoRunning = false, isDemoPaused = true) },
+                onResumeDemo = { uiState = uiState.copy(isDemoRunning = true, isDemoPaused = false) },
+                onHint = {},
+                onGameHint = {},
+                onPreviousPuzzle = {},
+                onNextPuzzle = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Stop Demo must NOT exist in the UI or TalkBack focus stops.
+        composeRule.onNodeWithTag("control_stop_demo").assertDoesNotExist()
+        composeRule.onNodeWithText("Stop demo").assertDoesNotExist()
+        val runningStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        assertFalse("Stop demo tag must not be reachable via TalkBack: $runningStops",
+            runningStops.any { it.contains("stop_demo", ignoreCase = true) || it.contains("Stop demo", ignoreCase = true) })
+        assertTrue("Pause demo must be reachable via TalkBack", "control_pause_demo" in runningStops)
+
+        // 2. Pause Demo -> switches to Resume Demo, still no Stop Demo!
+        composeRule.onNodeWithTag("control_pause_demo").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(uiState.isDemoPaused)
+        assertFalse(uiState.isDemoRunning)
+        composeRule.onNodeWithTag("control_stop_demo").assertDoesNotExist()
+        composeRule.onNodeWithTag("control_resume_demo").performScrollTo().assertIsDisplayed()
+
+        // 3. Resume Demo -> resumes running cleanly.
+        composeRule.onNodeWithTag("control_resume_demo").performClick()
+        composeRule.waitForIdle()
+        assertTrue(uiState.isDemoRunning)
+        assertFalse(uiState.isDemoPaused)
+        composeRule.onNodeWithTag("control_pause_demo").performScrollTo().assertIsDisplayed()
+
+        // 4. Menu opens leave-game dialog; No cancels and Yes confirms leaving.
+        composeRule.onNodeWithTag("control_menu").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(uiState.showLeaveConfirmDialog)
+        composeRule.onNodeWithTag("leave_confirm_no").performClick()
+        composeRule.waitForIdle()
+        assertFalse(uiState.showLeaveConfirmDialog)
+        assertFalse(leftGame)
+
+        composeRule.onNodeWithTag("control_menu").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("leave_confirm_yes").performClick()
+        composeRule.waitForIdle()
+        assertTrue(leftGame)
     }
 
     /** Collects TalkBack-reachable semantic nodes in pre-order traversal, returning testTag or text/desc label. */

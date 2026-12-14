@@ -91,8 +91,7 @@ internal fun SettingsScreen(
     availableVoices: List<TtsVoiceOption>,
     speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
     moveExplanationEnabled: Boolean = true,
-    moveAnnouncementEnabled: Boolean = true,
-    moveExplanationDetailEnabled: Boolean = true,
+    moveAndExplanationEnabled: Boolean = true,
     turnAnnouncementEnabled: Boolean = true,
     isCheckingForUpdates: Boolean = false,
     onSelectLanguage: (AppLanguage) -> Unit,
@@ -102,8 +101,7 @@ internal fun SettingsScreen(
     onPlaySample: () -> Unit,
     onOpenSoundSettings: () -> Unit,
     onToggleMoveExplanation: (Boolean) -> Unit = {},
-    onToggleMoveAnnouncement: (Boolean) -> Unit = {},
-    onToggleMoveExplanationDetail: (Boolean) -> Unit = {},
+    onToggleMoveAndExplanation: (Boolean) -> Unit = {},
     onToggleTurnAnnouncement: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
@@ -361,19 +359,14 @@ internal fun SettingsScreen(
                     onCheckedChange = onToggleMoveExplanation
                 )
 
-                // Independent switches for each spoken part; hidden without resetting when Move explanation is OFF.
+                // Independent switches for Move and explanation and Turn announcement;
+                // hidden without resetting when Move explanation is OFF.
                 if (moveExplanationEnabled) {
                     SettingsToggleSwitchRow(
-                        label = "Move announcement",
-                        checked = moveAnnouncementEnabled,
-                        tag = "settings_move_announcement_switch",
-                        onCheckedChange = onToggleMoveAnnouncement
-                    )
-                    SettingsToggleSwitchRow(
-                        label = "Move explanation detail",
-                        checked = moveExplanationDetailEnabled,
-                        tag = "settings_move_explanation_detail_switch",
-                        onCheckedChange = onToggleMoveExplanationDetail
+                        label = "Move and explanation",
+                        checked = moveAndExplanationEnabled,
+                        tag = "settings_move_and_explanation_switch",
+                        onCheckedChange = onToggleMoveAndExplanation
                     )
                     SettingsToggleSwitchRow(
                         label = "Turn announcement",

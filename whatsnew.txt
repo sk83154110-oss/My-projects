@@ -1,5 +1,3 @@
-Removed the Move delay dropdown from Settings.
-Added separate switches for the move, its explanation, and whose turn is next.
-In Computer vs Computer, the next move starts as soon as the enabled speech for the previous move finishes.
-Added a Speech rate slider that changes only Accessible Chess speech.
-Background music starts from the beginning when you leave a game and enter one again.
+Added spoken announcements for pins to the king and for castling in Hindi and English.
+Combined the move and its explanation into one switch, with Turn announcement still separate.
+Removed the Stop Demo button from Computer vs Computer.
