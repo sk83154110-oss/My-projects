@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "1.10",
-  "whatsNew": "Removed the Move delay dropdown from Settings.\nAdded separate switches for the move, its explanation, and whose turn is next.\nIn Computer vs Computer, the next move starts as soon as the enabled speech for the previous move finishes.\nAdded a Speech rate slider that changes only Accessible Chess speech.\nBackground music starts from the beginning when you leave a game and enter one again.",
+  "versionCode": 12,
+  "versionName": "1.12",
+  "whatsNew": "Added spoken announcements for pins to the king and for castling in Hindi and English.\nCombined the move and its explanation into one switch, with Turn announcement still separate.\nRemoved the Stop Demo button from Computer vs Computer.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
