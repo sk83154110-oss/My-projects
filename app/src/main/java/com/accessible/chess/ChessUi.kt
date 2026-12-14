@@ -983,7 +983,7 @@ internal fun ChessBoardScreen(
                         }
                         ControlsGrid(
                             canUndo = uiState.canUndo,
-                            showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
+                            showHint = uiState.mode is GameMode.VsComputer,
                             hintLabel = liveHintButtonLabel(uiState.mode, uiState.selectedLanguage),
                             showBoardLists = uiState.mode !is GameMode.Puzzles,
                             moveHistoryFocus = moveHistoryFocus,
@@ -1052,7 +1052,7 @@ internal fun ChessBoardScreen(
 
                     ControlsGrid(
                         canUndo = uiState.canUndo,
-                        showHint = uiState.mode is GameMode.VsComputer || uiState.mode is GameMode.TwoPlayers,
+                        showHint = uiState.mode is GameMode.VsComputer,
                         hintLabel = liveHintButtonLabel(uiState.mode, uiState.selectedLanguage),
                         showBoardLists = uiState.mode !is GameMode.Puzzles,
                         moveHistoryFocus = moveHistoryFocus,
@@ -2073,7 +2073,7 @@ private fun ControlsGrid(
                 modifier = Modifier.weight(1f)
             )
             ControlActionButton(
-                label = "Read my pieces",
+                label = "Announce pieces",
                 icon = Icons.Rounded.RecordVoiceOver,
                 onClick = onReadMyPieces,
                 containerColor = HighContrastPalette.AccentGold,
@@ -2183,7 +2183,7 @@ private fun PieceListControlButton(
 }
 
 @Composable
-private fun MoveHistoryDialog(
+internal fun MoveHistoryDialog(
     moveHistory: List<ChessMove>,
     language: AppLanguage,
     onDismiss: () -> Unit
@@ -2305,56 +2305,65 @@ private fun MoveHistoryDialog(
                             )
                         }
 
-                        Text(
-                            text = allMovesHeading,
-                            color = HighContrastPalette.AccentCyan,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp)
-                                .testTag("move_history_all_heading")
-                                .semantics {
-                                    heading()
-                                    traversalIndex = 3f
-                                }
-                        )
-
-                        moveHistory.forEachIndexed { index, move ->
-                            val sideLabel = ChessStrings.colorName(move.piece.color, language)
-                                .replaceFirstChar { it.uppercase() }
-                            val entryText = if (language == AppLanguage.HINDI) {
-                                "${index + 1}. $sideLabel। ${ChessStrings.formatMoveHistoryEntry(move, language)}"
-                            } else {
-                                "${index + 1}. $sideLabel. ${ChessStrings.formatMoveHistoryEntry(move, language)}"
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = HighContrastPalette.Background,
-                                border = BorderStroke(1.5.dp, HighContrastPalette.Border),
+                        val earlierMoveCount = moveHistory.size - 1
+                        if (earlierMoveCount > 0) {
+                            Text(
+                                text = allMovesHeading,
+                                color = HighContrastPalette.AccentCyan,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("move_history_item_$index")
-                                    .semantics(mergeDescendants = true) {
-                                        traversalIndex = 4f + index
+                                    .padding(top = 4.dp)
+                                    .testTag("move_history_all_heading")
+                                    .semantics {
+                                        heading()
+                                        traversalIndex = 3f
                                     }
-                            ) {
-                                Text(
-                                    text = entryText,
-                                    color = HighContrastPalette.TextPrimary,
-                                    fontSize = 16.sp,
-                                    lineHeight = 22.sp,
-                                    fontWeight = FontWeight.Medium,
+                            )
+
+                            for (index in (moveHistory.size - 2) downTo 0) {
+                                val move = moveHistory[index]
+                                val displayOrder = (moveHistory.size - 2) - index
+                                val sideLabel = ChessStrings.colorName(move.piece.color, language)
+                                    .replaceFirstChar { it.uppercase() }
+                                val entryText = if (language == AppLanguage.HINDI) {
+                                    "${index + 1}. $sideLabel। ${ChessStrings.formatMoveHistoryEntry(move, language)}"
+                                } else {
+                                    "${index + 1}. $sideLabel. ${ChessStrings.formatMoveHistoryEntry(move, language)}"
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = HighContrastPalette.Background,
+                                    border = BorderStroke(1.5.dp, HighContrastPalette.Border),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 11.dp)
-                                )
+                                        .testTag("move_history_item_$index")
+                                        .semantics(mergeDescendants = true) {
+                                            traversalIndex = 4f + displayOrder
+                                        }
+                                ) {
+                                    Text(
+                                        text = entryText,
+                                        color = HighContrastPalette.TextPrimary,
+                                        fontSize = 16.sp,
+                                        lineHeight = 22.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                val closeIndex = if (moveHistory.isEmpty()) 2f else 4f + moveHistory.size
+                val closeIndex = when {
+                    moveHistory.isEmpty() -> 2f
+                    moveHistory.size == 1 -> 3f
+                    else -> 4f + (moveHistory.size - 1)
+                }
                 OutlinedButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(14.dp),

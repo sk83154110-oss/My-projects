@@ -988,10 +988,10 @@ class ChessUpgradeTest {
 
     @Test
     fun liveGameHintSpeaksBestMoveAndReasonAndHandlesThinkingAndGameOver() = runTest(testDispatcher) {
-        // 1. Two Players mode in Hindi: speaks suggestion with Latin squares + reason, replayable via Repeat.
+        // 1. Play vs Computer in Hindi: speaks suggestion with natural Hindi squares + future-tense reason, replayable via Repeat.
         val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 500L, demoMoveIntervalOverrideMs = 50L)
         vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
-        vm.startTwoPlayerGame()
+        vm.startVsComputerGame(humanColor = PieceColor.WHITE, difficulty = AiDifficulty.HARD)
 
         val events = mutableListOf<AudioFeedbackEvent>()
         val job = launch { vm.audioEvents.collect { events.add(it) } }
@@ -1016,15 +1016,13 @@ class ChessUpgradeTest {
         advanceUntilIdle()
         assertEquals(hintSpeech, events.last().speech)
 
-        // 2. Game over in Two Players: speaks existing game-over message, not a hint.
-        for ((from, to) in listOf("f2" to "f3", "e7" to "e5", "g2" to "g4", "d8" to "h4")) {
-            vm.onSquareTapped(sq(from))
-            vm.onSquareTapped(sq(to))
-        }
-        assertTrue(vm.uiState.value.gameState.status.isGameOver)
+        // 2. Two Players mode no longer provides live Hint (requestGameHint is a no-op).
+        vm.startTwoPlayerGame()
+        advanceUntilIdle()
+        val countBeforeTwoPlayerHint = events.size
         vm.requestGameHint()
         advanceUntilIdle()
-        assertEquals(ChessStrings.gameAlreadyOver(AppLanguage.HINDI), events.last().speech)
+        assertEquals("Two Players must not emit any hint speech", countBeforeTwoPlayerHint, events.size)
 
         // 3. Vs Computer while computer is thinking: speaks existing wait message.
         vm.startVsComputerGame(humanColor = PieceColor.BLACK, difficulty = AiDifficulty.EASY)
@@ -2350,5 +2348,288 @@ class ChessUpgradeTest {
         )
 
         job.cancel()
+    }
+
+    @Test
+    fun announcePiecesReadsOnlySideToMoveRegardlessOfPlayerColorInEnglishAndHindi() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 500L, demoMoveIntervalOverrideMs = 500L)
+        val events = mutableListOf<AudioFeedbackEvent>()
+        val job = launch { vm.audioEvents.collect { events.add(it) } }
+
+        // 1. Two Players (English): White to move -> reads White pieces only. After 1. e4 -> Black to move -> reads Black pieces only.
+        vm.onLanguageUpdated(AppLanguage.ENGLISH_US, activeVoiceName = null, supportsHindi = true)
+        vm.startTwoPlayerGame()
+        advanceUntilIdle()
+
+        vm.onReadMyPieces()
+        runCurrent()
+        val whiteSpeechEn = events.last().speech
+        assertTrue("White turn must announce White pieces: $whiteSpeechEn", whiteSpeechEn.startsWith("White pieces."))
+        assertTrue("Must include King on e 1: $whiteSpeechEn", whiteSpeechEn.contains("King on e 1"))
+        assertFalse("Must NOT announce Black pieces on White turn: $whiteSpeechEn", whiteSpeechEn.contains("Black pieces."))
+
+        vm.onSquareTapped(sq("e2"))
+        vm.onSquareTapped(sq("e4"))
+        runCurrent()
+        assertEquals(PieceColor.BLACK, vm.uiState.value.gameState.turn)
+
+        vm.onReadMyPieces()
+        runCurrent()
+        val blackSpeechEn = events.last().speech
+        assertTrue("Black turn must announce Black pieces: $blackSpeechEn", blackSpeechEn.startsWith("Black pieces."))
+        assertTrue("Must include King on e 8: $blackSpeechEn", blackSpeechEn.contains("King on e 8"))
+        assertFalse("Must NOT announce White pieces on Black turn: $blackSpeechEn", blackSpeechEn.contains("White pieces."))
+
+        // 2. Play vs Computer when player chose BLACK, before White computer moves (White's turn on board!):
+        //    Must announce WHITE's pieces (side to move), NOT player's chosen Black color.
+        vm.startVsComputerGame(humanColor = PieceColor.BLACK, difficulty = AiDifficulty.EASY)
+        assertEquals(PieceColor.WHITE, vm.uiState.value.gameState.turn)
+        vm.onReadMyPieces()
+        runCurrent()
+        val vsCompWhiteTurn = events.last().speech
+        assertTrue("Must use board turn (White), not chosen humanColor (Black): $vsCompWhiteTurn", vsCompWhiteTurn.startsWith("White pieces."))
+
+        // Let computer play its first White move -> now it is Black's turn -> announces Black pieces in Hindi.
+        advanceUntilIdle()
+        assertEquals(PieceColor.BLACK, vm.uiState.value.gameState.turn)
+        vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
+        vm.onReadMyPieces()
+        runCurrent()
+        val blackSpeechHi = events.last().speech
+        assertTrue("Hindi Black turn must announce Black pieces: $blackSpeechHi", blackSpeechHi.startsWith("काले मोहरे।"))
+        assertFalse("Hindi Black turn must NOT announce White pieces: $blackSpeechHi", blackSpeechHi.contains("सफ़ेद मोहरे"))
+
+        // 3. Computer vs Computer when user chose WHITE, paused on Black's turn -> announces Black's pieces.
+        vm.startComputerDemo(level = 5, userSide = PieceColor.WHITE)
+        vm.pauseDemo()
+        runCurrent()
+        assertEquals(PieceColor.WHITE, vm.uiState.value.gameState.turn)
+        vm.onReadMyPieces()
+        runCurrent()
+        assertTrue(events.last().speech.startsWith("सफ़ेद मोहरे।"))
+
+        vm.stopDemo()
+        job.cancel()
+    }
+
+    @Test
+    fun showSuggestionIncludesLegalCastlingOptionsInEnglishAndHindiWithoutDuplication() {
+        // Position where BOTH kingside and queenside castling are legal for White.
+        val bothCastleState = ChessEngine.fromFen("4k3/8/8/8/8/8/4P3/R3K2R w KQ - 0 1")
+        val allMoves = ChessEngine.allLegalMoves(bothCastleState)
+        assertTrue(allMoves.any { it.isCastleKingSide })
+        assertTrue(allMoves.any { it.isCastleQueenSide })
+
+        val quietMove = allMoves.first { it.from == sq("e2") && it.to == sq("e4") }
+        val castleKingMove = allMoves.first { it.isCastleKingSide }
+        val castleQueenMove = allMoves.first { it.isCastleQueenSide }
+
+        // 1. Both legal & suggestion is non-castling -> announces both options in EN and HI.
+        val bothEn = ChessStrings.liveGameHint(
+            move = quietMove,
+            nextState = ChessEngine.applyMove(bothCastleState, quietMove),
+            reason = "This will control the center of the board.",
+            lang = AppLanguage.ENGLISH_US,
+            canCastleKingside = true,
+            canCastleQueenside = true
+        )
+        assertTrue("EN both castling: $bothEn", bothEn.endsWith("You can also castle kingside or queenside."))
+
+        val bothHi = ChessStrings.liveGameHint(
+            move = quietMove,
+            nextState = ChessEngine.applyMove(bothCastleState, quietMove),
+            reason = "क्योंकि इससे बोर्ड के बीच पर नियंत्रण बन जाएगा।",
+            lang = AppLanguage.HINDI,
+            canCastleKingside = true,
+            canCastleQueenside = true
+        )
+        assertTrue("HI both castling: $bothHi", bothHi.endsWith("आप राजा या रानी की तरफ़ कैसलिंग भी कर सकते हैं।"))
+
+        // 2. Kingside only legal & suggestion is non-castling.
+        val kingOnlyEn = ChessStrings.liveGameHint(
+            move = quietMove,
+            nextState = ChessEngine.applyMove(bothCastleState, quietMove),
+            reason = "This will control the center of the board.",
+            lang = AppLanguage.ENGLISH_UK,
+            canCastleKingside = true,
+            canCastleQueenside = false
+        )
+        assertTrue("EN kingside only: $kingOnlyEn", kingOnlyEn.endsWith("You can also castle kingside."))
+
+        val kingOnlyHi = ChessStrings.liveGameHint(
+            move = quietMove,
+            nextState = ChessEngine.applyMove(bothCastleState, quietMove),
+            reason = "क्योंकि इससे बोर्ड के बीच पर नियंत्रण बन जाएगा।",
+            lang = AppLanguage.HINDI,
+            canCastleKingside = true,
+            canCastleQueenside = false
+        )
+        assertTrue("HI kingside only: $kingOnlyHi", kingOnlyHi.endsWith("आप राजा की तरफ़ कैसलिंग भी कर सकते हैं।"))
+
+        // 3. Queenside only legal & suggestion is non-castling.
+        val queenOnlyEn = ChessStrings.liveGameHint(
+            move = quietMove,
+            nextState = ChessEngine.applyMove(bothCastleState, quietMove),
+            reason = "This will control the center of the board.",
+            lang = AppLanguage.ENGLISH_INDIA,
+            canCastleKingside = false,
+            canCastleQueenside = true
+        )
+        assertTrue("EN queenside only: $queenOnlyEn", queenOnlyEn.endsWith("You can also castle queenside."))
+
+        val queenOnlyHi = ChessStrings.liveGameHint(
+            move = quietMove,
+            nextState = ChessEngine.applyMove(bothCastleState, quietMove),
+            reason = "क्योंकि इससे बोर्ड के बीच पर नियंत्रण बन जाएगा।",
+            lang = AppLanguage.HINDI,
+            canCastleKingside = false,
+            canCastleQueenside = true
+        )
+        assertTrue("HI queenside only: $queenOnlyHi", queenOnlyHi.endsWith("आप रानी की तरफ़ कैसलिंग भी कर सकते हैं।"))
+
+        // 4. Suggested move ALREADY is kingside castling when only kingside is legal -> NO extra castling text.
+        val alreadyKingEn = ChessStrings.liveGameHint(
+            move = castleKingMove,
+            nextState = ChessEngine.applyMove(bothCastleState, castleKingMove),
+            reason = "This will keep the king safe.",
+            lang = AppLanguage.ENGLISH_US,
+            canCastleKingside = true,
+            canCastleQueenside = false
+        )
+        assertFalse("Must not duplicate kingside castling: $alreadyKingEn", alreadyKingEn.contains("You can also castle"))
+
+        val alreadyKingHi = ChessStrings.liveGameHint(
+            move = castleKingMove,
+            nextState = ChessEngine.applyMove(bothCastleState, castleKingMove),
+            reason = "क्योंकि इससे राजा सुरक्षित हो जाएगा।",
+            lang = AppLanguage.HINDI,
+            canCastleKingside = true,
+            canCastleQueenside = false
+        )
+        assertFalse("Must not duplicate Hindi kingside castling: $alreadyKingHi", alreadyKingHi.contains("कैसलिंग भी कर सकते हैं"))
+
+        // 5. Suggested move is kingside castling while queenside is ALSO legal -> only mention queenside as extra option.
+        val kingPlusQueenEn = ChessStrings.liveGameHint(
+            move = castleKingMove,
+            nextState = ChessEngine.applyMove(bothCastleState, castleKingMove),
+            reason = "This will keep the king safe.",
+            lang = AppLanguage.ENGLISH_US,
+            canCastleKingside = true,
+            canCastleQueenside = true
+        )
+        assertTrue("Must mention remaining queenside option: $kingPlusQueenEn", kingPlusQueenEn.endsWith("You can also castle queenside."))
+
+        // 6. Suggested move already is queenside castling when only queenside is legal -> NO extra text.
+        val alreadyQueenHi = ChessStrings.liveGameHint(
+            move = castleQueenMove,
+            nextState = ChessEngine.applyMove(bothCastleState, castleQueenMove),
+            reason = "क्योंकि इससे राजा सुरक्षित हो जाएगा।",
+            lang = AppLanguage.HINDI,
+            canCastleKingside = false,
+            canCastleQueenside = true
+        )
+        assertFalse("Must not duplicate Hindi queenside castling: $alreadyQueenHi", alreadyQueenHi.contains("कैसलिंग भी कर सकते हैं"))
+
+        // 7. No castling legal -> no castling suffix at all.
+        val noneEn = ChessStrings.liveGameHint(
+            move = quietMove,
+            nextState = ChessEngine.applyMove(bothCastleState, quietMove),
+            reason = "This will control the center of the board.",
+            lang = AppLanguage.ENGLISH_US,
+            canCastleKingside = false,
+            canCastleQueenside = false
+        )
+        assertFalse("Must not mention castling when illegal: $noneEn", noneEn.contains("castle", ignoreCase = true))
+    }
+
+    @Test
+    fun computerVsComputerDemoAiSpotsPoisonedPawnsDefendsThreatsAndHigherLevelsOutperformLowerLevels() {
+        // 1. Poisoned pawn tactical test:
+        //    Black's d4 pawn is undefended, but 1. Qxd4 walks into 1... Nc2+ forking Ke1, Qd4, and Ra1 (losing the Queen!).
+        //    High demo levels (9-10) must spot the fork and avoid grabbing d4; low levels (1-2) grab the poisoned pawn far more often.
+        val poisonedPawnPos = ChessEngine.fromFen("4k3/5ppp/8/8/1n1p4/8/P4PPP/R2QK3 w - - 0 1")
+        val trials = 16
+        var lowFallsForTrap = 0
+        var highFallsForTrap = 0
+        for (i in 0 until trials) {
+            val lowMove = ChessAi.chooseMoveForDemoLevel(poisonedPawnPos, level = 1, random = Random(100 + i))!!
+            val highMove = ChessAi.chooseMoveForDemoLevel(poisonedPawnPos, level = 10, random = Random(200 + i))!!
+            assertTrue(lowMove in ChessEngine.allLegalMoves(poisonedPawnPos))
+            assertTrue(highMove in ChessEngine.allLegalMoves(poisonedPawnPos))
+            if (lowMove.from == sq("d1") && lowMove.to == sq("d4")) lowFallsForTrap++
+            if (highMove.from == sq("d1") && highMove.to == sq("d4")) highFallsForTrap++
+        }
+        assertEquals("Level 10 must NEVER walk into the poisoned-pawn royal fork", 0, highFallsForTrap)
+        assertTrue(
+            "Level 1 ($lowFallsForTrap/$trials) should fall for the poisoned pawn more often than Level 10 ($highFallsForTrap/$trials)",
+            lowFallsForTrap > highFallsForTrap
+        )
+
+        // 2. Defense of a threatened hanging rook: Level 9-10 rescues or defends the attacked rook reliably.
+        val hangingRookPos = ChessEngine.fromFen("4k3/5ppp/8/8/1b6/8/5PPP/4R1K1 w - - 0 1")
+        var highSavesRook = 0
+        for (i in 0 until 8) {
+            val move = ChessAi.chooseMoveForDemoLevel(hangingRookPos, level = 9, random = Random(300 + i))!!
+            val after = ChessEngine.applyMove(hangingRookPos, move)
+            val rookSquare = (0..63).map { Square(it / 8, it % 8) }
+                .firstOrNull { after.pieceAt(it) == Piece(PieceColor.WHITE, PieceType.ROOK) }
+            val rookSafe = rookSquare != null && !ChessEngine.isSquareAttacked(after.board, rookSquare, PieceColor.BLACK)
+            val bishopCaptured = move.capturedPiece?.type == PieceType.BISHOP
+            if (rookSafe || bishopCaptured) highSavesRook++
+        }
+        assertTrue("Level 9 must defend/rescue the hanging rook reliably ($highSavesRook/8)", highSavesRook >= 7)
+
+        // 3. Multi-game Head-to-Head comparison (Level 9 vs Level 2) with bounded per-move time:
+        //    Every move must be legal, no move stalls, and Level 9 decisively outscores Level 2.
+        var level9AdvantageGames = 0
+        val games = 4
+        val maxPliesPerGame = 40
+        for (g in 0 until games) {
+            ChessAi.resetOpeningHistory()
+            var state = ChessEngine.initialState()
+            val historyCounts = mutableMapOf<String, Int>()
+            val level9Color = if (g % 2 == 0) PieceColor.WHITE else PieceColor.BLACK
+            val rng = Random(7000 + g)
+
+            for (ply in 0 until maxPliesPerGame) {
+                if (state.status.isGameOver) break
+                val level = if (state.turn == level9Color) 9 else 2
+                val startNs = System.nanoTime()
+                val move = ChessAi.chooseMoveForDemoLevel(state, level = level, recentPositionKeys = historyCounts, random = rng)
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                assertNotNull("AI must always return a legal move on non-terminal board", move)
+                assertTrue("Move must be strictly legal", move in ChessEngine.allLegalMoves(state))
+                assertTrue("Per-move search must stay bounded (was ${elapsedMs}ms at level $level)", elapsedMs < 2_000L)
+                state = ChessEngine.applyMove(state, move!!)
+                val key = state.positionKey()
+                historyCounts[key] = (historyCounts[key] ?: 0) + 1
+            }
+
+            val finalScore = when (val st = state.status) {
+                is GameStatus.Checkmate -> if (st.winner == level9Color) 10_000 else -10_000
+                else -> {
+                    var whiteMat = 0
+                    var blackMat = 0
+                    for (p in state.board) {
+                        if (p == null || p.type == PieceType.KING) continue
+                        val v = when (p.type) {
+                            PieceType.PAWN -> 100
+                            PieceType.KNIGHT -> 320
+                            PieceType.BISHOP -> 330
+                            PieceType.ROOK -> 500
+                            PieceType.QUEEN -> 900
+                            PieceType.KING -> 0
+                        }
+                        if (p.color == PieceColor.WHITE) whiteMat += v else blackMat += v
+                    }
+                    if (level9Color == PieceColor.WHITE) whiteMat - blackMat else blackMat - whiteMat
+                }
+            }
+            if (finalScore >= 0) level9AdvantageGames++
+        }
+        assertTrue(
+            "Level 9 should finish equal or ahead against Level 2 in at least 3 of $games games (got $level9AdvantageGames)",
+            level9AdvantageGames >= 3
+        )
     }
 }

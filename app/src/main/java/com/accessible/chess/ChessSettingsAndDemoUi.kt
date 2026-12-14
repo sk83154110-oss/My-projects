@@ -359,11 +359,11 @@ internal fun SettingsScreen(
                     onCheckedChange = onToggleMoveExplanation
                 )
 
-                // Independent switches for Move and explanation and Turn announcement;
+                // Independent switches for Detail announcement and Turn announcement;
                 // hidden without resetting when Move explanation is OFF.
                 if (moveExplanationEnabled) {
                     SettingsToggleSwitchRow(
-                        label = "Move and explanation",
+                        label = "Detail announcement",
                         checked = moveAndExplanationEnabled,
                         tag = "settings_move_and_explanation_switch",
                         onCheckedChange = onToggleMoveAndExplanation

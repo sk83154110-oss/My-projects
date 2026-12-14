@@ -1,3 +1,6 @@
-Added spoken announcements for pins to the king and for castling in Hindi and English.
-Combined the move and its explanation into one switch, with Turn announcement still separate.
-Removed the Stop Demo button from Computer vs Computer.
+Removed the Hint button from Two Players.
+Renamed the combined move switch to Detail announcement.
+Announce pieces now reads the current positions of the side to move.
+Move History shows the latest move once and lists earlier moves newest first.
+Show Suggestion now announces legal castling options in Hindi and English.
+Improved level-based Computer vs Computer play with more realistic defense, traps, and mistakes.

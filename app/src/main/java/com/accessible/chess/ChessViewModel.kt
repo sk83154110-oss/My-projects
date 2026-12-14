@@ -1307,14 +1307,13 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Speaks the engine's best move and position-based reason for the active side
-     * in Vs Computer and Two Players modes. Demo and Puzzles modes are unchanged.
+     * Speaks the engine's best move, position-based reason, and any legal castling options
+     * for the active side in Play vs Computer mode.
      */
     fun requestGameHint() {
         val cur = _uiState.value
         val difficulty = when (val mode = cur.mode) {
             is GameMode.VsComputer -> mode.difficulty
-            is GameMode.TwoPlayers -> AiDifficulty.HARD
             else -> return
         }
         if (cur.gameState.status.isGameOver) {
@@ -1346,9 +1345,19 @@ class ChessViewModel @JvmOverloads constructor(
                 emitFeedback(message, null, forceRepeat = true)
                 return@launch
             }
+            val legalMoves = ChessEngine.allLegalMoves(state)
+            val canCastleKingside = legalMoves.any { it.isCastleKingSide }
+            val canCastleQueenside = legalMoves.any { it.isCastleQueenSide }
             val nextState = ChessEngine.applyMove(state, bestMove)
             val reason = ChessMoveExplainer.explainHintReason(state, bestMove, nextState, lang)
-            val message = ChessStrings.liveGameHint(bestMove, nextState, reason, lang)
+            val message = ChessStrings.liveGameHint(
+                move = bestMove,
+                nextState = nextState,
+                reason = reason,
+                lang = lang,
+                canCastleKingside = canCastleKingside,
+                canCastleQueenside = canCastleQueenside
+            )
             recordAnnouncement(message)
             emitFeedback(message, null, forceRepeat = true)
         }
@@ -1571,16 +1580,11 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     fun onReadMyPieces() {
-        val cur = _uiState.value
-        val state = cur.gameState
-        val color = when (val mode = cur.mode) {
-            is GameMode.VsComputer -> mode.humanColor
-            is GameMode.Demo -> mode.userSide
-            else -> state.turn
-        }
+        val state = _uiState.value.gameState
+        val color = state.turn
         val piecesText = ChessEngine.describePiecesForColor(state, color, lang)
         val checkSuffix = if (ChessEngine.isKingInCheck(state.board, color)) {
-            " ${ChessStrings.yourKingInCheck(lang)}"
+            " ${ChessStrings.kingInCheckForSide(color, lang)}"
         } else {
             ""
         }

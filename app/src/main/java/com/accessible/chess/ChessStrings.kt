@@ -591,6 +591,11 @@ object ChessStrings {
         else -> "Your king is in check."
     }
 
+    fun kingInCheckForSide(color: PieceColor, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "${colorOblique(color, lang)} का राजा शह में है।"
+        else -> "${color.capitalized()} is in check."
+    }
+
     fun gameAlreadyOver(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "अवैध चाल। खेल पहले ही समाप्त हो चुका है।"
         else -> "Illegal move. The game is already over."
@@ -636,16 +641,53 @@ object ChessStrings {
         else -> "Hint. Move your ${piece.spokenName()} on ${from.toSpoken()}."
     }
 
-    /** Formats a live-game suggestion with the position-based future-tense reason in English or Hindi. */
+    /**
+     * Returns an optional castling availability sentence in the selected language when legal castling
+     * exists for the active side and is not already named by [suggestedMove].
+     */
+    fun formatCastlingSuggestionSuffix(
+        suggestedMove: ChessMove,
+        canCastleKingside: Boolean,
+        canCastleQueenside: Boolean,
+        lang: AppLanguage
+    ): String {
+        val offerKingside = canCastleKingside && !suggestedMove.isCastleKingSide
+        val offerQueenside = canCastleQueenside && !suggestedMove.isCastleQueenSide
+        return when {
+            offerKingside && offerQueenside -> when (lang) {
+                AppLanguage.HINDI -> "आप राजा या रानी की तरफ़ कैसलिंग भी कर सकते हैं।"
+                else -> "You can also castle kingside or queenside."
+            }
+            offerKingside -> when (lang) {
+                AppLanguage.HINDI -> "आप राजा की तरफ़ कैसलिंग भी कर सकते हैं।"
+                else -> "You can also castle kingside."
+            }
+            offerQueenside -> when (lang) {
+                AppLanguage.HINDI -> "आप रानी की तरफ़ कैसलिंग भी कर सकते हैं।"
+                else -> "You can also castle queenside."
+            }
+            else -> ""
+        }
+    }
+
+    /** Formats a live-game suggestion with the position-based future-tense reason and optional castling note in English or Hindi. */
     fun liveGameHint(
         move: ChessMove,
         nextState: ChessState,
         reason: String,
-        lang: AppLanguage
+        lang: AppLanguage,
+        canCastleKingside: Boolean = false,
+        canCastleQueenside: Boolean = false
     ): String {
         val fromSq = move.from.toAlgebraic()
         val toSq = move.to.toAlgebraic()
-        return when (lang) {
+        val castlingSuffix = formatCastlingSuggestionSuffix(
+            suggestedMove = move,
+            canCastleKingside = canCastleKingside,
+            canCastleQueenside = canCastleQueenside,
+            lang = lang
+        )
+        val base = when (lang) {
             AppLanguage.HINDI -> {
                 val fromHi = squareSpokenHindiWords(move.from)
                 val toHi = squareSpokenHindiWords(move.to)
@@ -689,6 +731,7 @@ object ChessStrings {
                 "Suggestion. $movePhrase $reason"
             }
         }
+        return if (castlingSuffix.isNotBlank()) "$base $castlingSuffix" else base
     }
 
     /** Spoken/displayed empty-state text for Move History when no moves have been played yet. */

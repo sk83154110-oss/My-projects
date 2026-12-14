@@ -160,7 +160,7 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.waitForIdle()
         assertEquals(1.4f, samplePlayedAtRate ?: -1f, 0.0001f)
 
-        // 4. Verify the 2 switches below Move explanation: "Move and explanation" and "Turn announcement".
+        // 4. Verify the 2 switches below Move explanation: "Detail announcement" and "Turn announcement".
         val mergedSwitch = composeRule.onNodeWithTag("settings_move_and_explanation_switch")
         val turnSwitch = composeRule.onNodeWithTag("settings_turn_announcement_switch")
 
@@ -170,10 +170,10 @@ class SettingsAccessibilityRobolectricTest {
         assertEquals(Role.Switch, turnSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
         assertTrue(
             mergedSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
-                ?.any { it.text == "Move and explanation" } == true
+                ?.any { it.text == "Detail announcement" } == true
         )
 
-        // Turn Move and explanation OFF, then turn Move explanation OFF -> both hide without resetting!
+        // Turn Detail announcement OFF, then turn Move explanation OFF -> both hide without resetting!
         mergedSwitch.performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(moveAndExplanation)
@@ -184,7 +184,7 @@ class SettingsAccessibilityRobolectricTest {
         assertFalse(moveExplanation)
         mergedSwitch.assertDoesNotExist()
         turnSwitch.assertDoesNotExist()
-        assertFalse("Saved Move and explanation value must NOT reset when hidden", moveAndExplanation)
+        assertFalse("Saved Detail announcement value must NOT reset when hidden", moveAndExplanation)
         assertTrue("Saved Turn announcement value must NOT reset when hidden", turnAnnouncement)
 
         // Turn Move explanation back ON -> both reappear with their saved values!
@@ -270,6 +270,161 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.onNodeWithTag("leave_confirm_yes").performClick()
         composeRule.waitForIdle()
         assertTrue(leftGame)
+    }
+
+    @Test
+    fun twoPlayersRemovesHintFromUiAndTalkBackWhileVsComputerKeepsShowSuggestionAndAnnouncePieces() {
+        var uiState by mutableStateOf(
+            ChessUiState(
+                screen = AppScreen.Board,
+                mode = GameMode.TwoPlayers,
+                selectedLanguage = AppLanguage.ENGLISH_US
+            )
+        )
+
+        composeRule.setContent {
+            ChessBoardScreen(
+                uiState = uiState,
+                onRequestLeaveGame = {},
+                onConfirmLeaveGame = {},
+                onCancelLeaveGame = {},
+                onBackToStart = {},
+                onSquareTap = {},
+                onPromotionSelected = {},
+                onPromotionCanceled = {},
+                onUndo = {},
+                onRepeat = {},
+                onReadMyPieces = {},
+                onPauseDemo = {},
+                onResumeDemo = {},
+                onHint = {},
+                onGameHint = {},
+                onPreviousPuzzle = {},
+                onNextPuzzle = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Two Players: no live hint button in UI or TalkBack stops; Announce pieces label is present.
+        composeRule.onNodeWithTag("control_live_hint").assertDoesNotExist()
+        composeRule.onNodeWithText("Hint").assertDoesNotExist()
+        val twoPlayerStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        assertFalse("Hint must not appear in Two Players TalkBack traversal: $twoPlayerStops",
+            twoPlayerStops.any { it.contains("live_hint", ignoreCase = true) || it.equals("Hint", ignoreCase = true) })
+        composeRule.onNodeWithTag("control_read_my_pieces").performScrollTo().assertIsDisplayed()
+        val announceNode = composeRule.onNodeWithTag("control_read_my_pieces").fetchSemanticsNode()
+        assertTrue(
+            "Announce pieces control must expose exact text 'Announce pieces'",
+            announceNode.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Announce pieces" } == true
+        )
+        composeRule.onNodeWithText("Read my pieces").assertDoesNotExist()
+
+        // 2. Play vs Computer: Show Suggestion remains visible and reachable (even in Hindi).
+        uiState = uiState.copy(
+            mode = GameMode.VsComputer(PieceColor.WHITE, AiDifficulty.MEDIUM),
+            selectedLanguage = AppLanguage.HINDI
+        )
+        composeRule.waitForIdle()
+        val suggestionNode = composeRule.onNodeWithTag("control_live_hint").performScrollTo().fetchSemanticsNode()
+        assertTrue(
+            "Play vs Computer must keep Show Suggestion in English",
+            suggestionNode.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Show Suggestion" } == true
+        )
+
+        // 3. Puzzles: Hint remains visible in ModeSpecificControls.
+        uiState = uiState.copy(
+            mode = GameMode.Puzzles,
+            selectedLanguage = AppLanguage.ENGLISH_US
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("control_live_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("control_hint").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun moveHistoryShowsLatestMoveOnceOmitsAllMovesForSingleMoveAndOrdersEarlierMovesNewestFirst() {
+        var state = ChessEngine.initialState()
+        val sampleMoves = mutableListOf<ChessMove>()
+        val uciSequence = listOf(
+            "e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5",
+            "c2c3", "g8f6", "d2d3", "d7d6", "b1d2", "a7a6",
+            "c4b3", "c5a7", "h2h3", "h7h6", "d2f1", "c8e6"
+        )
+        for (uci in uciSequence) {
+            val from = Square.fromAlgebraic(uci.substring(0, 2))
+            val to = Square.fromAlgebraic(uci.substring(2, 4))
+            val move = ChessEngine.legalMovesFrom(state, from).first { it.to == to }
+            state = ChessEngine.applyMove(state, move)
+            sampleMoves.add(move)
+        }
+        assertEquals(18, sampleMoves.size)
+
+        var displayedMoves by mutableStateOf(sampleMoves.take(1))
+        var language by mutableStateOf(AppLanguage.ENGLISH_US)
+
+        composeRule.setContent {
+            MoveHistoryDialog(
+                moveHistory = displayedMoves,
+                language = language,
+                onDismiss = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Single move: shown under Last move ONLY; All moves heading and list items omitted.
+        composeRule.onNodeWithTag("move_history_last_heading").assertIsDisplayed()
+        val singleLastText = composeRule.onNodeWithTag("move_history_last_move")
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") ?: ""
+        assertTrue("Single move must be numbered 1: $singleLastText", singleLastText.startsWith("1. White."))
+        composeRule.onNodeWithTag("move_history_all_heading").assertDoesNotExist()
+        composeRule.onNodeWithTag("move_history_item_0").assertDoesNotExist()
+
+        // 2. 18 moves: Last move shows 18 only; All moves shows 17 down to 1 with original numbers & TalkBack order.
+        displayedMoves = sampleMoves
+        composeRule.waitForIdle()
+
+        val lastHeadingNode = composeRule.onNodeWithTag("move_history_last_heading").fetchSemanticsNode()
+        val lastMoveNode = composeRule.onNodeWithTag("move_history_last_move").fetchSemanticsNode()
+        val allHeadingNode = composeRule.onNodeWithTag("move_history_all_heading").fetchSemanticsNode()
+        val closeNode = composeRule.onNodeWithTag("move_history_close").fetchSemanticsNode()
+
+        val lastMoveText = lastMoveNode.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") ?: ""
+        assertTrue("Last move must show move 18: $lastMoveText", lastMoveText.startsWith("18. Black."))
+        composeRule.onNodeWithTag("move_history_item_17").assertDoesNotExist()
+
+        assertEquals(1f, lastHeadingNode.config.getOrNull(SemanticsProperties.TraversalIndex))
+        assertEquals(2f, lastMoveNode.config.getOrNull(SemanticsProperties.TraversalIndex))
+        assertEquals(3f, allHeadingNode.config.getOrNull(SemanticsProperties.TraversalIndex))
+
+        // Verify items 17 down to 1 exist as separate TalkBack items in ascending traversalIndex order without renumbering.
+        for (i in 16 downTo 0) {
+            val expectedDisplayOrder = 16 - i
+            val itemNode = composeRule.onNodeWithTag("move_history_item_$i").fetchSemanticsNode()
+            val text = itemNode.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") ?: ""
+            assertTrue(
+                "Earlier move at index $i must keep original number ${i + 1}: $text",
+                text.startsWith("${i + 1}. ")
+            )
+            assertEquals(
+                "Earlier move ${i + 1} must have TalkBack traversalIndex ${4f + expectedDisplayOrder}",
+                4f + expectedDisplayOrder,
+                itemNode.config.getOrNull(SemanticsProperties.TraversalIndex)
+            )
+        }
+        assertEquals(21f, closeNode.config.getOrNull(SemanticsProperties.TraversalIndex))
+
+        // 3. Hindi localization preserves the same ordering and headings.
+        language = AppLanguage.HINDI
+        composeRule.waitForIdle()
+        val hiLastHeading = composeRule.onNodeWithTag("move_history_last_heading")
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") ?: ""
+        val hiAllHeading = composeRule.onNodeWithTag("move_history_all_heading")
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") ?: ""
+        val hiItem17 = composeRule.onNodeWithTag("move_history_item_16")
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") ?: ""
+        assertEquals("आखिरी चाल", hiLastHeading)
+        assertEquals("सभी चालें", hiAllHeading)
+        assertTrue("Hindi All moves must start with move 17: $hiItem17", hiItem17.startsWith("17. "))
     }
 
     /** Collects TalkBack-reachable semantic nodes in pre-order traversal, returning testTag or text/desc label. */

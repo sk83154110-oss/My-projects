@@ -444,8 +444,10 @@ object ChessAi {
     }
 
     /**
-     * Picks a live AI move for Computer vs Computer level 1..10 using the same 10..100 strength scale
-     * (Level 1 = 10%, Level 2 = 20%, ..., Level 10 = 100%).
+     * Picks a live AI move for unscripted Computer vs Computer level 1..10.
+     * Scales defense of threatened pieces, king safety, development, reply lookahead,
+     * soundness-checked tactical bait, and believable mistakes with level while keeping
+     * per-move search strictly bounded. Play vs Computer (`chooseMove`) is unchanged.
      */
     fun chooseMoveForDemoLevel(
         state: ChessState,
@@ -453,9 +455,9 @@ object ChessAi {
         recentPositionKeys: Map<String, Int> = emptyMap(),
         random: Random = Random.Default
     ): ChessMove? {
-        return chooseMoveWithStrength(
+        return chooseDemoMoveInternal(
             state = state,
-            strength = strengthForDemoLevel(level),
+            level = level.coerceIn(1, 10),
             recentPositionKeys = recentPositionKeys,
             random = random
         )
@@ -1207,5 +1209,888 @@ object ChessAi {
         PieceType.ROOK -> 500
         PieceType.QUEEN -> 900
         PieceType.KING -> 20_000
+    }
+
+    // =========================================================================
+    // Realistic Skill-Level Engine for Live Computer vs Computer (Levels 1..10)
+    // =========================================================================
+
+    private class DemoSearchBudget(
+        private val maxNodes: Int,
+        private val deadlineNanos: Long
+    ) {
+        var nodes: Int = 0
+            private set
+        var exhausted: Boolean = false
+            private set
+
+        fun tick(): Boolean {
+            if (exhausted) return true
+            nodes++
+            if (nodes >= maxNodes) {
+                exhausted = true
+                return true
+            }
+            if ((nodes and 63) == 0 && System.nanoTime() >= deadlineNanos) {
+                exhausted = true
+                return true
+            }
+            return false
+        }
+    }
+
+    private data class ScoredDemoMove(
+        val move: ChessMove,
+        val nextState: ChessState,
+        val deepScore: Int,      // Mover's perspective (higher is better for side to move)
+        val shallowScore: Int    // 1-ply static score from mover's perspective (tempting immediate gain)
+    )
+
+    private fun chooseDemoMoveInternal(
+        state: ChessState,
+        level: Int,
+        recentPositionKeys: Map<String, Int>,
+        random: Random
+    ): ChessMove? {
+        val legalMoves = ChessEngine.allLegalMoves(state)
+        if (legalMoves.isEmpty()) return null
+        if (legalMoves.size == 1) return legalMoves.first()
+
+        val strength = strengthForDemoLevel(level)
+        val randomProb = randomMoveProbabilityForStrength(strength)
+
+        // 1. Preserve existing fresh opening book variety (sound at high levels, careless allowed at low levels).
+        val posKey = state.positionKey()
+        val bookCandidates = openingBook[posKey]
+        if (!bookCandidates.isNullOrEmpty()) {
+            val openingMove = selectOpeningMove(
+                posKey = posKey,
+                isInitialPosition = state.fullMoveNumber == 1 && state.turn == PieceColor.WHITE,
+                legalMoves = legalMoves,
+                bookUcis = bookCandidates,
+                strength = strength,
+                randomProb = randomProb,
+                random = random
+            )
+            if (openingMove != null) return openingMove
+        }
+
+        val mover = state.turn
+        val maximizing = mover == PieceColor.WHITE
+        val nonKingPieces = state.board.count { it != null && it.type != PieceType.KING }
+
+        // 2. Level-scaled depth, quiescence, and strict node/time budget so moves never stall.
+        val depth = when {
+            level <= 2 -> 1
+            level <= 6 -> 2
+            level == 10 && nonKingPieces <= 10 -> 4
+            else -> 3
+        }
+        val qDepth = when {
+            level <= 2 -> 0
+            level <= 4 -> 1
+            level <= 8 -> 2
+            else -> 3
+        }
+        val allowCheckQuiescence = level >= 7
+        val maxNodes = when {
+            level <= 2 -> 2_500
+            level <= 4 -> 5_000
+            level <= 6 -> 8_500
+            level <= 8 -> 13_000
+            else -> 18_000
+        }
+        val maxTimeMs = when {
+            level <= 4 -> 120L
+            level <= 7 -> 160L
+            else -> 220L
+        }
+        val budget = DemoSearchBudget(
+            maxNodes = maxNodes,
+            deadlineNanos = System.nanoTime() + maxTimeMs * 1_000_000L
+        )
+
+        val orderedMoves = orderMoves(legalMoves)
+
+        // Always take an immediate checkmate at level 5+.
+        if (level >= 5) {
+            val mateNow = orderedMoves.firstOrNull { ChessEngine.applyMove(state, it).status is GameStatus.Checkmate }
+            if (mateNow != null) return mateNow
+        }
+
+        // 3. Score every legal move using level-aware search + 1-ply shallow view.
+        val scored = ArrayList<ScoredDemoMove>(orderedMoves.size)
+        var bestWhiteScore = if (maximizing) -INF else INF
+
+        for (move in orderedMoves) {
+            val nextState = ChessEngine.applyMove(state, move)
+            val rawShallowWhite = when (val st = nextState.status) {
+                is GameStatus.Checkmate -> if (st.winner == PieceColor.WHITE) MATE_SCORE - 1 else -(MATE_SCORE - 1)
+                is GameStatus.Stalemate,
+                is GameStatus.DrawInsufficientMaterial,
+                is GameStatus.DrawFiftyMove -> 0
+                else -> evaluateBoard(nextState)
+            }
+            val shallowMoverScore = if (maximizing) rawShallowWhite else -rawShallowWhite
+
+            var whiteScore = if (budget.exhausted) {
+                evaluateDemoBoard(nextState, level)
+            } else {
+                val rootAlpha = if (maximizing && bestWhiteScore > -INF / 2) bestWhiteScore - 350 else -INF
+                val rootBeta = if (!maximizing && bestWhiteScore < INF / 2) bestWhiteScore + 350 else INF
+                demoMinimax(
+                    state = nextState,
+                    depth = depth - 1,
+                    alpha = rootAlpha,
+                    beta = rootBeta,
+                    maximizingWhite = !maximizing,
+                    ply = 1,
+                    quiescenceDepth = qDepth,
+                    allowCheckQuiescence = allowCheckQuiescence,
+                    level = level,
+                    budget = budget
+                )
+            }
+
+            // Discourage repeating recent positions so games keep progressing.
+            val repeats = recentPositionKeys[nextState.positionKey()] ?: 0
+            if (repeats > 0 && abs(whiteScore) < MATE_SCORE / 2) {
+                whiteScore += if (maximizing) -65 * repeats else 65 * repeats
+            }
+
+            val moverScore = if (maximizing) whiteScore else -whiteScore
+            scored.add(
+                ScoredDemoMove(
+                    move = move,
+                    nextState = nextState,
+                    deepScore = moverScore,
+                    shallowScore = shallowMoverScore
+                )
+            )
+            if (maximizing) {
+                if (whiteScore > bestWhiteScore) bestWhiteScore = whiteScore
+            } else {
+                if (whiteScore < bestWhiteScore) bestWhiteScore = whiteScore
+            }
+        }
+
+        val sortedByDeep = scored.sortedByDescending { it.deepScore }
+        val bestDeepScore = sortedByDeep.first().deepScore
+
+        // 4. Purposeful bait / sound tactical trap bonus (levels 5..10, bounded & soundness-checked).
+        val adjusted = if (level >= 5 && abs(bestDeepScore) < MATE_SCORE / 2 && !budget.exhausted) {
+            applySoundBaitBonuses(
+                sortedCandidates = sortedByDeep,
+                bestDeepScore = bestDeepScore,
+                mover = mover,
+                level = level,
+                budget = budget
+            )
+        } else {
+            sortedByDeep
+        }
+
+        val ranked = adjusted.sortedByDescending { it.deepScore }
+        val topScore = ranked.first().deepScore
+
+        // 5. Level 10 plays cleanly with zero mistakes and zero noise.
+        if (level >= 10) {
+            val tieTol = if (abs(topScore) >= MATE_SCORE / 2) 0 else 4
+            val bestMoves = ranked.filter { it.deepScore >= topScore - tieTol }.map { it.move }
+            return bestMoves[random.nextInt(bestMoves.size)]
+        }
+
+        // 6. Human-like believable mistake roll (decreases smoothly from Level 1 to Level 9).
+        val mistakeProb = when (level) {
+            1 -> 0.74
+            2 -> 0.58
+            3 -> 0.45
+            4 -> 0.34
+            5 -> 0.25
+            6 -> 0.17
+            7 -> 0.11
+            8 -> 0.06
+            else -> 0.03
+        }
+
+        if (random.nextDouble() < mistakeProb && ranked.size > 1) {
+            val mistakePick = pickBelievableDemoMistake(
+                ranked = ranked,
+                level = level,
+                random = random
+            )
+            if (mistakePick != null) return mistakePick
+        }
+
+        // 7. Standard move selection with mild level-scaled evaluation noise on non-mate positions.
+        val evalNoise = when (level) {
+            9 -> 6
+            8 -> 12
+            7 -> 18
+            6 -> 28
+            5 -> 40
+            4 -> 56
+            3 -> 72
+            2 -> 90
+            else -> 110
+        }
+        val noisyRanked = ranked.map { candidate ->
+            val noisy = if (evalNoise > 0 && abs(candidate.deepScore) < MATE_SCORE / 2) {
+                candidate.deepScore + random.nextInt(-evalNoise, evalNoise + 1)
+            } else {
+                candidate.deepScore
+            }
+            candidate.move to noisy
+        }
+        val bestNoisy = noisyRanked.maxOf { it.second }
+        val tol = if (abs(topScore) >= MATE_SCORE / 2) 0 else max(4, evalNoise / 4)
+        val picks = noisyRanked.filter { it.second >= bestNoisy - tol }.map { it.first }
+        return picks[random.nextInt(picks.size)]
+    }
+
+    /**
+     * Checks top sound candidate moves to see whether any offers a pawn or minor piece as
+     * genuine tactical bait: if the opponent accepts, the mover wins stronger material / decisive
+     * advantage; if the opponent declines, the move remains sound (close to [bestDeepScore]).
+     */
+    private fun applySoundBaitBonuses(
+        sortedCandidates: List<ScoredDemoMove>,
+        bestDeepScore: Int,
+        mover: PieceColor,
+        level: Int,
+        budget: DemoSearchBudget
+    ): List<ScoredDemoMove> {
+        val maximizing = mover == PieceColor.WHITE
+        val maxBonus = if (level >= 9) 28 else 45
+        val soundWindow = if (level >= 9) 25 else 42
+        val result = sortedCandidates.toMutableList()
+        var inspected = 0
+
+        for (i in result.indices) {
+            if (inspected >= 4 || budget.exhausted) break
+            val candidate = result[i]
+            // Never reward a clearly losing or unsound trap when a sound move exists.
+            if (candidate.deepScore < bestDeepScore - soundWindow) break
+            if (abs(candidate.deepScore) >= MATE_SCORE / 2) continue
+
+            // Find opponent legal captures of our pawn or minor piece (bait candidates).
+            val oppMoves = ChessEngine.allLegalMoves(candidate.nextState)
+            val baitCaptures = oppMoves
+                .filter { cap ->
+                    val victim = cap.capturedPiece
+                    victim != null && victim.color == mover &&
+                        (victim.type == PieceType.PAWN || victim.type == PieceType.KNIGHT || victim.type == PieceType.BISHOP)
+                }
+                .sortedByDescending { pieceValue(it.capturedPiece!!.type) }
+                .take(2)
+            if (baitCaptures.isEmpty()) continue
+            inspected++
+
+            var bestTrapGain = 0
+            for (oppCap in baitCaptures) {
+                if (budget.exhausted) break
+                val afterAccept = ChessEngine.applyMove(candidate.nextState, oppCap)
+                val acceptWhiteScore = demoMinimax(
+                    state = afterAccept,
+                    depth = 2,
+                    alpha = -INF,
+                    beta = INF,
+                    maximizingWhite = maximizing,
+                    ply = 2,
+                    quiescenceDepth = 2,
+                    allowCheckQuiescence = true,
+                    level = level,
+                    budget = budget
+                )
+                val moverAcceptScore = if (maximizing) acceptWhiteScore else -acceptWhiteScore
+                val gainIfAccepted = moverAcceptScore - candidate.deepScore
+                // Require genuine tactical payoff (>= 1.6 pawns / winning back stronger material).
+                if (gainIfAccepted >= 160 && moverAcceptScore >= bestDeepScore + 120) {
+                    if (gainIfAccepted > bestTrapGain) bestTrapGain = gainIfAccepted
+                }
+            }
+
+            if (bestTrapGain > 0) {
+                val bonus = min(maxBonus, bestTrapGain / 7)
+                result[i] = candidate.copy(deepScore = candidate.deepScore + bonus)
+            }
+        }
+        return result
+    }
+
+    /**
+     * Chooses a plausible, human-like mistake among legal moves rather than uniform random noise:
+     * - Low/mid levels can be tempted by shallow-looking moves (such as grabbing a poisoned pawn
+     *   or playing an active move that overlooks a threat).
+     * - High levels (7..9) only make occasional mild positional inaccuracies, avoiding gross blunders.
+     */
+    private fun pickBelievableDemoMistake(
+        ranked: List<ScoredDemoMove>,
+        level: Int,
+        random: Random
+    ): ChessMove? {
+        if (ranked.size <= 1) return null
+        val topScore = ranked.first().deepScore
+        val nonSelfMate = ranked.filter { it.deepScore > -(MATE_SCORE / 2) }
+        val safePool = if (nonSelfMate.size > 1) nonSelfMate else ranked
+
+        // 1. Tempting shallow-horizon trap (e.g., poisoned pawn that looks great at 1-ply
+        //    but loses material after the opponent's tactical reply).
+        if (level <= 7) {
+            val bestShallow = safePool.maxOf { it.shallowScore }
+            val temptingTraps = safePool.filter { candidate ->
+                candidate.shallowScore >= bestShallow - 60 &&
+                    candidate.deepScore < topScore - 90 &&
+                    (candidate.move.isCapture || candidate.nextState.status is GameStatus.Check)
+            }
+            val trapChance = when {
+                level <= 3 -> 0.55
+                level <= 5 -> 0.38
+                else -> 0.18
+            }
+            if (temptingTraps.isNotEmpty() && random.nextDouble() < trapChance) {
+                return temptingTraps[random.nextInt(temptingTraps.size)].move
+            }
+        }
+
+        // 2. High levels (7..9): mild human inaccuracies among genuinely playable alternatives.
+        if (level >= 7) {
+            val maxDrop = when (level) {
+                9 -> 65
+                8 -> 115
+                else -> 165
+            }
+            val mildAlternatives = safePool.drop(1).filter { it.deepScore >= topScore - maxDrop }
+            if (mildAlternatives.isNotEmpty()) {
+                return mildAlternatives[random.nextInt(min(3, mildAlternatives.size))].move
+            }
+            return null
+        }
+
+        // 3. Middle levels (4..6): plausible active/developing moves from upper half of candidates.
+        if (level >= 4) {
+            val blended = safePool.drop(1).sortedByDescending { candidate ->
+                val activityBonus = when {
+                    candidate.move.isCastling -> 45
+                    candidate.move.isCapture -> 30
+                    candidate.move.piece.type == PieceType.KNIGHT || candidate.move.piece.type == PieceType.BISHOP -> 22
+                    else -> 0
+                }
+                (candidate.deepScore * 2 + candidate.shallowScore) / 3 + activityBonus
+            }
+            val poolSize = max(2, min(6, (blended.size + 1) / 2))
+            val slice = blended.take(poolSize)
+            return slice[random.nextInt(slice.size)].move
+        }
+
+        // 4. Lower levels (1..3): overlook tactics/threats and pick from plausible non-best moves
+        //    (biased toward piece moves, captures, and central pushes rather than uniform nonsense).
+        val nonBest = ranked.drop(1)
+        val plausible = nonBest.sortedByDescending { candidate ->
+            val pieceActivity = when {
+                candidate.move.isCapture -> 35
+                candidate.move.piece.type == PieceType.KNIGHT || candidate.move.piece.type == PieceType.BISHOP -> 24
+                candidate.move.to.file in 2..5 && candidate.move.to.rank in 2..5 -> 18
+                else -> 0
+            }
+            candidate.shallowScore + pieceActivity
+        }
+        val poolSize = max(2, min(plausible.size, (plausible.size * 3 + 4) / 5))
+        val slice = plausible.take(poolSize)
+        return slice[random.nextInt(slice.size)].move
+    }
+
+    private fun demoMinimax(
+        state: ChessState,
+        depth: Int,
+        alpha: Int,
+        beta: Int,
+        maximizingWhite: Boolean,
+        ply: Int,
+        quiescenceDepth: Int,
+        allowCheckQuiescence: Boolean,
+        level: Int,
+        budget: DemoSearchBudget
+    ): Int {
+        when (val status = state.status) {
+            is GameStatus.Checkmate -> {
+                return if (status.winner == PieceColor.WHITE) {
+                    MATE_SCORE - ply
+                } else {
+                    -(MATE_SCORE - ply)
+                }
+            }
+            is GameStatus.Stalemate,
+            is GameStatus.DrawInsufficientMaterial,
+            is GameStatus.DrawFiftyMove -> return 0
+            is GameStatus.Active, is GameStatus.Check -> Unit
+        }
+
+        if (budget.tick()) {
+            return evaluateDemoBoard(state, level)
+        }
+
+        if (depth <= 0) {
+            return if (quiescenceDepth > 0) {
+                demoQuiescence(
+                    state = state,
+                    alpha = alpha,
+                    beta = beta,
+                    maximizingWhite = maximizingWhite,
+                    qDepth = quiescenceDepth,
+                    qPly = 0,
+                    allowCheckQuiescence = allowCheckQuiescence,
+                    level = level,
+                    budget = budget
+                )
+            } else {
+                evaluateDemoBoard(state, level)
+            }
+        }
+
+        val legalMoves = orderMoves(ChessEngine.allLegalMoves(state))
+        if (legalMoves.isEmpty()) {
+            return evaluateDemoBoard(state, level)
+        }
+
+        var currentAlpha = alpha
+        var currentBeta = beta
+
+        if (maximizingWhite) {
+            var maxEval = -INF
+            for (move in legalMoves) {
+                val child = ChessEngine.applyMove(state, move)
+                val eval = demoMinimax(
+                    state = child,
+                    depth = depth - 1,
+                    alpha = currentAlpha,
+                    beta = currentBeta,
+                    maximizingWhite = false,
+                    ply = ply + 1,
+                    quiescenceDepth = quiescenceDepth,
+                    allowCheckQuiescence = allowCheckQuiescence,
+                    level = level,
+                    budget = budget
+                )
+                if (eval > maxEval) maxEval = eval
+                if (maxEval > currentAlpha) currentAlpha = maxEval
+                if (currentBeta <= currentAlpha || budget.exhausted) break
+            }
+            return maxEval
+        } else {
+            var minEval = INF
+            for (move in legalMoves) {
+                val child = ChessEngine.applyMove(state, move)
+                val eval = demoMinimax(
+                    state = child,
+                    depth = depth - 1,
+                    alpha = currentAlpha,
+                    beta = currentBeta,
+                    maximizingWhite = true,
+                    ply = ply + 1,
+                    quiescenceDepth = quiescenceDepth,
+                    allowCheckQuiescence = allowCheckQuiescence,
+                    level = level,
+                    budget = budget
+                )
+                if (eval < minEval) minEval = eval
+                if (minEval < currentBeta) currentBeta = minEval
+                if (currentBeta <= currentAlpha || budget.exhausted) break
+            }
+            return minEval
+        }
+    }
+
+    /**
+     * Tactical quiescence for Computer vs Computer: resolves captures and promotions,
+     * and at higher levels resolves immediate checking replies at the first quiescence ply
+     * so forks/discovered checks (such as poisoned-pawn refutations) are caught.
+     */
+    private fun demoQuiescence(
+        state: ChessState,
+        alpha: Int,
+        beta: Int,
+        maximizingWhite: Boolean,
+        qDepth: Int,
+        qPly: Int,
+        allowCheckQuiescence: Boolean,
+        level: Int,
+        budget: DemoSearchBudget
+    ): Int {
+        when (val status = state.status) {
+            is GameStatus.Checkmate -> {
+                return if (status.winner == PieceColor.WHITE) {
+                    MATE_SCORE - (10 + qPly)
+                } else {
+                    -(MATE_SCORE - (10 + qPly))
+                }
+            }
+            is GameStatus.Stalemate,
+            is GameStatus.DrawInsufficientMaterial,
+            is GameStatus.DrawFiftyMove -> return 0
+            else -> Unit
+        }
+
+        val inCheck = state.status is GameStatus.Check
+        val standPat = evaluateDemoBoard(state, level)
+        if (qDepth <= 0 || budget.tick()) return standPat
+
+        var currentAlpha = alpha
+        var currentBeta = beta
+
+        // When in check, side to move cannot stand pat — must resolve the check!
+        if (!inCheck) {
+            if (maximizingWhite) {
+                if (standPat >= currentBeta) return currentBeta
+                if (standPat > currentAlpha) currentAlpha = standPat
+            } else {
+                if (standPat <= currentAlpha) return currentAlpha
+                if (standPat < currentBeta) currentBeta = standPat
+            }
+        }
+
+        val allMoves = ChessEngine.allLegalMoves(state)
+        if (allMoves.isEmpty()) return standPat
+
+        val tacticalMoves = if (inCheck) {
+            orderMoves(allMoves)
+        } else {
+            val filtered = allMoves.filter { move ->
+                move.isCapture || move.promotion != null ||
+                    (allowCheckQuiescence && qPly == 0 && givesCheckFast(state, move))
+            }
+            if (filtered.isEmpty()) return standPat
+            orderMoves(filtered)
+        }
+
+        if (maximizingWhite) {
+            var best = if (inCheck) -INF else standPat
+            for (move in tacticalMoves) {
+                val child = ChessEngine.applyMove(state, move)
+                val eval = demoQuiescence(
+                    state = child,
+                    alpha = currentAlpha,
+                    beta = currentBeta,
+                    maximizingWhite = false,
+                    qDepth = qDepth - 1,
+                    qPly = qPly + 1,
+                    allowCheckQuiescence = allowCheckQuiescence,
+                    level = level,
+                    budget = budget
+                )
+                if (eval > best) best = eval
+                if (best > currentAlpha) currentAlpha = best
+                if (currentBeta <= currentAlpha || budget.exhausted) break
+            }
+            return best
+        } else {
+            var best = if (inCheck) INF else standPat
+            for (move in tacticalMoves) {
+                val child = ChessEngine.applyMove(state, move)
+                val eval = demoQuiescence(
+                    state = child,
+                    alpha = currentAlpha,
+                    beta = currentBeta,
+                    maximizingWhite = true,
+                    qDepth = qDepth - 1,
+                    qPly = qPly + 1,
+                    allowCheckQuiescence = allowCheckQuiescence,
+                    level = level,
+                    budget = budget
+                )
+                if (eval < best) best = eval
+                if (best < currentBeta) currentBeta = best
+                if (currentBeta <= currentAlpha || budget.exhausted) break
+            }
+            return best
+        }
+    }
+
+    private fun givesCheckFast(state: ChessState, move: ChessMove): Boolean {
+        val next = ChessEngine.applyMove(state, move)
+        return next.status is GameStatus.Check || next.status is GameStatus.Checkmate
+    }
+
+    /**
+     * Level-scaled static evaluator for Computer vs Computer:
+     * combines base material/PST with defense of threatened pieces, king safety,
+     * and opening development/piece coordination.
+     */
+    private fun evaluateDemoBoard(state: ChessState, level: Int): Int {
+        var score = evaluateBoard(state)
+        val board = state.board
+        val skillT = (level - 1) / 9.0
+
+        val defenseWeight = 0.12 + 0.88 * skillT
+        val kingSafetyWeight = 0.15 + 0.85 * skillT
+        val devWeight = 0.10 + 0.90 * skillT
+
+        var whiteKing: Square? = null
+        var blackKing: Square? = null
+        var whiteAttackMat = 0
+        var blackAttackMat = 0
+        var whiteHasQueen = false
+        var blackHasQueen = false
+        var whiteUndevelopedMinors = 0
+        var blackUndevelopedMinors = 0
+        var whiteQueenSq: Square? = null
+        var blackQueenSq: Square? = null
+        val whitePawnFiles = IntArray(8)
+        val blackPawnFiles = IntArray(8)
+
+        var defenseScore = 0
+        var devScore = 0
+
+        for (idx in 0..63) {
+            val piece = board[idx] ?: continue
+            val rank = idx / 8
+            val file = idx % 8
+            val sq = Square(rank, file)
+            val isWhite = piece.color == PieceColor.WHITE
+            val sign = if (isWhite) 1 else -1
+
+            when (piece.type) {
+                PieceType.KING -> if (isWhite) whiteKing = sq else blackKing = sq
+                PieceType.PAWN -> {
+                    if (isWhite) whitePawnFiles[file]++ else blackPawnFiles[file]++
+                    if (state.fullMoveNumber <= 16) {
+                        if (isWhite) {
+                            if (rank == 3 && (file == 3 || file == 4)) devScore += 14
+                            else if ((rank == 2 || rank == 3) && file in 2..5) devScore += 7
+                        } else {
+                            if (rank == 4 && (file == 3 || file == 4)) devScore -= 14
+                            else if ((rank == 5 || rank == 4) && file in 2..5) devScore -= 7
+                        }
+                    }
+                }
+                PieceType.KNIGHT, PieceType.BISHOP -> {
+                    val v = pieceValue(piece.type)
+                    if (isWhite) whiteAttackMat += v else blackAttackMat += v
+                    val onHomeRank = (isWhite && rank == 0) || (!isWhite && rank == 7)
+                    if (onHomeRank) {
+                        if (isWhite) whiteUndevelopedMinors++ else blackUndevelopedMinors++
+                    } else if (state.fullMoveNumber <= 16) {
+                        devScore += sign * 20
+                        if (piece.type == PieceType.KNIGHT && (file == 0 || file == 7)) {
+                            devScore -= sign * 12
+                        }
+                    }
+                }
+                PieceType.ROOK -> {
+                    if (isWhite) whiteAttackMat += 500 else blackAttackMat += 500
+                    if ((isWhite && rank == 6) || (!isWhite && rank == 1)) {
+                        devScore += sign * 18
+                    }
+                }
+                PieceType.QUEEN -> {
+                    if (isWhite) {
+                        whiteAttackMat += 900
+                        whiteHasQueen = true
+                        whiteQueenSq = sq
+                    } else {
+                        blackAttackMat += 900
+                        blackHasQueen = true
+                        blackQueenSq = sq
+                    }
+                }
+            }
+
+            // Hanging & threatened piece awareness (non-king pieces).
+            if (piece.type != PieceType.KING) {
+                val oppColor = piece.color.opposite()
+                val oppAttacker = lowestAttackerValue(board, sq, oppColor)
+                if (oppAttacker > 0) {
+                    val v = pieceValue(piece.type)
+                    val defended = lowestAttackerValue(board, sq, piece.color) > 0
+                    val oppToMove = state.turn == oppColor
+                    if (!defended) {
+                        val penalty = if (oppToMove) (v * 68) / 100 else (v * 22) / 100
+                        defenseScore -= sign * penalty
+                    } else if (oppAttacker < v) {
+                        val diff = v - oppAttacker
+                        val penalty = if (oppToMove) (diff * 58) / 100 else (diff * 18) / 100
+                        defenseScore -= sign * penalty
+                    }
+                } else if (level >= 4 && piece.type != PieceType.PAWN) {
+                    if (lowestAttackerValue(board, sq, piece.color) > 0) {
+                        defenseScore += sign * 8
+                    }
+                }
+            }
+        }
+
+        // Penalize bringing the queen out early while minor pieces remain undeveloped.
+        if (state.fullMoveNumber <= 14) {
+            if (whiteQueenSq != null && whiteQueenSq.rank > 1 && whiteUndevelopedMinors >= 2) {
+                devScore -= 24
+            }
+            if (blackQueenSq != null && blackQueenSq.rank < 6 && blackUndevelopedMinors >= 2) {
+                devScore += 24
+            }
+        }
+
+        // Rook open-file coordination.
+        for (idx in 0..63) {
+            val piece = board[idx] ?: continue
+            if (piece.type != PieceType.ROOK) continue
+            val file = idx % 8
+            if (piece.color == PieceColor.WHITE) {
+                if (whitePawnFiles[file] == 0) devScore += if (blackPawnFiles[file] == 0) 16 else 10
+            } else {
+                if (blackPawnFiles[file] == 0) devScore -= if (whitePawnFiles[file] == 0) 16 else 10
+            }
+        }
+
+        // King safety (castled king pawn shield vs exposed center/mid-board king).
+        var kingSafetyScore = 0
+        if (whiteKing != null && blackAttackMat >= 900) {
+            kingSafetyScore += evaluateSingleKingSafety(
+                board = board,
+                kingSq = whiteKing,
+                color = PieceColor.WHITE,
+                oppHasQueen = blackHasQueen,
+                fullMoveNumber = state.fullMoveNumber
+            )
+        }
+        if (blackKing != null && whiteAttackMat >= 900) {
+            kingSafetyScore -= evaluateSingleKingSafety(
+                board = board,
+                kingSq = blackKing,
+                color = PieceColor.BLACK,
+                oppHasQueen = whiteHasQueen,
+                fullMoveNumber = state.fullMoveNumber
+            )
+        }
+
+        score += (defenseScore * defenseWeight).toInt()
+        score += (kingSafetyScore * kingSafetyWeight).toInt()
+        score += (devScore * devWeight).toInt()
+        return score
+    }
+
+    private fun evaluateSingleKingSafety(
+        board: List<Piece?>,
+        kingSq: Square,
+        color: PieceColor,
+        oppHasQueen: Boolean,
+        fullMoveNumber: Int
+    ): Int {
+        val homeRank = if (color == PieceColor.WHITE) 0 else 7
+        val shieldRank1 = if (color == PieceColor.WHITE) 1 else 6
+        val shieldRank2 = if (color == PieceColor.WHITE) 2 else 5
+        var safety = 0
+
+        val isCastledZone = kingSq.rank == homeRank && (kingSq.file >= 6 || kingSq.file <= 2)
+        if (isCastledZone) {
+            safety += 34
+            val fStart = max(0, kingSq.file - 1)
+            val fEnd = min(7, kingSq.file + 1)
+            for (f in fStart..fEnd) {
+                val p1 = board[shieldRank1 * 8 + f]
+                val p2 = board[shieldRank2 * 8 + f]
+                when {
+                    p1?.color == color && p1.type == PieceType.PAWN -> safety += 14
+                    p2?.color == color && p2.type == PieceType.PAWN -> safety += 6
+                    else -> safety -= 16
+                }
+            }
+        } else {
+            if (fullMoveNumber >= 6 && kingSq.rank == homeRank && kingSq.file in 3..4) {
+                safety -= 28
+            }
+            if (oppHasQueen && kingSq.rank in 2..5) {
+                safety -= 55
+            }
+        }
+        return safety
+    }
+
+    /**
+     * Fast O(1) board scan returning the lowest piece value of [byColor] attacking [target],
+     * or 0 if [target] is not attacked by [byColor]. Avoids allocating legal move lists.
+     */
+    private fun lowestAttackerValue(board: List<Piece?>, target: Square, byColor: PieceColor): Int {
+        // 1. Pawn attacks (value 100 — cheapest possible attacker)
+        val pawnSourceRank = if (byColor == PieceColor.WHITE) target.rank - 1 else target.rank + 1
+        if (pawnSourceRank in 0..7) {
+            for (df in intArrayOf(-1, 1)) {
+                val pf = target.file + df
+                if (pf in 0..7) {
+                    val p = board[pawnSourceRank * 8 + pf]
+                    if (p?.color == byColor && p.type == PieceType.PAWN) return 100
+                }
+            }
+        }
+
+        // 2. Knight attacks (value 320)
+        var lowest = Int.MAX_VALUE
+        val knightDr = intArrayOf(-2, -2, -1, -1, 1, 1, 2, 2)
+        val knightDf = intArrayOf(-1, 1, -2, 2, -2, 2, -1, 1)
+        for (i in 0..7) {
+            val r = target.rank + knightDr[i]
+            val f = target.file + knightDf[i]
+            if (r in 0..7 && f in 0..7) {
+                val p = board[r * 8 + f]
+                if (p?.color == byColor && p.type == PieceType.KNIGHT) {
+                    return 320
+                }
+            }
+        }
+
+        // 3. Diagonal rays: Bishop (330) or Queen (900)
+        val diagDr = intArrayOf(-1, -1, 1, 1)
+        val diagDf = intArrayOf(-1, 1, -1, 1)
+        for (d in 0..3) {
+            var r = target.rank + diagDr[d]
+            var f = target.file + diagDf[d]
+            while (r in 0..7 && f in 0..7) {
+                val p = board[r * 8 + f]
+                if (p != null) {
+                    if (p.color == byColor) {
+                        if (p.type == PieceType.BISHOP) return 330
+                        if (p.type == PieceType.QUEEN && 900 < lowest) lowest = 900
+                    }
+                    break
+                }
+                r += diagDr[d]
+                f += diagDf[d]
+            }
+        }
+
+        // 4. Orthogonal rays: Rook (500) or Queen (900)
+        val orthoDr = intArrayOf(-1, 1, 0, 0)
+        val orthoDf = intArrayOf(0, 0, -1, 1)
+        for (d in 0..3) {
+            var r = target.rank + orthoDr[d]
+            var f = target.file + orthoDf[d]
+            while (r in 0..7 && f in 0..7) {
+                val p = board[r * 8 + f]
+                if (p != null) {
+                    if (p.color == byColor) {
+                        if (p.type == PieceType.ROOK && 500 < lowest) lowest = 500
+                        if (p.type == PieceType.QUEEN && 900 < lowest) lowest = 900
+                    }
+                    break
+                }
+                r += orthoDr[d]
+                f += orthoDf[d]
+            }
+        }
+
+        if (lowest < Int.MAX_VALUE) return lowest
+
+        // 5. Adjacent King (20_000)
+        for (dr in -1..1) {
+            for (df in -1..1) {
+                if (dr == 0 && df == 0) continue
+                val r = target.rank + dr
+                val f = target.file + df
+                if (r in 0..7 && f in 0..7) {
+                    val p = board[r * 8 + f]
+                    if (p?.color == byColor && p.type == PieceType.KING) return 20_000
+                }
+            }
+        }
+        return 0
     }
 }
