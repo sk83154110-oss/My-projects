@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "1.9",
-  "whatsNew": "Game sound previews now play alongside background music without turning it off.\nAdded an independent On/Off switch for every game sound in Sound settings.\nPlay vs Computer now defaults to Easy and Computer vs Computer defaults to Level 1.\nAdded a Move delay setting under Move explanation (2 to 4 seconds, default 2.5 seconds).\nRenamed the Play vs Computer hint button to Show Suggestion with future-tense hints.\nAdded Move History, White Pieces, and Black Pieces lists during games.",
+  "versionCode": 10,
+  "versionName": "1.10",
+  "whatsNew": "Removed the Move delay dropdown from Settings.\nAdded separate switches for the move, its explanation, and whose turn is next.\nIn Computer vs Computer, the next move starts as soon as the enabled speech for the previous move finishes.\nAdded a Speech rate slider that changes only Accessible Chess speech.\nBackground music starts from the beginning when you leave a game and enter one again.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
