@@ -53,7 +53,10 @@ class MainActivity : ComponentActivity() {
         val savedSoundEnabled = settingsStorage.loadSoundEnabledStates()
         val savedCustomSounds = settingsStorage.loadCustomSounds()
         val savedMoveExplanation = settingsStorage.loadMoveExplanationEnabled()
-        val savedMoveDelayMs = settingsStorage.loadMoveDelayMs()
+        val savedMoveAnnouncement = settingsStorage.loadMoveAnnouncementEnabled()
+        val savedMoveExplanationDetail = settingsStorage.loadMoveExplanationDetailEnabled()
+        val savedTurnAnnouncement = settingsStorage.loadTurnAnnouncementEnabled()
+        val savedSpeechRate = settingsStorage.loadSpeechRate()
         val savedBgMusicTracks = settingsStorage.loadBackgroundMusicTracks()
         val savedBgMusicEnabled = settingsStorage.loadBackgroundMusicEnabled()
         val savedBgMusicVolume = settingsStorage.loadBackgroundMusicVolume()
@@ -67,7 +70,10 @@ class MainActivity : ComponentActivity() {
             soundEnabled = savedSoundEnabled,
             customSounds = savedCustomSounds,
             moveExplanationEnabled = savedMoveExplanation,
-            moveDelayMs = savedMoveDelayMs,
+            moveAnnouncementEnabled = savedMoveAnnouncement,
+            moveExplanationDetailEnabled = savedMoveExplanationDetail,
+            turnAnnouncementEnabled = savedTurnAnnouncement,
+            speechRate = savedSpeechRate,
             bgMusicTracks = savedBgMusicTracks,
             bgMusicEnabled = savedBgMusicEnabled,
             bgMusicVolume = savedBgMusicVolume,
@@ -89,6 +95,7 @@ class MainActivity : ComponentActivity() {
             initialVoiceName = savedVoice,
             initialSoundChoices = savedSounds,
             initialSoundEnabled = savedSoundEnabled,
+            initialSpeechRate = savedSpeechRate,
             onTtsStateChanged = { engines, activeEngine, voices, activeVoice, supportsHindi ->
                 runOnUiThread {
                     viewModel.updateTtsState(
@@ -215,6 +222,11 @@ class MainActivity : ComponentActivity() {
                         settingsStorage.saveVoiceName(voiceName)
                         val supportsHindi = audioController.selectVoice(voiceName)
                         viewModel.onVoiceUpdated(voiceName, supportsHindi)
+                    },
+                    onSpeechRateChange = { rate ->
+                        val normalized = viewModel.setSpeechRate(rate)
+                        settingsStorage.saveSpeechRate(normalized)
+                        audioController.setSpeechRate(normalized)
                     },
                     onPlaySample = {
                         audioController.playSample()
@@ -397,9 +409,17 @@ class MainActivity : ComponentActivity() {
                         settingsStorage.saveMoveExplanationEnabled(enabled)
                         viewModel.setMoveExplanationEnabled(enabled)
                     },
-                    onSelectMoveDelay = { delayMs ->
-                        settingsStorage.saveMoveDelayMs(delayMs)
-                        viewModel.setMoveDelayMs(delayMs)
+                    onToggleMoveAnnouncement = { enabled ->
+                        settingsStorage.saveMoveAnnouncementEnabled(enabled)
+                        viewModel.setMoveAnnouncementEnabled(enabled)
+                    },
+                    onToggleMoveExplanationDetail = { enabled ->
+                        settingsStorage.saveMoveExplanationDetailEnabled(enabled)
+                        viewModel.setMoveExplanationDetailEnabled(enabled)
+                    },
+                    onToggleTurnAnnouncement = { enabled ->
+                        settingsStorage.saveTurnAnnouncementEnabled(enabled)
+                        viewModel.setTurnAnnouncementEnabled(enabled)
                     },
                     onCheckForUpdates = {
                         viewModel.checkForUpdatesManually(installedVersionCode())

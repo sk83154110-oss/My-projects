@@ -89,16 +89,22 @@ internal fun SettingsScreen(
     availableEngines: List<TtsEngineOption>,
     selectedVoiceName: String?,
     availableVoices: List<TtsVoiceOption>,
+    speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
     moveExplanationEnabled: Boolean = true,
-    moveDelayMs: Long = MoveDelayOption.DEFAULT.delayMs,
+    moveAnnouncementEnabled: Boolean = true,
+    moveExplanationDetailEnabled: Boolean = true,
+    turnAnnouncementEnabled: Boolean = true,
     isCheckingForUpdates: Boolean = false,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
+    onSpeechRateChange: (Float) -> Unit = {},
     onPlaySample: () -> Unit,
     onOpenSoundSettings: () -> Unit,
     onToggleMoveExplanation: (Boolean) -> Unit = {},
-    onSelectMoveDelay: (Long) -> Unit = {},
+    onToggleMoveAnnouncement: (Boolean) -> Unit = {},
+    onToggleMoveExplanationDetail: (Boolean) -> Unit = {},
+    onToggleTurnAnnouncement: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -201,7 +207,73 @@ internal fun SettingsScreen(
                     onItemSelected = onSelectVoice
                 )
 
-                // d. Play sample button
+                // d. App-only Speech rate slider directly after Voice and directly before Play sample.
+                // Visual label and value use clearAndSetSemantics {} so TalkBack has only one focus
+                // stop (the slider) and one right swipe from the slider lands directly on Play sample.
+                val normalizedRate = SpeechRateConfig.normalize(speechRate)
+                val speechRateStateDesc = SpeechRateConfig.formatStateDescription(normalizedRate)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.SurfaceElevated,
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clearAndSetSemantics {},
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Speech rate",
+                                color = HighContrastPalette.AccentGold,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = speechRateStateDesc,
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Slider(
+                            value = normalizedRate,
+                            onValueChange = { raw ->
+                                val snapped = SpeechRateConfig.normalize(raw)
+                                if (snapped != normalizedRate) {
+                                    onSpeechRateChange(snapped)
+                                }
+                            },
+                            valueRange = SpeechRateConfig.MIN_RATE..SpeechRateConfig.MAX_RATE,
+                            steps = SpeechRateConfig.SLIDER_STEPS,
+                            colors = SliderDefaults.colors(
+                                thumbColor = HighContrastPalette.AccentGold,
+                                activeTrackColor = HighContrastPalette.AccentGold,
+                                inactiveTrackColor = HighContrastPalette.Surface,
+                                activeTickColor = HighContrastPalette.Background,
+                                inactiveTickColor = HighContrastPalette.TextSecondary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_speech_rate_slider")
+                                .semantics {
+                                    contentDescription = "Speech rate"
+                                    stateDescription = speechRateStateDesc
+                                }
+                        )
+                    }
+                }
+
+                // e. Play sample button
                 Button(
                     onClick = onPlaySample,
                     shape = RoundedCornerShape(16.dp),
@@ -282,75 +354,34 @@ internal fun SettingsScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // Move explanation on/off switch for Computer vs Computer mode (default ON)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = HighContrastPalette.SurfaceElevated,
-                    border = BorderStroke(
-                        width = 2.dp,
-                        color = if (moveExplanationEnabled) HighContrastPalette.AccentGold else HighContrastPalette.Border
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 60.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .testTag("settings_move_explanation_switch")
-                        .toggleable(
-                            value = moveExplanationEnabled,
-                            role = Role.Switch,
-                            onValueChange = onToggleMoveExplanation
-                        )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Move explanation",
-                            color = HighContrastPalette.TextPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        // Semantics handled by parent toggleable Row so TalkBack announces once.
-                        Switch(
-                            checked = moveExplanationEnabled,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = HighContrastPalette.Background,
-                                checkedTrackColor = HighContrastPalette.AccentGold,
-                                uncheckedThumbColor = HighContrastPalette.TextPrimary,
-                                uncheckedTrackColor = HighContrastPalette.Surface,
-                                uncheckedBorderColor = HighContrastPalette.Border
-                            ),
-                            modifier = Modifier.clearAndSetSemantics {}
-                        )
-                    }
-                }
-
-                // Move delay dropdown directly below Move explanation (disabled when Move explanation is OFF).
-                val selectedMoveDelay = MoveDelayOption.fromMillis(moveDelayMs)
-                AccessibleDropdownSection(
-                    headingText = "Move delay",
-                    currentValue = selectedMoveDelay.label,
-                    dropdownTag = "settings_move_delay_dropdown",
-                    items = MoveDelayOption.entries.map { option ->
-                        DropdownOption(
-                            id = option.delayMs.toString(),
-                            label = option.label,
-                            isSelected = option == selectedMoveDelay,
-                            tag = "settings_move_delay_${option.delayMs}"
-                        )
-                    },
-                    onItemSelected = { id ->
-                        id.toLongOrNull()?.let(onSelectMoveDelay)
-                    },
-                    enabled = moveExplanationEnabled,
-                    buttonContentDescription = "Move delay, ${selectedMoveDelay.label}"
+                SettingsToggleSwitchRow(
+                    label = "Move explanation",
+                    checked = moveExplanationEnabled,
+                    tag = "settings_move_explanation_switch",
+                    onCheckedChange = onToggleMoveExplanation
                 )
+
+                // Independent switches for each spoken part; hidden without resetting when Move explanation is OFF.
+                if (moveExplanationEnabled) {
+                    SettingsToggleSwitchRow(
+                        label = "Move announcement",
+                        checked = moveAnnouncementEnabled,
+                        tag = "settings_move_announcement_switch",
+                        onCheckedChange = onToggleMoveAnnouncement
+                    )
+                    SettingsToggleSwitchRow(
+                        label = "Move explanation detail",
+                        checked = moveExplanationDetailEnabled,
+                        tag = "settings_move_explanation_detail_switch",
+                        onCheckedChange = onToggleMoveExplanationDetail
+                    )
+                    SettingsToggleSwitchRow(
+                        label = "Turn announcement",
+                        checked = turnAnnouncementEnabled,
+                        tag = "settings_turn_announcement_switch",
+                        onCheckedChange = onToggleTurnAnnouncement
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -393,6 +424,63 @@ internal fun SettingsScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleSwitchRow(
+    label: String,
+    checked: Boolean,
+    tag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = HighContrastPalette.SurfaceElevated,
+        border = BorderStroke(
+            width = 2.dp,
+            color = if (checked) HighContrastPalette.AccentGold else HighContrastPalette.Border
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .testTag(tag)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            // Semantics handled by parent toggleable Row so TalkBack announces once.
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = HighContrastPalette.Background,
+                    checkedTrackColor = HighContrastPalette.AccentGold,
+                    uncheckedThumbColor = HighContrastPalette.TextPrimary,
+                    uncheckedTrackColor = HighContrastPalette.Surface,
+                    uncheckedBorderColor = HighContrastPalette.Border
+                ),
+                modifier = Modifier.clearAndSetSemantics {}
+            )
         }
     }
 }

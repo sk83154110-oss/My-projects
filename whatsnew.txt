@@ -1,6 +1,5 @@
-Game sound previews now play alongside background music without turning it off.
-Added an independent On/Off switch for every game sound in Sound settings.
-Play vs Computer now defaults to Easy and Computer vs Computer defaults to Level 1.
-Added a Move delay setting under Move explanation (2 to 4 seconds, default 2.5 seconds).
-Renamed the Play vs Computer hint button to Show Suggestion with future-tense hints.
-Added Move History, White Pieces, and Black Pieces lists during games.
+Removed the Move delay dropdown from Settings.
+Added separate switches for the move, its explanation, and whose turn is next.
+In Computer vs Computer, the next move starts as soon as the enabled speech for the previous move finishes.
+Added a Speech rate slider that changes only Accessible Chess speech.
+Background music starts from the beginning when you leave a game and enter one again.

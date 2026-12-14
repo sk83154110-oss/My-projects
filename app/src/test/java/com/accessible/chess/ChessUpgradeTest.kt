@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -750,61 +751,56 @@ class ChessUpgradeTest {
 
     @Test
     fun demoWaitsForExplanationSpeechAndGapWhenEnabledAndPlaysFastWhenDisabled() = runTest(testDispatcher) {
-        // 1A. Move explanation ON, speech finishes AFTER move delay (5s > 3.5s):
-        // waits for speech to finish, then advances without adding another 3.5s delay after speech.
-        val slowVm = ChessViewModel(
+        // 1. Live Computer vs Computer with Move explanation ON:
+        // waits for TTS completion, then starts the next move IMMEDIATELY with NO post-speech delay.
+        val liveVm = ChessViewModel(
             computeDispatcher = testDispatcher,
             aiDelayMs = 0L,
             demoMoveIntervalOverrideMs = 50L,
-            awaitSpeechCompletionInDemo = true,
-            explanationGapMs = 3500L
+            awaitSpeechCompletionInDemo = true
         )
-        assertTrue(slowVm.uiState.value.moveExplanationEnabled)
+        assertTrue(liveVm.uiState.value.moveExplanationEnabled)
 
         val events = mutableListOf<AudioFeedbackEvent>()
-        val job = launch { slowVm.audioEvents.collect { events.add(it) } }
+        val job = launch { liveVm.audioEvents.collect { events.add(it) } }
 
-        slowVm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+        liveVm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
         advanceTimeBy(60L)
 
-        // Move 1 has happened with a non-empty explanation and pending completionId.
-        assertEquals(1, slowVm.uiState.value.history.size)
-        assertTrue(slowVm.uiState.value.currentMoveExplanation.isNotBlank())
+        // Move 1 has happened with non-empty explanation detail and pending completionId.
+        assertEquals(1, liveVm.uiState.value.history.size)
+        assertTrue(liveVm.uiState.value.currentMoveExplanation.isNotBlank())
         val firstMoveEvent = events.last { it.completionId != null }
         assertNotNull(firstMoveEvent.followUpSpeech)
-        assertEquals(slowVm.uiState.value.currentMoveExplanation, firstMoveEvent.followUpSpeech)
+        assertEquals(liveVm.uiState.value.currentMoveExplanation, firstMoveEvent.followUpSpeech)
 
-        // While explanation is still speaking (5s elapsed), move 2 MUST NOT happen!
+        // While TTS is still speaking (5s elapsed), move 2 MUST NOT happen!
         advanceTimeBy(5000L)
-        assertEquals(1, slowVm.uiState.value.history.size)
+        assertEquals(1, liveVm.uiState.value.history.size)
 
-        // Speech finishes after 5s (which already exceeded 3.5s from move 1): move 2 plays immediately without another 3.5s wait.
-        slowVm.onSpeechSequenceCompleted(firstMoveEvent.completionId!!)
-        advanceTimeBy(100L)
-        assertEquals(2, slowVm.uiState.value.history.size)
+        // As soon as speech finishes, move 2 plays immediately with no extra timer or pause.
+        liveVm.onSpeechSequenceCompleted(firstMoveEvent.completionId!!)
+        runCurrent()
+        assertEquals(2, liveVm.uiState.value.history.size)
 
-        // 1B. Move explanation ON, speech finishes BEFORE move delay (1s < 3.5s):
-        // move 3 MUST NOT happen until 3.5s have elapsed since move 2 landed on the board.
+        // Even if move 2 speech finishes very quickly (e.g. 200ms), move 3 starts immediately with zero delay.
         val secondMoveEvent = events.last { it.completionId != null && it.completionId != firstMoveEvent.completionId }
-        advanceTimeBy(1000L)
-        slowVm.onSpeechSequenceCompleted(secondMoveEvent.completionId!!)
-        assertEquals(2, slowVm.uiState.value.history.size)
-        advanceTimeBy(2000L) // total 3.1s since move 2 -> still waiting
-        assertEquals(2, slowVm.uiState.value.history.size)
-        advanceTimeBy(500L) // total 3.6s since move 2 -> move 3 lands
-        assertEquals(3, slowVm.uiState.value.history.size)
+        advanceTimeBy(200L)
+        assertEquals(2, liveVm.uiState.value.history.size)
+        liveVm.onSpeechSequenceCompleted(secondMoveEvent.completionId!!)
+        runCurrent()
+        assertEquals(3, liveVm.uiState.value.history.size)
 
-        slowVm.stopDemo()
+        liveVm.stopDemo()
         advanceUntilIdle()
         job.cancel()
 
-        // 2. Move explanation OFF: no explanation text/speech and fast pacing without 3.5s pause.
+        // 2. Move explanation OFF: no explanation text/speech and fast pacing.
         val fastVm = ChessViewModel(
             computeDispatcher = testDispatcher,
             aiDelayMs = 0L,
             demoMoveIntervalOverrideMs = 50L,
-            awaitSpeechCompletionInDemo = true,
-            explanationGapMs = 3500L
+            awaitSpeechCompletionInDemo = true
         )
         fastVm.setMoveExplanationEnabled(false)
         assertFalse(fastVm.uiState.value.moveExplanationEnabled)
@@ -867,8 +863,7 @@ class ChessUpgradeTest {
             computeDispatcher = testDispatcher,
             aiDelayMs = 0L,
             demoMoveIntervalOverrideMs = 50L,
-            awaitSpeechCompletionInDemo = true,
-            explanationGapMs = 3500L
+            awaitSpeechCompletionInDemo = true
         )
         vm.onLanguageUpdated(
             language = AppLanguage.HINDI,
@@ -1299,8 +1294,8 @@ class ChessUpgradeTest {
     }
 
     @Test
-    fun moveExplainerDefaultGapIsReducedByOneSecond() {
-        assertEquals(2500L, ChessViewModel.DEFAULT_EXPLANATION_GAP_MS)
+    fun scriptedDemoGapPreservesExistingPacing() {
+        assertEquals(2500L, ChessViewModel.SCRIPTED_DEMO_MOVE_GAP_MS)
     }
 
     @Test
@@ -1814,63 +1809,308 @@ class ChessUpgradeTest {
     }
 
     @Test
-    fun moveDelayOptionsDefaultAndApplyFromMoveLandingWithoutAffectingFirstMoveOrOffMode() = runTest(testDispatcher) {
-        // Verify exact 5 Move delay options and 2.5s default.
-        assertEquals(
-            listOf("2 seconds", "2.5 seconds", "3 seconds", "3.5 seconds", "4 seconds"),
-            MoveDelayOption.entries.map { it.label }
-        )
-        assertEquals(
-            listOf(2000L, 2500L, 3000L, 3500L, 4000L),
-            MoveDelayOption.entries.map { it.delayMs }
-        )
-        assertEquals(2500L, MoveDelayOption.DEFAULT.delayMs)
+    fun spokenPartSwitchesWorkInHindiAndEnglishForAllRequiredCombinations() = runTest(testDispatcher) {
+        val languages = listOf(AppLanguage.ENGLISH_US, AppLanguage.HINDI)
 
+        for (lang in languages) {
+            val isHi = lang == AppLanguage.HINDI
+
+            // Helper to run 1 live demo move with specific switch states and capture its AudioFeedbackEvent.
+            suspend fun runSingleMove(
+                moveOn: Boolean,
+                detailOn: Boolean,
+                turnOn: Boolean
+            ): Pair<ChessViewModel, AudioFeedbackEvent> {
+                val vm = ChessViewModel(
+                    computeDispatcher = testDispatcher,
+                    aiDelayMs = 0L,
+                    demoMoveIntervalOverrideMs = 50L,
+                    awaitSpeechCompletionInDemo = true
+                )
+                vm.onLanguageUpdated(lang, activeVoiceName = null, supportsHindi = isHi)
+                vm.setMoveExplanationEnabled(true)
+                vm.setMoveAnnouncementEnabled(moveOn)
+                vm.setMoveExplanationDetailEnabled(detailOn)
+                vm.setTurnAnnouncementEnabled(turnOn)
+
+                val captured = mutableListOf<AudioFeedbackEvent>()
+                val job = launch { vm.audioEvents.collect { captured.add(it) } }
+                runCurrent()
+                vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+                advanceTimeBy(60L)
+                runCurrent()
+                // Second emitted event (index 1) is move 1 (index 0 is GAME_START).
+                val moveEvent = captured.last { it.cue != SoundCue.Event(SoundEvent.GAME_START) }
+                vm.stopDemo()
+                advanceUntilIdle()
+                job.cancel()
+                return vm to moveEvent
+            }
+
+            // A. Move announcement ONLY
+            val (_, moveOnly) = runSingleMove(moveOn = true, detailOn = false, turnOn = false)
+            assertTrue("Move announcement should be spoken ($lang): ${moveOnly.speech}", moveOnly.speech.isNotBlank())
+            if (isHi) {
+                assertTrue("Hindi move announcement should include पर गया/गई: ${moveOnly.speech}",
+                    moveOnly.speech.contains("पर गया") || moveOnly.speech.contains("पर गई"))
+            } else {
+                assertTrue("English move announcement should include moved from: ${moveOnly.speech}",
+                    moveOnly.speech.contains("moved from") || moveOnly.speech.contains("castled"))
+            }
+            assertNull("Detail must be omitted when off ($lang)", moveOnly.followUpSpeech)
+            assertNull("Turn must be omitted when off ($lang)", moveOnly.trailingSpeech)
+            assertNotNull("Must wait on move announcement completion ($lang)", moveOnly.completionId)
+
+            // B. Move explanation detail ONLY (must NOT repeat move announcement or say whose turn is next)
+            val (_, detailOnly) = runSingleMove(moveOn = false, detailOn = true, turnOn = false)
+            assertEquals("Move announcement must be blank when off ($lang)", "", detailOnly.speech)
+            val detail = detailOnly.followUpSpeech
+            assertNotNull("Detail must be spoken when on ($lang)", detail)
+            assertFalse("Detail must NOT repeat move announcement ($lang): $detail",
+                detail!!.contains("moved from") || detail.contains("पर गया") || detail.contains("पर गई"))
+            assertFalse("Detail must NOT announce next turn ($lang): $detail",
+                detail.contains("to move") || detail.contains("की चाल है"))
+            assertNull("Turn must be omitted when off ($lang)", detailOnly.trailingSpeech)
+            assertNotNull("Must wait on detail completion ($lang)", detailOnly.completionId)
+
+            // C. Turn announcement ONLY
+            val (_, turnOnly) = runSingleMove(moveOn = false, detailOn = false, turnOn = true)
+            assertEquals("", turnOnly.speech)
+            assertNull(turnOnly.followUpSpeech)
+            assertEquals(
+                if (isHi) "अब काले की चाल है।" else "Black to move.",
+                turnOnly.trailingSpeech
+            )
+            assertNotNull("Must wait on turn completion ($lang)", turnOnly.completionId)
+
+            // D. First switch OFF, explanation detail + turn ON
+            val (_, detailAndTurn) = runSingleMove(moveOn = false, detailOn = true, turnOn = true)
+            assertEquals("", detailAndTurn.speech)
+            assertNotNull(detailAndTurn.followUpSpeech)
+            assertEquals(
+                if (isHi) "अब काले की चाल है।" else "Black to move.",
+                detailAndTurn.trailingSpeech
+            )
+            assertNotNull(detailAndTurn.completionId)
+
+            // E. All three switches OFF -> nothing to speak, completionId == null, uses explanation-off fast pacing!
+            val silentVm = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 50L,
+                awaitSpeechCompletionInDemo = true
+            )
+            silentVm.onLanguageUpdated(lang, activeVoiceName = null, supportsHindi = isHi)
+            silentVm.setMoveExplanationEnabled(true)
+            silentVm.setMoveAnnouncementEnabled(false)
+            silentVm.setMoveExplanationDetailEnabled(false)
+            silentVm.setTurnAnnouncementEnabled(false)
+
+            val silentEvents = mutableListOf<AudioFeedbackEvent>()
+            val silentJob = launch { silentVm.audioEvents.collect { silentEvents.add(it) } }
+            runCurrent()
+            silentVm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+            advanceTimeBy(160L)
+            runCurrent()
+            silentJob.cancel()
+            silentVm.stopDemo()
+            advanceUntilIdle()
+
+            assertTrue("With all 3 parts off, demo should advance using explanation-off pacing ($lang)",
+                silentVm.uiState.value.history.size >= 2)
+            val silentMoveEvents = silentEvents.filter { it.cue != SoundCue.Event(SoundEvent.GAME_START) }
+            assertTrue("Expected silent move events", silentMoveEvents.isNotEmpty())
+            assertTrue("No speech parts or completionId when all 3 are off ($lang)",
+                silentMoveEvents.all {
+                    it.speech.isEmpty() && it.followUpSpeech == null && it.trailingSpeech == null && it.completionId == null
+                }
+            )
+        }
+
+        // Verify Hindi move announcement example matches expected format: "... प्यादा ई दो से ई तीन पर गया।"
+        val start = ChessEngine.initialState()
+        val e2e3 = ChessEngine.legalMovesFrom(start, sq("e2")).first { it.to == sq("e3") }
+        val afterE3 = ChessEngine.applyMove(start, e2e3)
+        val hiMoveAnn = ChessStrings.formatMoveAnnouncement(e2e3, afterE3, AppLanguage.HINDI, includeTurnSuffix = false)
+        assertEquals("सफ़ेद प्यादा ई दो से ई तीन पर गया।", hiMoveAnn)
+
+        // Verify Turn announcement is NOT spoken after checkmate (game over).
+        val mateInOne = ChessEngine.fromFen("6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1")
+        val mateMove = ChessEngine.legalMovesFrom(mateInOne, sq("e1")).first { it.to == sq("e8") }
+        val afterMate = ChessEngine.applyMove(mateInOne, mateMove)
+        assertTrue(afterMate.status is GameStatus.Checkmate)
+        val detailAfterMate = ChessMoveExplainer.explainMoveDetail(mateInOne, mateMove, afterMate, AppLanguage.HINDI)
+        assertFalse(detailAfterMate.contains("की चाल है"))
+    }
+
+    @Test
+    fun mainSwitchPreservesSubSwitchesAndPausingDuringSpeechPreventsNextMove() = runTest(testDispatcher) {
         val vm = ChessViewModel(
             computeDispatcher = testDispatcher,
             aiDelayMs = 0L,
             demoMoveIntervalOverrideMs = 50L,
             awaitSpeechCompletionInDemo = true,
-            explanationGapMs = null
+            speechCompletionTimeoutMs = 5000L
         )
-        assertEquals(2500L, vm.uiState.value.moveDelayMs)
+        // Configure custom sub-switch combination, then toggle main Move explanation OFF and back ON.
+        vm.setMoveAnnouncementEnabled(false)
+        vm.setMoveExplanationDetailEnabled(true)
+        vm.setTurnAnnouncementEnabled(false)
 
-        // Select 4 seconds delay.
-        vm.setMoveDelayMs(4000L)
-        assertEquals(4000L, vm.uiState.value.moveDelayMs)
+        vm.setMoveExplanationEnabled(false)
+        // Sub-switch values stay saved without resetting!
+        assertFalse(vm.uiState.value.moveExplanationEnabled)
+        assertFalse(vm.uiState.value.moveAnnouncementEnabled)
+        assertTrue(vm.uiState.value.moveExplanationDetailEnabled)
+        assertFalse(vm.uiState.value.turnAnnouncementEnabled)
 
+        vm.setMoveExplanationEnabled(true)
+        assertTrue(vm.uiState.value.moveExplanationEnabled)
+        assertFalse(vm.uiState.value.moveAnnouncementEnabled)
+        assertTrue(vm.uiState.value.moveExplanationDetailEnabled)
+        assertFalse(vm.uiState.value.turnAnnouncementEnabled)
+
+        // Pausing during speech must prevent the next move even if speech completion callback fires.
         val events = mutableListOf<AudioFeedbackEvent>()
         val job = launch { vm.audioEvents.collect { events.add(it) } }
-
         vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
-        // First move timing is unchanged (fires at 50ms override, NOT 4000ms).
         advanceTimeBy(60L)
         assertEquals(1, vm.uiState.value.history.size)
+        val move1CompletionId = events.last { it.completionId != null }.completionId!!
 
-        // Complete move 1 speech immediately (at 500ms); move 2 must wait until 4000ms from move 1 landing.
-        val move1Event = events.last { it.completionId != null }
-        advanceTimeBy(500L)
-        vm.onSpeechSequenceCompleted(move1Event.completionId!!)
-        advanceTimeBy(3000L) // 3500ms elapsed since move 1 -> still waiting
-        assertEquals(1, vm.uiState.value.history.size)
-        advanceTimeBy(600L) // 4100ms elapsed since move 1 -> move 2 plays
+        vm.pauseDemo()
+        assertTrue(vm.uiState.value.isDemoPaused)
+        assertFalse(vm.uiState.value.isDemoRunning)
+        vm.onSpeechSequenceCompleted(move1CompletionId)
+        advanceTimeBy(10_000L)
+        assertEquals("Paused demo must NOT play another turn", 1, vm.uiState.value.history.size)
+
+        // Missing speech callback safety timeout still advances when running.
+        vm.resumeDemo()
+        advanceTimeBy(60L)
         assertEquals(2, vm.uiState.value.history.size)
+        // Do NOT call onSpeechSequenceCompleted; after 5000ms safety timeout, move 3 should play.
+        advanceTimeBy(4900L)
+        assertEquals(2, vm.uiState.value.history.size)
+        advanceTimeBy(200L)
+        assertEquals(3, vm.uiState.value.history.size)
 
         vm.stopDemo()
         advanceUntilIdle()
         job.cancel()
+    }
 
-        // Turning Move explanation OFF keeps 4000ms stored, does not apply it, and uses fast demo pacing.
-        vm.setMoveExplanationEnabled(false)
-        assertEquals(4000L, vm.uiState.value.moveDelayMs)
+    @Test
+    fun speechRateNormalizesFormatsAndStaysSavedAcrossLanguageEngineAndVoiceChanges() {
+        assertEquals(0.5f, SpeechRateConfig.normalize(0.2f), 0.0001f)
+        assertEquals(2.0f, SpeechRateConfig.normalize(3.5f), 0.0001f)
+        assertEquals(1.0f, SpeechRateConfig.normalize(Float.NaN), 0.0001f)
+        assertEquals(1.4f, SpeechRateConfig.normalize(1.42f), 0.0001f)
+        assertEquals("1.0, normal speed", SpeechRateConfig.formatStateDescription(1.0f))
+        assertEquals("0.5", SpeechRateConfig.formatStateDescription(0.5f))
+        assertEquals("1.4", SpeechRateConfig.formatStateDescription(1.4f))
+        assertEquals("2.0", SpeechRateConfig.formatStateDescription(2.0f))
+
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        assertEquals(1.0f, vm.uiState.value.speechRate, 0.0001f)
+
+        val savedRate = vm.setSpeechRate(1.5f)
+        assertEquals(1.5f, savedRate, 0.0001f)
+        assertEquals(1.5f, vm.uiState.value.speechRate, 0.0001f)
+
+        // Changing language, engine, and voice keeps the saved speech rate intact.
+        vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = "hi-in-1", supportsHindi = true, activeEnginePackage = "pkg.google")
+        vm.onVoiceUpdated("hi-in-2", supportsHindi = true)
+        vm.updateTtsState(
+            engines = listOf(TtsEngineOption("pkg.google", "Google")),
+            activeEnginePackage = "pkg.google",
+            voices = listOf(TtsVoiceOption("en-us-1", "US 1", "en-US", false)),
+            activeVoiceName = "en-us-1",
+            supportsHindi = false
+        )
+        assertEquals(1.5f, vm.uiState.value.speechRate, 0.0001f)
+    }
+
+    @Test
+    fun leavingGameWithBackAndReEnteringRestartsBgMusicWithoutRestartingOnCancelOrPuzzleSwitch() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        val events = mutableListOf<AudioFeedbackEvent>()
+        val job = launch { vm.audioEvents.collect { events.add(it) } }
+        runCurrent()
+
+        // Configure saved background music ON at custom volume 7.
+        vm.openBackgroundMusicSettings(currentlyPlaying = false)
+        val (track, _) = vm.addBackgroundMusicTrack("content://music/theme.mp3", "Theme")
+        vm.selectDraftBgMusicTrack(track.id)
+        vm.setDraftBgMusicVolume(7)
+        vm.setDraftBgMusicEnabled(true)
+        vm.confirmSaveBackgroundMusicSettings()
+        runCurrent()
+        assertEquals(7, vm.uiState.value.bgMusicVolume)
+        assertTrue(vm.uiState.value.bgMusicEnabled)
+
+        // Enter a game -> restarts music from 0:00.
+        vm.startTwoPlayerGame()
+        runCurrent()
+        assertTrue(events.last().restartBackgroundMusic)
+        assertEquals(7, vm.uiState.value.bgMusicVolume)
+
+        // Open leave-game dialog and cancel -> must NOT restart music!
+        val countBeforeCancel = events.size
+        vm.requestLeaveGame()
+        vm.cancelLeaveGame()
+        runCurrent()
+        assertTrue(events.drop(countBeforeCancel).none { it.restartBackgroundMusic })
+
+        // Leave game with Back (confirm) and enter a game again -> restarts music from 0:00, volume unchanged.
+        vm.requestLeaveGame()
+        vm.confirmLeaveGame()
+        runCurrent()
+        assertEquals(AppScreen.Start, vm.uiState.value.screen)
+        vm.openVsComputerSetup()
+        vm.confirmStartVsComputer()
+        runCurrent()
+        assertTrue("Re-entering a game after leaving must restart background music", events.last().restartBackgroundMusic)
+        assertEquals(7, vm.uiState.value.bgMusicVolume)
+
+        // Pausing and resuming Computer vs Computer must NOT restart music.
+        vm.requestLeaveGame()
+        vm.confirmLeaveGame()
+        runCurrent()
         vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
-        advanceTimeBy(160L)
-        assertTrue("Demo with Move explanation off should play fast without 4s delay", vm.uiState.value.history.size >= 2)
+        runCurrent()
+        assertTrue(events.last().restartBackgroundMusic)
+        val countBeforePauseResume = events.size
+        vm.pauseDemo()
+        vm.resumeDemo()
+        runCurrent()
+        assertTrue("Resuming same game must NOT restart music", events.drop(countBeforePauseResume).none { it.restartBackgroundMusic })
         vm.stopDemo()
         advanceUntilIdle()
 
-        // Turning Move explanation back ON still has 4000ms saved.
-        vm.setMoveExplanationEnabled(true)
-        assertEquals(4000L, vm.uiState.value.moveDelayMs)
+        // Starting a puzzle session restarts music once, but moving between puzzles does NOT restart it.
+        val mateInOneSession = ChessPuzzleRepository.puzzles.filter { it.mateIn == 1 }.take(3)
+        vm.startRandomPuzzleSession(customSession = mateInOneSession)
+        runCurrent()
+        assertTrue(events.last().restartBackgroundMusic)
+        val puzzle = vm.uiState.value.currentPuzzle
+        // Solve puzzle 1 so Next puzzle is enabled.
+        vm.onSquareTapped(sq(puzzle.keyFrom))
+        vm.onSquareTapped(sq(puzzle.keyTo))
+        advanceUntilIdle()
+        assertTrue("Puzzle 1 should be solved", vm.uiState.value.canGoNextPuzzle)
+        val countBeforePuzzleSwitch = events.size
+        vm.nextPuzzle()
+        runCurrent()
+        assertEquals(1, vm.uiState.value.puzzleIndex)
+        vm.previousPuzzle()
+        runCurrent()
+        assertEquals(0, vm.uiState.value.puzzleIndex)
+        assertTrue(
+            "Moving between puzzles in same session must NOT restart music",
+            events.drop(countBeforePuzzleSwitch).none { it.restartBackgroundMusic }
+        )
+
+        job.cancel()
     }
 }

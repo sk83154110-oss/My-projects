@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Supported announcement languages: English US, English UK, English India, and Hindi (Devanagari).
@@ -56,23 +57,29 @@ data class TtsVoiceOption(
     val supportsHindi: Boolean
 )
 
-/** Available Computer vs Computer move delay options when Move explanation is enabled. */
-enum class MoveDelayOption(val delayMs: Long, val label: String) {
-    SEC_2_0(2000L, "2 seconds"),
-    SEC_2_5(2500L, "2.5 seconds"),
-    SEC_3_0(3000L, "3 seconds"),
-    SEC_3_5(3500L, "3.5 seconds"),
-    SEC_4_0(4000L, "4 seconds");
+/** App-only TTS speech rate configuration (0.5x to 2.0x in 0.1 steps; 1.0 is normal speed). */
+object SpeechRateConfig {
+    const val MIN_RATE = 0.5f
+    const val MAX_RATE = 2.0f
+    const val DEFAULT_RATE = 1.0f
+    const val STEP = 0.1f
+    const val SLIDER_STEPS = 14 // 16 discrete positions: 0.5, 0.6, ..., 2.0
 
-    companion object {
-        val DEFAULT: MoveDelayOption = SEC_2_5
+    fun normalize(rate: Float): Float {
+        if (!rate.isFinite()) return DEFAULT_RATE
+        return (rate * 10f).roundToInt().coerceIn(5, 20) / 10f
+    }
 
-        fun fromMillis(ms: Long): MoveDelayOption =
-            entries.firstOrNull { it.delayMs == ms } ?: DEFAULT
+    fun formatValue(rate: Float): String = String.format(Locale.US, "%.1f", normalize(rate))
+
+    fun formatStateDescription(rate: Float): String {
+        val normalized = normalize(rate)
+        val formatted = formatValue(normalized)
+        return if (normalized == DEFAULT_RATE) "$formatted, normal speed" else formatted
     }
 }
 
-/** Persists language, TTS engine, TTS voice, custom sound lists, per-event sound choices/switches, and move delay. */
+/** Persists language, TTS engine, TTS voice, app-only speech rate, custom sound lists, per-event sound choices/switches, and speech part toggles. */
 class SettingsStorage(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -187,15 +194,33 @@ class SettingsStorage(context: Context) {
         prefs.edit().putBoolean(KEY_MOVE_EXPLANATION, enabled).apply()
     }
 
-    /** Computer vs Computer move delay (when Move explanation is ON) defaults to 2.5 seconds. */
-    fun loadMoveDelayMs(): Long =
-        MoveDelayOption.fromMillis(
-            prefs.getLong(KEY_MOVE_DELAY_MS, MoveDelayOption.DEFAULT.delayMs)
-        ).delayMs
+    /** Independent switch for speaking the move announcement part (defaults to ON). */
+    fun loadMoveAnnouncementEnabled(): Boolean = prefs.getBoolean(KEY_MOVE_ANNOUNCEMENT, true)
 
-    fun saveMoveDelayMs(delayMs: Long) {
-        val normalized = MoveDelayOption.fromMillis(delayMs).delayMs
-        prefs.edit().putLong(KEY_MOVE_DELAY_MS, normalized).apply()
+    fun saveMoveAnnouncementEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOVE_ANNOUNCEMENT, enabled).apply()
+    }
+
+    /** Independent switch for speaking the move explanation detail part (defaults to ON). */
+    fun loadMoveExplanationDetailEnabled(): Boolean = prefs.getBoolean(KEY_MOVE_EXPLANATION_DETAIL, true)
+
+    fun saveMoveExplanationDetailEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOVE_EXPLANATION_DETAIL, enabled).apply()
+    }
+
+    /** Independent switch for speaking whose turn is next (defaults to ON). */
+    fun loadTurnAnnouncementEnabled(): Boolean = prefs.getBoolean(KEY_TURN_ANNOUNCEMENT, true)
+
+    fun saveTurnAnnouncementEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TURN_ANNOUNCEMENT, enabled).apply()
+    }
+
+    /** App-only TTS speech rate (0.5..2.0 in 0.1 steps; defaults to 1.0). */
+    fun loadSpeechRate(): Float =
+        SpeechRateConfig.normalize(prefs.getFloat(KEY_SPEECH_RATE, SpeechRateConfig.DEFAULT_RATE))
+
+    fun saveSpeechRate(rate: Float) {
+        prefs.edit().putFloat(KEY_SPEECH_RATE, SpeechRateConfig.normalize(rate)).apply()
     }
 
     // ------------------------------------------------------------------------
@@ -262,7 +287,10 @@ class SettingsStorage(context: Context) {
         private const val KEY_ENGINE_PACKAGE = "tts_engine_package"
         private const val KEY_VOICE_NAME = "tts_voice_name"
         private const val KEY_MOVE_EXPLANATION = "move_explanation_enabled"
-        private const val KEY_MOVE_DELAY_MS = "move_delay_ms"
+        private const val KEY_MOVE_ANNOUNCEMENT = "move_announcement_enabled"
+        private const val KEY_MOVE_EXPLANATION_DETAIL = "move_explanation_detail_enabled"
+        private const val KEY_TURN_ANNOUNCEMENT = "turn_announcement_enabled"
+        private const val KEY_SPEECH_RATE = "speech_rate"
         private const val KEY_BG_MUSIC_ENABLED = "bg_music_enabled"
         private const val KEY_BG_MUSIC_VOLUME = "bg_music_volume"
         private const val KEY_BG_MUSIC_TRACK_ID = "bg_music_track_id"
@@ -764,15 +792,16 @@ object ChessStrings {
         AppLanguage.HINDI -> {
             val movePhrase = buildString {
                 val actor = pieceName(move.piece, lang)
-                val fromSq = squareSpoken(move.from, lang)
-                val toSq = squareSpoken(move.to, lang)
+                val fromSq = squareSpokenHindiWords(move.from)
+                val toSq = squareSpokenHindiWords(move.to)
+                val wentVerb = if (isFeminineHindi(move.piece.type)) "गई" else "गया"
                 when {
                     move.isCastleKingSide ->
-                        append("${colorOblique(move.piece.color, lang)} ने राजा की तरफ़ कैसलिंग की, राजा $fromSq से $toSq")
+                        append("${colorOblique(move.piece.color, lang)} ने राजा की तरफ़ कैसलिंग की, राजा $fromSq से $toSq पर गया")
                     move.isCastleQueenSide ->
-                        append("${colorOblique(move.piece.color, lang)} ने रानी की तरफ़ कैसलिंग की, राजा $fromSq से $toSq")
+                        append("${colorOblique(move.piece.color, lang)} ने रानी की तरफ़ कैसलिंग की, राजा $fromSq से $toSq पर गया")
                     else ->
-                        append("$actor $fromSq से $toSq")
+                        append("$actor $fromSq से $toSq पर $wentVerb")
                 }
                 if (move.capturedPiece != null) {
                     append(", ${pieceNameObliqueHindi(move.capturedPiece)} को मारा")

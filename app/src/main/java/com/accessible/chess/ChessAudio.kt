@@ -32,6 +32,7 @@ class ChessAudioController(
     initialVoiceName: String?,
     initialSoundChoices: Map<SoundEvent, SoundChoice>,
     initialSoundEnabled: Map<SoundEvent, Boolean> = SoundEvent.entries.associateWith { true },
+    initialSpeechRate: Float = SpeechRateConfig.DEFAULT_RATE,
     private val onTtsStateChanged: (
         engines: List<TtsEngineOption>,
         activeEnginePackage: String?,
@@ -62,6 +63,9 @@ class ChessAudioController(
     private var selectedEnginePackage: String? = initialEnginePackage
     private var selectedVoiceName: String? = initialVoiceName
     private var hindiSupported: Boolean = false
+
+    @Volatile
+    private var speechRate: Float = SpeechRateConfig.normalize(initialSpeechRate)
 
     @Volatile
     private var soundChoices: Map<SoundEvent, SoundChoice> = initialSoundChoices
@@ -108,7 +112,7 @@ class ChessAudioController(
         try {
             val engine = tts
             if (status == TextToSpeech.SUCCESS && engine != null) {
-                engine.setSpeechRate(1.0f)
+                engine.setSpeechRate(speechRate)
                 attachUtteranceListener(engine)
                 loadInstalledEngines(engine)
 
@@ -248,7 +252,21 @@ class ChessAudioController(
         return hindiSupported
     }
 
-    /** Speaks a short sample using the currently selected engine, voice, and language. */
+    /** Updates the app-only TTS speech rate without changing TalkBack or system TTS settings. */
+    fun setSpeechRate(rate: Float) {
+        speechRate = SpeechRateConfig.normalize(rate)
+        val engine = tts
+        if (engine != null && ttsReady) {
+            try {
+                engine.setSpeechRate(speechRate)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun currentSpeechRate(): Float = speechRate
+
+    /** Speaks a short sample using the currently selected engine, voice, language, and app speech rate. */
     fun playSample() {
         val sample = ChessStrings.voiceSample(selectedLanguage, hindiSupported)
         speak(sample, forceRepeat = true)
@@ -288,20 +306,25 @@ class ChessAudioController(
             soundPlayer.playCue(effectiveCue, soundChoices, soundEnabled)
         }
 
-        val followUp = event.followUpSpeech?.takeIf { it.isNotBlank() }
-        val trailing = event.trailingSpeech?.takeIf { it.isNotBlank() }
+        val speechParts = buildList {
+            event.speech.trim().takeIf { it.isNotEmpty() }?.let(::add)
+            event.followUpSpeech?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            event.trailingSpeech?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+        }
         val completionId = event.completionId
-        if (followUp != null) {
-            // Wait briefly for the short move sound to finish, then speak move -> explanation -> next turn in order.
+        if (completionId != null || speechParts.size > 1) {
+            if (speechParts.isEmpty()) {
+                if (completionId != null) {
+                    notifySequenceCompleted(completionId)
+                }
+                return
+            }
+            // Wait briefly for the short move sound to finish, then speak only the enabled parts
+            // in strict order and fire completionId when the LAST actually spoken part finishes.
             val delayAfterSoundMs = if (effectiveCue != null) 380L else 0L
             val runnable = Runnable {
                 pendingRunnable = null
-                speakWithFollowUp(
-                    primary = event.speech,
-                    followUp = followUp,
-                    trailing = trailing,
-                    completionId = completionId
-                )
+                speakPartsInOrder(parts = speechParts, completionId = completionId)
             }
             pendingRunnable = runnable
             if (delayAfterSoundMs > 0L) {
@@ -312,11 +335,8 @@ class ChessAudioController(
             return
         }
 
-        if (event.speech.isNotBlank()) {
-            speak(event.speech, forceRepeat = event.forceRepeat)
-        }
-        if (completionId != null) {
-            notifySequenceCompleted(completionId)
+        if (speechParts.size == 1) {
+            speak(speechParts.first(), forceRepeat = event.forceRepeat)
         }
     }
 
@@ -342,8 +362,10 @@ class ChessAudioController(
         lastSpokenText = text
         lastSpokenAtMs = now
         try {
-            if (ttsReady) {
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "chess_${System.nanoTime()}")
+            val engine = tts
+            if (ttsReady && engine != null) {
+                engine.setSpeechRate(speechRate)
+                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "chess_${System.nanoTime()}")
             } else {
                 pendingSpeech = text
             }
@@ -351,13 +373,17 @@ class ChessAudioController(
         }
     }
 
-    /** Speaks move -> explanation -> optional trailing turn announcement in strict order without overlap. */
-    private fun speakWithFollowUp(
-        primary: String,
-        followUp: String,
-        trailing: String?,
+    /** Speaks all enabled speech parts in strict order and attaches [completionId] to the last part. */
+    private fun speakPartsInOrder(
+        parts: List<String>,
         completionId: Long?
     ) {
+        if (parts.isEmpty()) {
+            if (completionId != null) {
+                notifySequenceCompleted(completionId)
+            }
+            return
+        }
         val engine = tts
         if (!ttsReady || engine == null) {
             if (completionId != null) {
@@ -372,28 +398,27 @@ class ChessAudioController(
         }
 
         activeCompletionId = completionId
-        lastSpokenText = trailing ?: followUp
+        lastSpokenText = parts.last()
         lastSpokenAtMs = System.currentTimeMillis()
         try {
+            engine.setSpeechRate(speechRate)
             val baseId = System.nanoTime()
-            if (primary.isNotBlank()) {
-                engine.speak(primary, TextToSpeech.QUEUE_FLUSH, null, "chess_move_$baseId")
-                engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, "chess_gap_$baseId")
+            var lastQueueResult = TextToSpeech.SUCCESS
+            parts.forEachIndexed { idx, part ->
+                val isFirst = idx == 0
+                val isLast = idx == parts.lastIndex
+                if (!isFirst) {
+                    engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, "chess_gap_${baseId}_$idx")
+                }
+                val queueMode = if (isFirst) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                val utteranceId = if (isLast && completionId != null) {
+                    "$SEQ_UTTERANCE_PREFIX$completionId"
+                } else {
+                    "chess_part_${baseId}_$idx"
+                }
+                lastQueueResult = engine.speak(part, queueMode, null, utteranceId)
             }
-            val finalUtteranceId = if (completionId != null) {
-                "$SEQ_UTTERANCE_PREFIX$completionId"
-            } else {
-                "chess_final_$baseId"
-            }
-            val queueMode = if (primary.isNotBlank()) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
-            val queued = if (!trailing.isNullOrBlank()) {
-                engine.speak(followUp, queueMode, null, "chess_explain_$baseId")
-                engine.playSilentUtterance(300L, TextToSpeech.QUEUE_ADD, "chess_turn_gap_$baseId")
-                engine.speak(trailing, TextToSpeech.QUEUE_ADD, null, finalUtteranceId)
-            } else {
-                engine.speak(followUp, queueMode, null, finalUtteranceId)
-            }
-            if (queued != TextToSpeech.SUCCESS && completionId != null) {
+            if (lastQueueResult != TextToSpeech.SUCCESS && completionId != null) {
                 activeCompletionId = null
                 notifySequenceCompleted(completionId)
             }
@@ -617,6 +642,18 @@ class ChessAudioController(
     }
 
     private fun applyVoiceAndLanguage(engine: TextToSpeech) {
+        try {
+            applyVoiceAndLanguageInternal(engine)
+        } finally {
+            // Re-apply the app's saved speech rate after every language/voice switch.
+            try {
+                engine.setSpeechRate(speechRate)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun applyVoiceAndLanguageInternal(engine: TextToSpeech) {
         val matchingVoices = matchingVoicesFor(selectedLanguage)
 
         // Only reuse the saved/selected voice if it matches the exact chosen language variant.

@@ -121,7 +121,10 @@ data class ChessUiState(
     val solvedPuzzleIndices: Set<Int> = emptySet(),
     val lastAnnouncement: String = "",
     val moveExplanationEnabled: Boolean = true,
-    val moveDelayMs: Long = MoveDelayOption.DEFAULT.delayMs,
+    val moveAnnouncementEnabled: Boolean = true,
+    val moveExplanationDetailEnabled: Boolean = true,
+    val turnAnnouncementEnabled: Boolean = true,
+    val speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
     val currentMoveExplanation: String = "",
     val availableUpdate: AppUpdateInfo? = null,
     val isCheckingForUpdates: Boolean = false
@@ -187,7 +190,6 @@ class ChessViewModel @JvmOverloads constructor(
         AppUpdateChecker.checkForUpdate(installedCode)
     },
     private val awaitSpeechCompletionInDemo: Boolean = (demoMoveIntervalOverrideMs == null),
-    private val explanationGapMs: Long? = demoMoveIntervalOverrideMs,
     private val speechCompletionTimeoutMs: Long = 20_000L
 ) : ViewModel() {
 
@@ -216,7 +218,7 @@ class ChessViewModel @JvmOverloads constructor(
         pendingSpeechCompletions.remove(completionId)?.complete(Unit)
     }
 
-    /** Toggles Computer vs Computer move explanations on or off (persisted by MainActivity). */
+    /** Toggles Computer vs Computer move explanations on or off without resetting sub-switches. */
     fun setMoveExplanationEnabled(enabled: Boolean) {
         _uiState.update {
             it.copy(
@@ -226,10 +228,31 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Updates the Computer vs Computer move delay option (persisted by MainActivity). */
-    fun setMoveDelayMs(delayMs: Long) {
-        val normalized = MoveDelayOption.fromMillis(delayMs).delayMs
-        _uiState.update { it.copy(moveDelayMs = normalized) }
+    /** Toggles the Move announcement spoken part independently (persisted by MainActivity). */
+    fun setMoveAnnouncementEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(moveAnnouncementEnabled = enabled) }
+    }
+
+    /** Toggles the Move explanation detail spoken part independently (persisted by MainActivity). */
+    fun setMoveExplanationDetailEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                moveExplanationDetailEnabled = enabled,
+                currentMoveExplanation = if (enabled) it.currentMoveExplanation else ""
+            )
+        }
+    }
+
+    /** Toggles the Turn announcement spoken part independently (persisted by MainActivity). */
+    fun setTurnAnnouncementEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(turnAnnouncementEnabled = enabled) }
+    }
+
+    /** Updates the app-only TTS speech rate (0.5..2.0 in 0.1 steps; persisted by MainActivity). */
+    fun setSpeechRate(rate: Float): Float {
+        val normalized = SpeechRateConfig.normalize(rate)
+        _uiState.update { it.copy(speechRate = normalized) }
+        return normalized
     }
 
     // ------------------------------------------------------------------------
@@ -298,7 +321,10 @@ class ChessViewModel @JvmOverloads constructor(
         customSounds: Map<SoundEvent, List<CustomSoundEntry>> = emptyMap(),
         soundEnabled: Map<SoundEvent, Boolean> = emptyMap(),
         moveExplanationEnabled: Boolean = true,
-        moveDelayMs: Long = MoveDelayOption.DEFAULT.delayMs,
+        moveAnnouncementEnabled: Boolean = true,
+        moveExplanationDetailEnabled: Boolean = true,
+        turnAnnouncementEnabled: Boolean = true,
+        speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
         bgMusicTracks: List<CustomSoundEntry> = emptyList(),
         bgMusicEnabled: Boolean = false,
         bgMusicVolume: Int = BackgroundMusicPlayer.DEFAULT_VOLUME,
@@ -319,7 +345,7 @@ class ChessViewModel @JvmOverloads constructor(
         val normalizedEnabled = SoundEvent.entries.associateWith { event ->
             soundEnabled[event] ?: true
         }
-        val normalizedMoveDelayMs = MoveDelayOption.fromMillis(moveDelayMs).delayMs
+        val normalizedSpeechRate = SpeechRateConfig.normalize(speechRate)
         val validBgTrackId = bgMusicSelectedTrackId?.takeIf { id -> bgMusicTracks.any { it.id == id } }
         val clampedBgVolume = bgMusicVolume.coerceIn(
             BackgroundMusicPlayer.MIN_VOLUME,
@@ -334,7 +360,10 @@ class ChessViewModel @JvmOverloads constructor(
                 soundEnabled = normalizedEnabled,
                 customSounds = normalizedCustom,
                 moveExplanationEnabled = moveExplanationEnabled,
-                moveDelayMs = normalizedMoveDelayMs,
+                moveAnnouncementEnabled = moveAnnouncementEnabled,
+                moveExplanationDetailEnabled = moveExplanationDetailEnabled,
+                turnAnnouncementEnabled = turnAnnouncementEnabled,
+                speechRate = normalizedSpeechRate,
                 bgMusicTracks = bgMusicTracks,
                 bgMusicEnabled = bgMusicEnabled && validBgTrackId != null,
                 bgMusicVolume = clampedBgVolume,
@@ -1798,22 +1827,36 @@ class ChessViewModel @JvmOverloads constructor(
                     break
                 }
 
-                // When Move explanation is enabled, count the selected Move delay from the moment
-                // this move landed on the board while also waiting for any ongoing explanation
-                // speech to finish (without cutting speech off or adding the full delay again after).
-                // When Move explanation is off, preserve the existing fast demo timing.
+                // Live Computer vs Computer (pattern == null) with Move explanation ON:
+                // start the next turn as soon as TTS finishes the last spoken part, with no extra
+                // timer or pause after speech. If nothing was spoken (all 3 parts off) or Move
+                // explanation is off (speechDone == null), use the existing explanation-off pacing.
+                // Scripted rule/ending demos (pattern != null) keep their existing pacing unchanged.
                 if (speechDone != null) {
-                    val targetDelayMs = explanationGapMs ?: _uiState.value.moveDelayMs
-                    coroutineScope {
-                        val minDelayJob = launch { delay(targetDelayMs) }
+                    if (pattern == null) {
                         if (awaitSpeechCompletionInDemo) {
                             withTimeoutOrNull(speechCompletionTimeoutMs) {
                                 speechDone.await()
                             }
+                        } else {
+                            delay(stepDelayMs)
                         }
-                        minDelayJob.join()
+                    } else {
+                        val scriptedDelayMs = demoMoveIntervalOverrideMs ?: SCRIPTED_DEMO_MOVE_GAP_MS
+                        coroutineScope {
+                            val minDelayJob = launch { delay(scriptedDelayMs) }
+                            if (awaitSpeechCompletionInDemo) {
+                                withTimeoutOrNull(speechCompletionTimeoutMs) {
+                                    speechDone.await()
+                                }
+                            }
+                            minDelayJob.join()
+                        }
                     }
-                    if (!isActive || !_uiState.value.isDemoRunning) break
+                    val afterWait = _uiState.value
+                    if (!isActive || !afterWait.isDemoRunning || afterWait.isDemoPaused || afterWait.gameState.status.isGameOver) {
+                        break
+                    }
                 } else {
                     delay(stepDelayMs)
                 }
@@ -1837,38 +1880,61 @@ class ChessViewModel @JvmOverloads constructor(
         val nextState = ChessEngine.applyMove(previousState, move)
         val updatedHistory = current.history + previousState
         val shouldExplainMove = current.mode is GameMode.Demo && current.moveExplanationEnabled
-        val baseAnnouncement = ChessEngine.formatMoveAnnouncement(
-            move = move,
-            nextState = nextState,
-            lang = lang,
-            includeTurnSuffix = !shouldExplainMove
-        )
-        val announcement = if (!extraAnnouncementSuffix.isNullOrBlank()) {
-            "$baseAnnouncement $extraAnnouncementSuffix"
+
+        val announcement = if (shouldExplainMove) {
+            if (current.moveAnnouncementEnabled) {
+                val baseAnnouncement = ChessEngine.formatMoveAnnouncement(
+                    move = move,
+                    nextState = nextState,
+                    lang = lang,
+                    includeTurnSuffix = false
+                )
+                if (!extraAnnouncementSuffix.isNullOrBlank()) {
+                    "$baseAnnouncement $extraAnnouncementSuffix"
+                } else {
+                    baseAnnouncement
+                }
+            } else {
+                ""
+            }
         } else {
-            baseAnnouncement
+            val baseAnnouncement = ChessEngine.formatMoveAnnouncement(
+                move = move,
+                nextState = nextState,
+                lang = lang,
+                includeTurnSuffix = true
+            )
+            if (!extraAnnouncementSuffix.isNullOrBlank()) {
+                "$baseAnnouncement $extraAnnouncementSuffix"
+            } else {
+                baseAnnouncement
+            }
         }
+
         val gameEndExplanation = if (nextState.status.isGameOver && current.mode !is GameMode.Puzzles) {
             ChessGameEndExplainer.explainGameEnd(nextState, updatedHistory, lang)
         } else {
             ""
         }
-        val moveExplanation = if (shouldExplainMove) {
-            ChessMoveExplainer.explainMove(previousState, move, nextState, lang)
+        val moveExplanation = if (shouldExplainMove && current.moveExplanationDetailEnabled) {
+            ChessMoveExplainer.explainMoveDetail(previousState, move, nextState, lang)
         } else {
             ""
         }
-        // Speak the next side's turn only after the move explanation finishes.
-        val trailingTurnSpeech = if (shouldExplainMove && moveExplanation.isNotBlank() && !nextState.status.isGameOver) {
+        // Speak the next side's turn only when Turn announcement is enabled and the game has not ended.
+        val trailingTurnSpeech = if (shouldExplainMove && current.turnAnnouncementEnabled && !nextState.status.isGameOver) {
             ChessStrings.turnToMove(nextState.turn, lang)
         } else {
             null
         }
         val cue = soundCueForMove(previousState, move, nextState, current.mode)
 
+        val hasSpokenParts = announcement.isNotBlank() ||
+            moveExplanation.isNotBlank() ||
+            !trailingTurnSpeech.isNullOrBlank()
         var completionId: Long? = null
         var completionDeferred: CompletableDeferred<Unit>? = null
-        if (shouldExplainMove && moveExplanation.isNotBlank()) {
+        if (shouldExplainMove && hasSpokenParts) {
             completionId = nextSpeechCompletionId++
             completionDeferred = CompletableDeferred<Unit>().also { deferred ->
                 pendingSpeechCompletions[completionId] = deferred
@@ -1978,7 +2044,7 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     companion object {
-        internal const val DEFAULT_EXPLANATION_GAP_MS = 2500L
+        internal const val SCRIPTED_DEMO_MOVE_GAP_MS = 2500L
 
         fun soundPreviewKey(choice: SoundChoice): String = when (choice) {
             is SoundChoice.BuiltIn -> "builtin:${choice.index}"

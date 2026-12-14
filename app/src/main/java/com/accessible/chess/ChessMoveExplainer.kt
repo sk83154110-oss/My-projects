@@ -67,6 +67,27 @@ object ChessMoveExplainer {
         return "$sentence1 $sentence2 $sentence3"
     }
 
+    /**
+     * Builds only the move explanation detail (why the move was played and what it changed).
+     * Never repeats the move announcement (piece/squares) and never says whose turn is next.
+     */
+    fun explainMoveDetail(
+        previousState: ChessState,
+        move: ChessMove,
+        nextState: ChessState,
+        lang: AppLanguage
+    ): String {
+        val moverColor = move.piece.color
+        val enemyColor = moverColor.opposite()
+        val movedPieceAfter = nextState.pieceAt(move.to) ?: move.piece
+
+        val insight = analyzeMove(previousState, move, nextState, moverColor, enemyColor, movedPieceAfter)
+        val sentence2 = buildReasonSentence(move, movedPieceAfter, moverColor, enemyColor, insight, lang)
+        val sentence3 = buildNextSentence(move, movedPieceAfter, nextState, moverColor, enemyColor, insight, lang)
+
+        return "$sentence2 $sentence3"
+    }
+
     /** Returns only the position-based reason sentence (sentence 2 of [explainMove]). */
     fun explainMoveReason(
         previousState: ChessState,

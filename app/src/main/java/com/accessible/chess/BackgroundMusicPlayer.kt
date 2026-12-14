@@ -67,33 +67,18 @@ class BackgroundMusicPlayer(context: Context) {
     }
 
     /**
-     * Starts or restarts [uriString] from the very beginning (0 ms) looping forever at [volume].
-     * Used when turning the background music toggle ON and when starting a new game.
+     * Starts or restarts [uriString] from the very beginning (0:00) looping forever at [volume].
+     * Re-preparing guarantees exact 0:00 restart across all Android codecs and formats when
+     * turning background music ON or entering a game again after leaving with Back.
      */
     fun playFromStart(uriString: String, volume: Int) {
         volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
         desiredPlaying = true
         pausedByLifecycle = false
-
-        val existing = mediaPlayer
-        if (existing != null && prepared && loadedUri == uriString) {
-            applyVolume(existing, volumeLevel)
-            try {
-                existing.seekTo(0)
-                if (!existing.isPlaying) {
-                    existing.start()
-                }
-                return
-            } catch (_: Throwable) {
-                prepareAndStart(uriString)
-                return
-            }
-        }
-
         prepareAndStart(uriString)
     }
 
-    /** Alias for restarting the saved background track from the very beginning on a new game. */
+    /** Alias for restarting the saved background track from 0:00 on a new game entry. */
     fun restartFromBeginning(uriString: String, volume: Int) {
         playFromStart(uriString, volume)
     }
