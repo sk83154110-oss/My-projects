@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "1.12",
-  "whatsNew": "Added spoken announcements for pins to the king and for castling in Hindi and English.\nCombined the move and its explanation into one switch, with Turn announcement still separate.\nRemoved the Stop Demo button from Computer vs Computer.",
+  "versionCode": 13,
+  "versionName": "1.13",
+  "whatsNew": "Removed the Hint button from Two Players.\nRenamed the combined move switch to Detail announcement.\nAnnounce pieces now reads the current positions of the side to move.\nMove History shows the latest move once and lists earlier moves newest first.\nShow Suggestion now announces legal castling options in Hindi and English.\nImproved level-based Computer vs Computer play with more realistic defense, traps, and mistakes.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
