@@ -97,9 +97,11 @@ data class ChessUiState(
     val bgMusicEnabled: Boolean = false,
     val bgMusicVolume: Int = BackgroundMusicPlayer.DEFAULT_VOLUME,
     val bgMusicSelectedTrackId: String? = null,
+    val bgMusicDuckingEnabled: Boolean = true,
     val draftBgMusicEnabled: Boolean = false,
     val draftBgMusicVolume: Int = BackgroundMusicPlayer.DEFAULT_VOLUME,
     val draftBgMusicSelectedTrackId: String? = null,
+    val draftBgMusicDuckingEnabled: Boolean = true,
     val isBgMusicPreviewPlaying: Boolean = false,
     val previewingBgMusicTrackId: String? = null,
     val gameState: ChessState = ChessEngine.initialState(),
@@ -321,7 +323,8 @@ class ChessViewModel @JvmOverloads constructor(
         bgMusicTracks: List<CustomSoundEntry> = emptyList(),
         bgMusicEnabled: Boolean = false,
         bgMusicVolume: Int = BackgroundMusicPlayer.DEFAULT_VOLUME,
-        bgMusicSelectedTrackId: String? = null
+        bgMusicSelectedTrackId: String? = null,
+        bgMusicDuckingEnabled: Boolean = true
     ) {
         val normalizedCustom = SoundEvent.entries.associateWith { event ->
             customSounds[event].orEmpty()
@@ -360,9 +363,11 @@ class ChessViewModel @JvmOverloads constructor(
                 bgMusicEnabled = bgMusicEnabled && validBgTrackId != null,
                 bgMusicVolume = clampedBgVolume,
                 bgMusicSelectedTrackId = validBgTrackId,
+                bgMusicDuckingEnabled = bgMusicDuckingEnabled,
                 draftBgMusicEnabled = bgMusicEnabled && validBgTrackId != null,
                 draftBgMusicVolume = clampedBgVolume,
                 draftBgMusicSelectedTrackId = validBgTrackId,
+                draftBgMusicDuckingEnabled = bgMusicDuckingEnabled,
                 isBgMusicPreviewPlaying = bgMusicEnabled && validBgTrackId != null
             )
         }
@@ -612,6 +617,7 @@ class ChessViewModel @JvmOverloads constructor(
                 draftBgMusicEnabled = state.bgMusicEnabled,
                 draftBgMusicVolume = state.bgMusicVolume,
                 draftBgMusicSelectedTrackId = state.bgMusicSelectedTrackId,
+                draftBgMusicDuckingEnabled = state.bgMusicDuckingEnabled,
                 isBgMusicPreviewPlaying = currentlyPlaying && state.bgMusicSelectedTrackId != null,
                 previewingBgMusicTrackId = null
             )
@@ -666,6 +672,11 @@ class ChessViewModel @JvmOverloads constructor(
         )
         _uiState.update { it.copy(draftBgMusicVolume = clamped) }
         return clamped
+    }
+
+    /** Updates draft Audio ducking toggle. Nothing is persisted until Save. */
+    fun setDraftBgMusicDuckingEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(draftBgMusicDuckingEnabled = enabled) }
     }
 
     /**
@@ -768,8 +779,8 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Commits draft background music on/off, volume, and selected track, then returns to Sound settings.
-     * Returns (savedEnabled, savedVolume, savedTrackId).
+     * Commits draft background music on/off, volume, audio ducking, and selected track,
+     * then returns to Sound settings. Returns (savedEnabled, savedVolume, savedTrackId).
      */
     fun confirmSaveBackgroundMusicSettings(): Triple<Boolean, Int, String?> {
         val cur = _uiState.value
@@ -781,12 +792,14 @@ class ChessViewModel @JvmOverloads constructor(
             BackgroundMusicPlayer.MIN_VOLUME,
             BackgroundMusicPlayer.MAX_VOLUME
         )
+        val savedDucking = cur.draftBgMusicDuckingEnabled
         _uiState.update {
             it.copy(
                 screen = AppScreen.SoundSettings,
                 bgMusicEnabled = savedEnabled,
                 bgMusicVolume = savedVolume,
                 bgMusicSelectedTrackId = validTrackId,
+                bgMusicDuckingEnabled = savedDucking,
                 isBgMusicPreviewPlaying = savedEnabled && validTrackId != null,
                 previewingBgMusicTrackId = null
             )
@@ -802,6 +815,7 @@ class ChessViewModel @JvmOverloads constructor(
                 draftBgMusicEnabled = state.bgMusicEnabled,
                 draftBgMusicVolume = state.bgMusicVolume,
                 draftBgMusicSelectedTrackId = state.bgMusicSelectedTrackId,
+                draftBgMusicDuckingEnabled = state.bgMusicDuckingEnabled,
                 isBgMusicPreviewPlaying = state.bgMusicEnabled && state.savedBgMusicTrack != null,
                 previewingBgMusicTrackId = null
             )

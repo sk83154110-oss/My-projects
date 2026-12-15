@@ -40,11 +40,13 @@ class ChessAudioController(
         activeVoiceName: String?,
         supportsHindi: Boolean
     ) -> Unit,
-    private val onSpeechSequenceCompleted: (Long) -> Unit = {}
+    private val onSpeechSequenceCompleted: (Long) -> Unit = {},
+    private val onAppSpeechDuckChanged: (Boolean) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val soundPlayer = ChessSoundPlayer(appContext)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val speechDuckLock = Any()
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -52,6 +54,8 @@ class ChessAudioController(
     private var pendingSpeech: String? = null
     private var pendingRunnable: Runnable? = null
     private var activeCompletionId: Long? = null
+    private val liveUtterances = linkedSetOf<String>()
+    private var speechDuckActive = false
 
     private var installedEngines: List<TtsEngineOption> = emptyList()
     private var installedVoices: List<Voice> = emptyList()
@@ -346,6 +350,7 @@ class ChessAudioController(
             tts?.stop()
         } catch (_: Throwable) {
         }
+        clearLiveUtterancesAndRestoreDuck()
         activeCompletionId?.let { id ->
             activeCompletionId = null
             notifySequenceCompleted(id)
@@ -365,11 +370,17 @@ class ChessAudioController(
             val engine = tts
             if (ttsReady && engine != null) {
                 engine.setSpeechRate(speechRate)
-                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "chess_${System.nanoTime()}")
+                val utteranceId = "chess_${System.nanoTime()}"
+                replaceQueuedUtterances(listOf(utteranceId))
+                val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                if (res != TextToSpeech.SUCCESS) {
+                    handleSpeechUtteranceEnded(utteranceId)
+                }
             } else {
                 pendingSpeech = text
             }
         } catch (_: Throwable) {
+            clearLiveUtterancesAndRestoreDuck()
         }
     }
 
@@ -403,12 +414,31 @@ class ChessAudioController(
         try {
             engine.setSpeechRate(speechRate)
             val baseId = System.nanoTime()
+            val queuedIds = mutableListOf<String>()
+            parts.forEachIndexed { idx, _ ->
+                if (idx > 0) {
+                    queuedIds.add("chess_gap_${baseId}_$idx")
+                }
+                val isLast = idx == parts.lastIndex
+                val utteranceId = if (isLast && completionId != null) {
+                    "$SEQ_UTTERANCE_PREFIX$completionId"
+                } else {
+                    "chess_part_${baseId}_$idx"
+                }
+                queuedIds.add(utteranceId)
+            }
+            replaceQueuedUtterances(queuedIds)
+
             var lastQueueResult = TextToSpeech.SUCCESS
             parts.forEachIndexed { idx, part ->
                 val isFirst = idx == 0
                 val isLast = idx == parts.lastIndex
                 if (!isFirst) {
-                    engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, "chess_gap_${baseId}_$idx")
+                    val gapId = "chess_gap_${baseId}_$idx"
+                    val gapRes = engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, gapId)
+                    if (gapRes != TextToSpeech.SUCCESS) {
+                        handleSpeechUtteranceEnded(gapId)
+                    }
                 }
                 val queueMode = if (isFirst) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
                 val utteranceId = if (isLast && completionId != null) {
@@ -417,12 +447,16 @@ class ChessAudioController(
                     "chess_part_${baseId}_$idx"
                 }
                 lastQueueResult = engine.speak(part, queueMode, null, utteranceId)
+                if (lastQueueResult != TextToSpeech.SUCCESS) {
+                    handleSpeechUtteranceEnded(utteranceId)
+                }
             }
             if (lastQueueResult != TextToSpeech.SUCCESS && completionId != null) {
                 activeCompletionId = null
                 notifySequenceCompleted(completionId)
             }
         } catch (_: Throwable) {
+            clearLiveUtterancesAndRestoreDuck()
             if (completionId != null) {
                 activeCompletionId = null
                 notifySequenceCompleted(completionId)
@@ -433,27 +467,76 @@ class ChessAudioController(
     private fun attachUtteranceListener(engine: TextToSpeech) {
         try {
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = Unit
+                override fun onStart(utteranceId: String?) {
+                    handleSpeechUtteranceStarted(utteranceId)
+                }
 
                 override fun onDone(utteranceId: String?) {
+                    handleSpeechUtteranceEnded(utteranceId)
                     handleUtteranceFinished(utteranceId)
                 }
 
                 @Deprecated("Deprecated in Android SDK")
                 override fun onError(utteranceId: String?) {
+                    handleSpeechUtteranceEnded(utteranceId)
                     handleUtteranceFinished(utteranceId)
                 }
 
                 override fun onError(utteranceId: String?, errorCode: Int) {
+                    handleSpeechUtteranceEnded(utteranceId)
                     handleUtteranceFinished(utteranceId)
                 }
 
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    handleSpeechUtteranceEnded(utteranceId)
                     handleUtteranceFinished(utteranceId)
                 }
             })
         } catch (_: Throwable) {
         }
+    }
+
+    internal fun replaceQueuedUtterances(utteranceIds: List<String>) {
+        synchronized(speechDuckLock) {
+            liveUtterances.clear()
+            liveUtterances.addAll(utteranceIds)
+        }
+    }
+
+    internal fun handleSpeechUtteranceStarted(utteranceId: String?) {
+        val shouldNotifyDuck: Boolean
+        synchronized(speechDuckLock) {
+            val id = utteranceId?.takeIf { it.isNotBlank() } ?: "__unnamed__"
+            liveUtterances.add(id)
+            shouldNotifyDuck = !speechDuckActive
+            speechDuckActive = true
+        }
+        if (shouldNotifyDuck) {
+            onAppSpeechDuckChanged(true)
+        }
+    }
+
+    internal fun handleSpeechUtteranceEnded(utteranceId: String?) {
+        val shouldRestore: Boolean
+        synchronized(speechDuckLock) {
+            val id = utteranceId?.takeIf { it.isNotBlank() } ?: "__unnamed__"
+            liveUtterances.remove(id)
+            shouldRestore = speechDuckActive && liveUtterances.isEmpty()
+            if (shouldRestore) {
+                speechDuckActive = false
+            }
+        }
+        if (shouldRestore) {
+            onAppSpeechDuckChanged(false)
+        }
+    }
+
+    private fun clearLiveUtterancesAndRestoreDuck() {
+        synchronized(speechDuckLock) {
+            liveUtterances.clear()
+            speechDuckActive = false
+        }
+        onAppSpeechDuckChanged(false)
     }
 
     private fun handleUtteranceFinished(utteranceId: String?) {
@@ -733,6 +816,7 @@ class ChessAudioController(
     private fun shutdownCurrentTts() {
         cancelPendingSequence()
         activeCompletionId = null
+        clearLiveUtterancesAndRestoreDuck()
         try {
             tts?.stop()
             tts?.shutdown()

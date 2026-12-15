@@ -2632,4 +2632,46 @@ class ChessUpgradeTest {
             level9AdvantageGames >= 3
         )
     }
+
+    @Test
+    fun backgroundMusicAudioDuckingUsesDraftSaveAndBackCancelFlow() {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 10L)
+
+        // Default is ON (true).
+        assertTrue(vm.uiState.value.bgMusicDuckingEnabled)
+        assertTrue(vm.uiState.value.draftBgMusicDuckingEnabled)
+
+        // Open Background music settings, toggle draft OFF, then press Back -> discarded, saved stays ON.
+        vm.openBackgroundMusicSettings()
+        vm.setDraftBgMusicDuckingEnabled(false)
+        assertFalse(vm.uiState.value.draftBgMusicDuckingEnabled)
+        assertTrue("Saved setting must not change before Save", vm.uiState.value.bgMusicDuckingEnabled)
+
+        vm.closeBackgroundMusicSettingsWithoutSaving()
+        assertTrue(vm.uiState.value.bgMusicDuckingEnabled)
+        assertTrue(vm.uiState.value.draftBgMusicDuckingEnabled)
+
+        // Reopen, toggle draft OFF, then press Save -> committed cleanly and retained when reopened.
+        vm.openBackgroundMusicSettings()
+        vm.setDraftBgMusicDuckingEnabled(false)
+        vm.confirmSaveBackgroundMusicSettings()
+        assertFalse(vm.uiState.value.bgMusicDuckingEnabled)
+        assertFalse(vm.uiState.value.draftBgMusicDuckingEnabled)
+
+        vm.openBackgroundMusicSettings()
+        assertFalse(vm.uiState.value.draftBgMusicDuckingEnabled)
+
+        // Verify shouldFlipBoard helper strictly matches VsComputer(BLACK) only.
+        assertTrue(shouldFlipBoard(GameMode.VsComputer(PieceColor.BLACK, AiDifficulty.EASY)))
+        assertTrue(shouldFlipBoard(GameMode.VsComputer(PieceColor.BLACK, AiDifficulty.HARD)))
+        assertFalse(shouldFlipBoard(GameMode.VsComputer(PieceColor.WHITE, AiDifficulty.MEDIUM)))
+        assertFalse(shouldFlipBoard(GameMode.TwoPlayers))
+        assertFalse(shouldFlipBoard(GameMode.Puzzles))
+        assertFalse(shouldFlipBoard(GameMode.Demo(level = 5, userSide = PieceColor.BLACK)))
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7), boardDisplayRanks(flipped = true))
+        assertEquals(listOf(7, 6, 5, 4, 3, 2, 1, 0), boardDisplayFiles(flipped = true))
+        assertEquals(listOf(7, 6, 5, 4, 3, 2, 1, 0), boardDisplayRanks(flipped = false))
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7), boardDisplayFiles(flipped = false))
+    }
 }
+

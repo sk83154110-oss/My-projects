@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         val savedBgMusicEnabled = settingsStorage.loadBackgroundMusicEnabled()
         val savedBgMusicVolume = settingsStorage.loadBackgroundMusicVolume()
         val savedBgMusicTrackId = settingsStorage.loadBackgroundMusicTrackId()
+        val savedBgMusicDucking = settingsStorage.loadBackgroundMusicDucking()
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
@@ -75,11 +76,13 @@ class MainActivity : ComponentActivity() {
             bgMusicTracks = savedBgMusicTracks,
             bgMusicEnabled = savedBgMusicEnabled,
             bgMusicVolume = savedBgMusicVolume,
-            bgMusicSelectedTrackId = savedBgMusicTrackId
+            bgMusicSelectedTrackId = savedBgMusicTrackId,
+            bgMusicDuckingEnabled = savedBgMusicDucking
         )
 
         backgroundMusicPlayer = BackgroundMusicPlayer(this)
         val initialBgState = viewModel.uiState.value
+        backgroundMusicPlayer.setDuckingEnabled(initialBgState.bgMusicDuckingEnabled)
         backgroundMusicPlayer.applySavedState(
             enabled = initialBgState.bgMusicEnabled,
             trackUri = initialBgState.savedBgMusicTrack?.uri,
@@ -109,6 +112,9 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     viewModel.onSpeechSequenceCompleted(completionId)
                 }
+            },
+            onAppSpeechDuckChanged = { active ->
+                backgroundMusicPlayer.setAppSpeechDucked(active)
             }
         )
 
@@ -253,6 +259,10 @@ class MainActivity : ComponentActivity() {
                         val clamped = viewModel.setDraftBgMusicVolume(volume)
                         backgroundMusicPlayer.setVolume(clamped)
                     },
+                    onToggleBgMusicDucking = { enabled ->
+                        viewModel.setDraftBgMusicDuckingEnabled(enabled)
+                        backgroundMusicPlayer.setDuckingEnabled(enabled)
+                    },
                     onSelectBgMusicTrack = { trackId ->
                         viewModel.selectDraftBgMusicTrack(trackId)
                     },
@@ -295,19 +305,22 @@ class MainActivity : ComponentActivity() {
                     },
                     onSaveBgMusicSettings = {
                         val (savedEnabled, savedVolume, savedTrackId) = viewModel.confirmSaveBackgroundMusicSettings()
+                        val savedState = viewModel.uiState.value
                         settingsStorage.saveBackgroundMusicEnabled(savedEnabled)
                         settingsStorage.saveBackgroundMusicVolume(savedVolume)
                         settingsStorage.saveBackgroundMusicTrackId(savedTrackId)
-                        val savedTrack = viewModel.uiState.value.savedBgMusicTrack
+                        settingsStorage.saveBackgroundMusicDucking(savedState.bgMusicDuckingEnabled)
+                        backgroundMusicPlayer.setDuckingEnabled(savedState.bgMusicDuckingEnabled)
                         backgroundMusicPlayer.applySavedState(
                             enabled = savedEnabled,
-                            trackUri = savedTrack?.uri,
+                            trackUri = savedState.savedBgMusicTrack?.uri,
                             volume = savedVolume
                         )
                     },
                     onBackFromBgMusicSettings = {
                         viewModel.closeBackgroundMusicSettingsWithoutSaving()
                         val saved = viewModel.uiState.value
+                        backgroundMusicPlayer.setDuckingEnabled(saved.bgMusicDuckingEnabled)
                         backgroundMusicPlayer.applySavedState(
                             enabled = saved.bgMusicEnabled,
                             trackUri = saved.savedBgMusicTrack?.uri,
@@ -382,10 +395,17 @@ class MainActivity : ComponentActivity() {
                         audioController.stopSoundPreview()
                         viewModel.closeSoundPickerWithoutSaving()
                     },
-                    onBackToStart = { viewModel.openStartMenu() },
+                    onBackToStart = {
+                        if (viewModel.uiState.value.screen == AppScreen.Board) {
+                            audioController.stopSpeech()
+                            backgroundMusicPlayer.onGameLeft()
+                        }
+                        viewModel.openStartMenu()
+                    },
                     onRequestLeaveGame = viewModel::requestLeaveGame,
                     onConfirmLeaveGame = {
                         audioController.stopSpeech()
+                        backgroundMusicPlayer.onGameLeft()
                         viewModel.confirmLeaveGame()
                     },
                     onCancelLeaveGame = viewModel::cancelLeaveGame,

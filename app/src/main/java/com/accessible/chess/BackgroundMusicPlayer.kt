@@ -2,68 +2,208 @@ package com.accessible.chess
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+
+/** Lightweight wrapper around MediaPlayer so production uses Android MediaPlayer and unit tests can verify exact volume/lifecycle calls. */
+internal interface BgAudioPlayerHandle {
+    val isPlaying: Boolean
+    fun setVolume(leftVolume: Float, rightVolume: Float)
+    fun start()
+    fun pause()
+    fun stop()
+    fun seekTo(msec: Int)
+    fun release()
+    fun setOnCompletionListener(listener: () -> Unit)
+}
+
+private class AndroidMediaPlayerHandle(
+    private val player: MediaPlayer
+) : BgAudioPlayerHandle {
+    override val isPlaying: Boolean
+        get() = try {
+            player.isPlaying
+        } catch (_: Throwable) {
+            false
+        }
+
+    override fun setVolume(leftVolume: Float, rightVolume: Float) {
+        try {
+            player.setVolume(leftVolume, rightVolume)
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun start() {
+        player.start()
+    }
+
+    override fun pause() {
+        player.pause()
+    }
+
+    override fun stop() {
+        player.stop()
+    }
+
+    override fun seekTo(msec: Int) {
+        player.seekTo(msec)
+    }
+
+    override fun release() {
+        player.release()
+    }
+
+    override fun setOnCompletionListener(listener: () -> Unit) {
+        player.setOnCompletionListener { listener() }
+    }
+}
 
 /**
  * Plays user-chosen background music continuously across all screens in the app session,
  * alongside a separate track-preview player for Background Music Settings.
  * Loops the main track from start to finish indefinitely, supports live volume (1..10),
- * pausing a preview in place when background music starts from 0:00, and restarting the
- * main track from 0:00 whenever a new game begins.
+ * pausing a preview in place when background music starts from 0:00, restarting the
+ * main track from 0:00 whenever a new game begins, and optional app-only Audio ducking
+ * to 20% gain for TalkBack audio focus and in-app TTS announcements.
  */
-class BackgroundMusicPlayer(context: Context) {
+class BackgroundMusicPlayer internal constructor(
+    context: Context,
+    private val playerFactory: ((uriString: String, looping: Boolean, onError: () -> Unit) -> BgAudioPlayerHandle?)?
+) {
+    constructor(context: Context) : this(context, null)
+
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager: AudioManager? =
+        appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val stateLock = Any()
 
-    private var mediaPlayer: MediaPlayer? = null
+    private var mediaPlayer: BgAudioPlayerHandle? = null
     private var loadedUri: String? = null
     private var prepared: Boolean = false
     private var desiredPlaying: Boolean = false
     private var pausedByLifecycle: Boolean = false
 
-    private var previewPlayer: MediaPlayer? = null
+    private var previewPlayer: BgAudioPlayerHandle? = null
     private var previewLoadedUri: String? = null
     private var previewPrepared: Boolean = false
 
     private var volumeLevel: Int = DEFAULT_VOLUME
+    private var duckingEnabled: Boolean = true
+    private var appInForeground: Boolean = true
+    private var duckedByAudioFocus: Boolean = false
+    private var duckedByAppSpeech: Boolean = false
+    private var hasAudioFocus: Boolean = false
+    private var focusRequest: AudioFocusRequest? = null
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        handleAudioFocusChange(focusChange)
+    }
 
     val isPlaying: Boolean
-        get() = try {
+        get() = synchronized(stateLock) {
             mediaPlayer?.isPlaying == true
-        } catch (_: Throwable) {
-            false
         }
 
     val isPreviewPlaying: Boolean
-        get() = try {
+        get() = synchronized(stateLock) {
             previewPlayer?.isPlaying == true
-        } catch (_: Throwable) {
-            false
         }
+
+    internal val isDucked: Boolean
+        get() = synchronized(stateLock) { isCurrentlyDuckedLocked() }
+
+    internal val hasActiveAudioFocus: Boolean
+        get() = synchronized(stateLock) { hasAudioFocus }
+
+    internal val currentFocusRequest: AudioFocusRequest?
+        get() = synchronized(stateLock) { focusRequest }
+
+    internal val currentEffectiveGain: Float
+        get() = synchronized(stateLock) {
+            effectiveGain(volumeLevel, isCurrentlyDuckedLocked())
+        }
+
+    /**
+     * Enables or disables app-only audio ducking.
+     * Turning OFF immediately restores full volume and abandons any held audio focus.
+     * Turning ON while foregrounded and playing requests audio focus so TalkBack ducking works immediately.
+     */
+    fun setDuckingEnabled(enabled: Boolean) {
+        synchronized(stateLock) {
+            if (duckingEnabled == enabled) return
+            duckingEnabled = enabled
+            if (!enabled) {
+                clearDuckingAndAbandonFocusLocked()
+            } else if (appInForeground && isAnyPlayerActiveLocked()) {
+                requestAudioFocusLocked()
+            }
+        }
+    }
+
+    /**
+     * Called directly from [ChessAudioController]'s utterance progress tracking when the first
+     * utterance of an in-app announcement starts or when the last live utterance ends/errors/stops.
+     * Never pauses, stops, or seeks; applies a single instant setVolume call.
+     */
+    fun setAppSpeechDucked(active: Boolean) {
+        synchronized(stateLock) {
+            if (!active) {
+                if (!duckedByAppSpeech) return
+                duckedByAppSpeech = false
+                applyEffectiveVolumeToPreparedPlayersLocked()
+                return
+            }
+            if (!duckingEnabled || !appInForeground || !isAnyPlayerActiveLocked()) {
+                return
+            }
+            if (!duckedByAppSpeech) {
+                duckedByAppSpeech = true
+                applyEffectiveVolumeToPreparedPlayersLocked()
+            }
+        }
+    }
+
+    /**
+     * Called when the player leaves a game: immediately clears any active ducking, restores
+     * normal volume, and abandons the audio focus request.
+     */
+    fun onGameLeft() {
+        synchronized(stateLock) {
+            clearDuckingAndAbandonFocusLocked()
+        }
+    }
 
     /** Starts or resumes [uriString] looping forever at [volume] (1..10). */
     fun play(uriString: String, volume: Int) {
-        volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
-        desiredPlaying = true
-        pausedByLifecycle = false
+        synchronized(stateLock) {
+            volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
+            desiredPlaying = true
+            pausedByLifecycle = false
 
-        val existing = mediaPlayer
-        if (existing != null && prepared && loadedUri == uriString) {
-            applyVolume(existing, volumeLevel)
-            try {
-                if (!existing.isPlaying) {
-                    existing.start()
+            val existing = mediaPlayer
+            if (existing != null && prepared && loadedUri == uriString) {
+                if (duckingEnabled && appInForeground) {
+                    requestAudioFocusLocked()
                 }
-            } catch (_: Throwable) {
-                prepareAndStart(uriString)
+                applyVolumeLocked(existing)
+                try {
+                    if (!existing.isPlaying) {
+                        existing.start()
+                    }
+                    return
+                } catch (_: Throwable) {
+                }
             }
-            return
-        }
 
-        prepareAndStart(uriString)
+            prepareAndStartLocked(uriString)
+        }
     }
 
     /**
@@ -72,10 +212,12 @@ class BackgroundMusicPlayer(context: Context) {
      * turning background music ON or entering a game again after leaving with Back.
      */
     fun playFromStart(uriString: String, volume: Int) {
-        volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
-        desiredPlaying = true
-        pausedByLifecycle = false
-        prepareAndStart(uriString)
+        synchronized(stateLock) {
+            volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
+            desiredPlaying = true
+            pausedByLifecycle = false
+            prepareAndStartLocked(uriString)
+        }
     }
 
     /** Alias for restarting the saved background track from 0:00 on a new game entry. */
@@ -85,22 +227,32 @@ class BackgroundMusicPlayer(context: Context) {
 
     /** Pauses main playback while keeping the current track loaded so Play resumes cleanly. */
     fun pause() {
-        desiredPlaying = false
-        pausedByLifecycle = false
-        try {
-            val player = mediaPlayer
-            if (player != null && prepared && player.isPlaying) {
-                player.pause()
+        synchronized(stateLock) {
+            desiredPlaying = false
+            pausedByLifecycle = false
+            try {
+                val player = mediaPlayer
+                if (player != null && prepared && player.isPlaying) {
+                    player.pause()
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
+            if (!isAnyPlayerActiveLocked()) {
+                clearDuckingAndAbandonFocusLocked()
+            }
         }
     }
 
     /** Stops and releases the main background track completely. */
     fun stop() {
-        desiredPlaying = false
-        pausedByLifecycle = false
-        releasePlayerOnly()
+        synchronized(stateLock) {
+            desiredPlaying = false
+            pausedByLifecycle = false
+            releasePlayerOnlyLocked()
+            if (!isAnyPlayerActiveLocked()) {
+                clearDuckingAndAbandonFocusLocked()
+            }
+        }
     }
 
     /**
@@ -109,219 +261,413 @@ class BackgroundMusicPlayer(context: Context) {
      * otherwise loads and starts from the beginning.
      */
     fun playPreview(uriString: String, volume: Int, onCompleted: () -> Unit = {}) {
-        volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
+        synchronized(stateLock) {
+            volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
 
-        // Turn off main background music when a preview starts so it stays off after the preview pauses.
-        stop()
+            // Turn off main background music when a preview starts so it stays off after the preview pauses.
+            desiredPlaying = false
+            pausedByLifecycle = false
+            releasePlayerOnlyLocked()
 
-        val existing = previewPlayer
-        if (existing != null && previewPrepared && previewLoadedUri == uriString) {
-            applyVolume(existing, volumeLevel)
-            existing.setOnCompletionListener { mp ->
-                if (mp === previewPlayer) {
-                    try {
-                        mp.seekTo(0)
-                    } catch (_: Throwable) {
+            val existing = previewPlayer
+            if (existing != null && previewPrepared && previewLoadedUri == uriString) {
+                if (duckingEnabled && appInForeground) {
+                    requestAudioFocusLocked()
+                }
+                applyVolumeLocked(existing)
+                existing.setOnCompletionListener {
+                    handlePreviewCompleted(existing, onCompleted)
+                }
+                try {
+                    if (!existing.isPlaying) {
+                        existing.start()
                     }
-                    mainHandler.post(onCompleted)
+                    return
+                } catch (_: Throwable) {
                 }
             }
-            try {
-                if (!existing.isPlaying) {
-                    existing.start()
-                }
-                return
-            } catch (_: Throwable) {
-                prepareAndStartPreview(uriString, onCompleted)
-                return
-            }
-        }
 
-        prepareAndStartPreview(uriString, onCompleted)
+            prepareAndStartPreviewLocked(uriString, onCompleted)
+        }
     }
 
     /** Pauses the preview right where it is without resetting its position. */
     fun pausePreview() {
-        try {
-            val player = previewPlayer
-            if (player != null && previewPrepared && player.isPlaying) {
-                player.pause()
+        synchronized(stateLock) {
+            try {
+                val player = previewPlayer
+                if (player != null && previewPrepared && player.isPlaying) {
+                    player.pause()
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
+            if (!isAnyPlayerActiveLocked()) {
+                clearDuckingAndAbandonFocusLocked()
+            }
         }
     }
 
     /** Stops and releases the preview player completely (used on Save, Back, or track removal). */
     fun stopPreview() {
-        releasePreviewOnly()
-    }
-
-    /** Updates playback volume (1..10) immediately on both main and preview players without restarting. */
-    fun setVolume(volume: Int) {
-        volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
-        mediaPlayer?.let { player ->
-            if (prepared) {
-                applyVolume(player, volumeLevel)
+        synchronized(stateLock) {
+            releasePreviewOnlyLocked()
+            if (!isAnyPlayerActiveLocked()) {
+                clearDuckingAndAbandonFocusLocked()
             }
         }
-        previewPlayer?.let { player ->
-            if (previewPrepared) {
-                applyVolume(player, volumeLevel)
-            }
+    }
+
+    /**
+     * Updates playback volume (1..10) immediately on both main and preview players without restarting.
+     * If currently ducked, applies 20% of the new level now and restores to the new level when ducking ends.
+     */
+    fun setVolume(volume: Int) {
+        synchronized(stateLock) {
+            volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
+            applyEffectiveVolumeToPreparedPlayersLocked()
         }
     }
 
     /** Applies the saved app-wide background music state (used on launch, Save, and Back cancel). */
     fun applySavedState(enabled: Boolean, trackUri: String?, volume: Int) {
-        releasePreviewOnly()
-        volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
-        if (enabled && !trackUri.isNullOrBlank()) {
-            play(trackUri, volumeLevel)
-        } else {
-            stop()
-        }
-    }
-
-    /** Pauses gently when the entire app goes to the background; never called on in-app screen changes. */
-    fun onAppBackgrounded() {
-        pausePreview()
-        try {
-            val player = mediaPlayer
-            if (player != null && prepared && player.isPlaying) {
-                player.pause()
-                pausedByLifecycle = true
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    /** Resumes if music was playing before the app went to the background. */
-    fun onAppForegrounded() {
-        if (!pausedByLifecycle || !desiredPlaying) return
-        pausedByLifecycle = false
-        try {
-            val player = mediaPlayer
-            if (player != null && prepared) {
-                applyVolume(player, volumeLevel)
-                if (!player.isPlaying) {
-                    player.start()
+        synchronized(stateLock) {
+            releasePreviewOnlyLocked()
+            volumeLevel = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
+            if (enabled && !trackUri.isNullOrBlank()) {
+                // Delegate to play logic while holding stateLock
+                desiredPlaying = true
+                pausedByLifecycle = false
+                val existing = mediaPlayer
+                if (existing != null && prepared && loadedUri == trackUri) {
+                    if (duckingEnabled && appInForeground) {
+                        requestAudioFocusLocked()
+                    }
+                    applyVolumeLocked(existing)
+                    try {
+                        if (!existing.isPlaying) {
+                            existing.start()
+                        }
+                        return
+                    } catch (_: Throwable) {
+                    }
                 }
+                prepareAndStartLocked(trackUri)
             } else {
-                loadedUri?.let { prepareAndStart(it) }
+                desiredPlaying = false
+                pausedByLifecycle = false
+                releasePlayerOnlyLocked()
+                clearDuckingAndAbandonFocusLocked()
             }
-        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Called on Activity ON_STOP (app going to background):
+     * immediately restores normal volume, abandons audio focus, clears all ducking state,
+     * and pauses playback gently so nothing stays ducked or holds audio focus in the background.
+     */
+    fun onAppBackgrounded() {
+        synchronized(stateLock) {
+            appInForeground = false
+            clearDuckingAndAbandonFocusLocked()
+            try {
+                val preview = previewPlayer
+                if (preview != null && previewPrepared && preview.isPlaying) {
+                    preview.pause()
+                }
+            } catch (_: Throwable) {
+            }
+            try {
+                val player = mediaPlayer
+                if (player != null && prepared && player.isPlaying) {
+                    player.pause()
+                    pausedByLifecycle = true
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** Called on Activity ON_START: resumes main music if it was playing before backgrounding. */
+    fun onAppForegrounded() {
+        synchronized(stateLock) {
+            appInForeground = true
+            if (!pausedByLifecycle || !desiredPlaying) return
+            pausedByLifecycle = false
+            try {
+                val player = mediaPlayer
+                if (player != null && prepared) {
+                    if (duckingEnabled) {
+                        requestAudioFocusLocked()
+                    }
+                    applyVolumeLocked(player)
+                    if (!player.isPlaying) {
+                        player.start()
+                    }
+                } else {
+                    loadedUri?.let { prepareAndStartLocked(it) }
+                }
+            } catch (_: Throwable) {
+            }
         }
     }
 
     fun release() {
-        desiredPlaying = false
-        pausedByLifecycle = false
-        releasePreviewOnly()
-        releasePlayerOnly()
+        synchronized(stateLock) {
+            desiredPlaying = false
+            pausedByLifecycle = false
+            duckedByAudioFocus = false
+            duckedByAppSpeech = false
+            abandonAudioFocusLocked()
+            releasePreviewOnlyLocked()
+            releasePlayerOnlyLocked()
+        }
     }
 
-    private fun prepareAndStart(uriString: String) {
-        releasePlayerOnly()
-        var player: MediaPlayer? = null
+    internal fun handleAudioFocusChange(focusChange: Int) {
+        synchronized(stateLock) {
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    if (!duckingEnabled || !appInForeground || !isAnyPlayerActiveLocked()) return
+                    if (!duckedByAudioFocus) {
+                        duckedByAudioFocus = true
+                        applyEffectiveVolumeToPreparedPlayersLocked()
+                    }
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    if (duckedByAudioFocus) {
+                        duckedByAudioFocus = false
+                        applyEffectiveVolumeToPreparedPlayersLocked()
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    duckedByAudioFocus = false
+                    duckedByAppSpeech = false
+                    abandonAudioFocusLocked()
+                    applyEffectiveVolumeToPreparedPlayersLocked()
+                }
+            }
+        }
+    }
+
+    private fun handlePreviewCompleted(handle: BgAudioPlayerHandle, onCompleted: () -> Unit) {
+        synchronized(stateLock) {
+            if (handle === previewPlayer) {
+                try {
+                    handle.seekTo(0)
+                } catch (_: Throwable) {
+                }
+                if (!isAnyPlayerActiveLocked()) {
+                    clearDuckingAndAbandonFocusLocked()
+                }
+                mainHandler.post(onCompleted)
+            }
+        }
+    }
+
+    private fun isAnyPlayerActiveLocked(): Boolean {
+        val mainActive = prepared && mediaPlayer?.isPlaying == true
+        val previewActive = previewPrepared && previewPlayer?.isPlaying == true
+        return mainActive || previewActive
+    }
+
+    private fun isCurrentlyDuckedLocked(): Boolean =
+        duckingEnabled && appInForeground && (duckedByAudioFocus || duckedByAppSpeech)
+
+    private fun clearDuckingAndAbandonFocusLocked() {
+        val wasDucked = duckedByAudioFocus || duckedByAppSpeech
+        duckedByAudioFocus = false
+        duckedByAppSpeech = false
+        if (wasDucked) {
+            applyEffectiveVolumeToPreparedPlayersLocked()
+        }
+        abandonAudioFocusLocked()
+    }
+
+    private fun requestAudioFocusLocked() {
+        if (!duckingEnabled || !appInForeground) return
+        val manager = audioManager ?: return
+        if (hasAudioFocus) return
         try {
-            val uri = Uri.parse(uriString)
-            player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(musicAudioAttributes())
+                    .setWillPauseWhenDucked(true)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener(focusChangeListener)
+                    .build()
+                val res = manager.requestAudioFocus(req)
+                focusRequest = req
+                hasAudioFocus = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                if (!hasAudioFocus) {
+                    focusRequest = null
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val res = manager.requestAudioFocus(
+                    focusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
                 )
-                setDataSource(appContext, uri)
-                isLooping = true
-                // Belt-and-suspenders loop restart in case a device codec ignores isLooping.
-                setOnCompletionListener { mp ->
-                    if (desiredPlaying && mp === mediaPlayer) {
+                hasAudioFocus = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (_: Throwable) {
+            hasAudioFocus = false
+            focusRequest = null
+        }
+    }
+
+    private fun abandonAudioFocusLocked() {
+        val manager = audioManager ?: run {
+            hasAudioFocus = false
+            focusRequest = null
+            return
+        }
+        if (!hasAudioFocus && focusRequest == null) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { manager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                manager.abandonAudioFocus(focusChangeListener)
+            }
+        } catch (_: Throwable) {
+        } finally {
+            hasAudioFocus = false
+            focusRequest = null
+        }
+    }
+
+    private fun prepareAndStartLocked(uriString: String) {
+        releasePlayerOnlyLocked()
+        var handle: BgAudioPlayerHandle? = null
+        try {
+            handle = createHandle(uriString, looping = true) {
+                synchronized(stateLock) {
+                    releasePlayerOnlyLocked()
+                    if (!isAnyPlayerActiveLocked()) {
+                        clearDuckingAndAbandonFocusLocked()
+                    }
+                }
+            } ?: return
+            handle.setOnCompletionListener {
+                synchronized(stateLock) {
+                    if (desiredPlaying && handle === mediaPlayer) {
                         try {
-                            mp.seekTo(0)
-                            mp.start()
+                            handle.seekTo(0)
+                            handle.start()
                         } catch (_: Throwable) {
                         }
                     }
                 }
-                setOnErrorListener { _, _, _ ->
-                    releasePlayerOnly()
-                    true
-                }
-                prepare()
-                applyVolume(this, volumeLevel)
-                start()
             }
-            mediaPlayer = player
+            if (duckingEnabled && appInForeground) {
+                requestAudioFocusLocked()
+            }
+            applyVolumeLocked(handle)
+            handle.start()
+            mediaPlayer = handle
             loadedUri = uriString
             prepared = true
         } catch (_: Throwable) {
             try {
-                player?.release()
+                handle?.release()
             } catch (_: Throwable) {
             }
             mediaPlayer = null
             loadedUri = null
             prepared = false
+            if (!isAnyPlayerActiveLocked()) {
+                clearDuckingAndAbandonFocusLocked()
+            }
         }
     }
 
-    private fun prepareAndStartPreview(uriString: String, onCompleted: () -> Unit) {
-        releasePreviewOnly()
-        var player: MediaPlayer? = null
+    private fun prepareAndStartPreviewLocked(uriString: String, onCompleted: () -> Unit) {
+        releasePreviewOnlyLocked()
+        var handle: BgAudioPlayerHandle? = null
         try {
-            val uri = Uri.parse(uriString)
-            player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                setDataSource(appContext, uri)
-                isLooping = false
-                setOnCompletionListener { mp ->
-                    if (mp === previewPlayer) {
-                        try {
-                            mp.seekTo(0)
-                        } catch (_: Throwable) {
-                        }
-                        mainHandler.post(onCompleted)
+            handle = createHandle(uriString, looping = false) {
+                synchronized(stateLock) {
+                    releasePreviewOnlyLocked()
+                    if (!isAnyPlayerActiveLocked()) {
+                        clearDuckingAndAbandonFocusLocked()
                     }
-                }
-                setOnErrorListener { _, _, _ ->
-                    releasePreviewOnly()
                     mainHandler.post(onCompleted)
-                    true
                 }
-                prepare()
-                applyVolume(this, volumeLevel)
-                start()
+            } ?: run {
+                mainHandler.post(onCompleted)
+                return
             }
-            previewPlayer = player
+            handle.setOnCompletionListener {
+                handlePreviewCompleted(handle, onCompleted)
+            }
+            if (duckingEnabled && appInForeground) {
+                requestAudioFocusLocked()
+            }
+            applyVolumeLocked(handle)
+            handle.start()
+            previewPlayer = handle
             previewLoadedUri = uriString
             previewPrepared = true
         } catch (_: Throwable) {
             try {
-                player?.release()
+                handle?.release()
             } catch (_: Throwable) {
             }
             previewPlayer = null
             previewLoadedUri = null
             previewPrepared = false
+            if (!isAnyPlayerActiveLocked()) {
+                clearDuckingAndAbandonFocusLocked()
+            }
             mainHandler.post(onCompleted)
         }
     }
 
-    private fun applyVolume(player: MediaPlayer, level: Int) {
-        val gain = volumeToGain(level)
-        try {
-            player.setVolume(gain, gain)
-        } catch (_: Throwable) {
+    private fun createHandle(
+        uriString: String,
+        looping: Boolean,
+        onError: () -> Unit
+    ): BgAudioPlayerHandle? {
+        playerFactory?.let { factory ->
+            return factory(uriString, looping, onError)
+        }
+        val uri = Uri.parse(uriString)
+        val mp = MediaPlayer().apply {
+            setAudioAttributes(musicAudioAttributes())
+            setDataSource(appContext, uri)
+            isLooping = looping
+            setOnErrorListener { _, _, _ ->
+                onError()
+                true
+            }
+            prepare()
+        }
+        return AndroidMediaPlayerHandle(mp)
+    }
+
+    private fun applyEffectiveVolumeToPreparedPlayersLocked() {
+        val gain = effectiveGain(volumeLevel, isCurrentlyDuckedLocked())
+        mediaPlayer?.let { player ->
+            if (prepared) {
+                player.setVolume(gain, gain)
+            }
+        }
+        previewPlayer?.let { player ->
+            if (previewPrepared) {
+                player.setVolume(gain, gain)
+            }
         }
     }
 
-    private fun releasePlayerOnly() {
+    private fun applyVolumeLocked(player: BgAudioPlayerHandle) {
+        val gain = effectiveGain(volumeLevel, isCurrentlyDuckedLocked())
+        player.setVolume(gain, gain)
+    }
+
+    private fun releasePlayerOnlyLocked() {
         val player = mediaPlayer
         mediaPlayer = null
         loadedUri = null
@@ -340,7 +686,7 @@ class BackgroundMusicPlayer(context: Context) {
         }
     }
 
-    private fun releasePreviewOnly() {
+    private fun releasePreviewOnlyLocked() {
         val player = previewPlayer
         previewPlayer = null
         previewLoadedUri = null
@@ -359,13 +705,26 @@ class BackgroundMusicPlayer(context: Context) {
         }
     }
 
+    private fun musicAudioAttributes(): AudioAttributes =
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
     companion object {
         const val MIN_VOLUME = 1
         const val MAX_VOLUME = 10
         const val DEFAULT_VOLUME = 5
+        const val DUCK_VOLUME_MULTIPLIER = 0.20f
 
         /** Maps user volume steps 1..10 smoothly to Android MediaPlayer gain 0.1..1.0. */
         fun volumeToGain(level: Int): Float =
             level.coerceIn(MIN_VOLUME, MAX_VOLUME) / 10f
+
+        /** Returns 20% of normal gain while ducked (never zero), or exact normal gain when restored. */
+        fun effectiveGain(level: Int, ducked: Boolean): Float {
+            val normal = volumeToGain(level)
+            return if (ducked) normal * DUCK_VOLUME_MULTIPLIER else normal
+        }
     }
 }

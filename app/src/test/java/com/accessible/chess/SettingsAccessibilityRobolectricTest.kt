@@ -1,8 +1,11 @@
 package com.accessible.chess
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +28,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -452,4 +458,379 @@ class SettingsAccessibilityRobolectricTest {
         }
         return out
     }
+
+    @Test
+    fun playingAsBlackInVsComputerFlipsBoardVisuallyWhilePreservingSquareNamesAndTalkBackOrder() {
+        var uiState by mutableStateOf(
+            ChessUiState(
+                screen = AppScreen.Board,
+                mode = GameMode.VsComputer(PieceColor.BLACK, AiDifficulty.MEDIUM),
+                isComputerThinking = true,
+                selectedLanguage = AppLanguage.ENGLISH_US
+            )
+        )
+
+        composeRule.setContent {
+            ChessBoardScreen(
+                uiState = uiState,
+                onRequestLeaveGame = {},
+                onConfirmLeaveGame = {},
+                onCancelLeaveGame = {},
+                onBackToStart = {},
+                onSquareTap = {},
+                onPromotionSelected = {},
+                onPromotionCanceled = {},
+                onUndo = {},
+                onRepeat = {},
+                onReadMyPieces = {},
+                onPauseDemo = {},
+                onResumeDemo = {},
+                onHint = {},
+                onGameHint = {},
+                onPreviousPuzzle = {},
+                onNextPuzzle = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. From frame 1 (even while White AI is thinking), VsComputer(BLACK) flips 180 degrees:
+        //    h8 is bottom-left, a8 is bottom-right, h1 is top-left, a1 is top-right.
+        val h8Bounds = composeRule.onNodeWithTag("square_h8").getUnclippedBoundsInRoot()
+        val a8Bounds = composeRule.onNodeWithTag("square_a8").getUnclippedBoundsInRoot()
+        val h1Bounds = composeRule.onNodeWithTag("square_h1").getUnclippedBoundsInRoot()
+        val a1Bounds = composeRule.onNodeWithTag("square_a1").getUnclippedBoundsInRoot()
+
+        assertTrue("h8 must be to the left of a8 when playing Black", h8Bounds.left < a8Bounds.left)
+        assertTrue("h8 (rank 8) must be below h1 (rank 1) when playing Black", h8Bounds.top > h1Bounds.top)
+        assertTrue("h1 must be to the left of a1 when playing Black", h1Bounds.left < a1Bounds.left)
+        assertTrue("a8 (rank 8) must be below a1 (rank 1) when playing Black", a8Bounds.top > a1Bounds.top)
+
+        // 2. Square names and piece wording stay identical (h8 is still h 8, black rook; a8 is still a 8, black rook).
+        val h8DescEn = composeRule.onNodeWithTag("square_h8").fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") ?: ""
+        val a8DescEn = composeRule.onNodeWithTag("square_a8").fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") ?: ""
+        assertTrue("h8 must still announce as h 8, black rook: $h8DescEn", h8DescEn.startsWith("h 8, black rook"))
+        assertTrue("a8 must still announce as a 8, black rook: $a8DescEn", a8DescEn.startsWith("a 8, black rook"))
+
+        // 3. TalkBack traversalIndex for EVERY ONE of the 64 squares stays ((7 - rank) * 8 + file).toFloat():
+        //    rank 8 row (a8=0..h8=7) first, down to rank 1 row (a1=56..h1=63) last!
+        for (rank in 7 downTo 0) {
+            for (file in 0..7) {
+                val algebraic = Square(rank, file).toAlgebraic()
+                val expectedIdx = ((7 - rank) * 8 + file).toFloat()
+                val actualIdx = composeRule.onNodeWithTag("square_$algebraic")
+                    .fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex)
+                assertEquals("TraversalIndex for $algebraic must stay unchanged when flipped", expectedIdx, actualIdx)
+            }
+        }
+
+        // 4. In Hindi, h8 is still announced as एच आठ with काला हाथी and stays at bottom-left,
+        //    and remains flipped after moves and across the leave-game dialog.
+        val start = ChessEngine.initialState()
+        val e2e4 = ChessEngine.legalMovesFrom(start, Square.fromAlgebraic("e2")).first { it.to == Square.fromAlgebraic("e4") }
+        val afterE4 = ChessEngine.applyMove(start, e2e4)
+        uiState = uiState.copy(
+            gameState = afterE4,
+            isComputerThinking = false,
+            selectedLanguage = AppLanguage.HINDI,
+            voiceSupportsHindi = true,
+            showLeaveConfirmDialog = true
+        )
+        composeRule.waitForIdle()
+        uiState = uiState.copy(showLeaveConfirmDialog = false)
+        composeRule.waitForIdle()
+
+        val h8BoundsAfter = composeRule.onNodeWithTag("square_h8").getUnclippedBoundsInRoot()
+        val a1BoundsAfter = composeRule.onNodeWithTag("square_a1").getUnclippedBoundsInRoot()
+        assertTrue("Board must remain flipped after moves and dialog dismissal", h8BoundsAfter.top > a1BoundsAfter.top && h8BoundsAfter.left < a1BoundsAfter.left)
+        val h8DescHi = composeRule.onNodeWithTag("square_h8").fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") ?: ""
+        val expectedH8Hi = ChessStrings.squareSpoken(Square.fromAlgebraic("h8"), AppLanguage.HINDI)
+        assertTrue("Hindi h8 must still announce $expectedH8Hi and काला हाथी: $h8DescHi",
+            h8DescHi.contains(expectedH8Hi) && h8DescHi.contains("काला हाथी"))
+
+        // 5. All other modes MUST keep White at the bottom (a8 top-left, h1 bottom-right).
+        val unflippedModes = listOf(
+            GameMode.VsComputer(PieceColor.WHITE, AiDifficulty.EASY),
+            GameMode.TwoPlayers,
+            GameMode.Puzzles,
+            GameMode.Demo(level = 3, userSide = PieceColor.BLACK)
+        )
+        for (mode in unflippedModes) {
+            uiState = uiState.copy(mode = mode, gameState = ChessEngine.initialState(), selectedLanguage = AppLanguage.ENGLISH_US)
+            composeRule.waitForIdle()
+            val a8 = composeRule.onNodeWithTag("square_a8").getUnclippedBoundsInRoot()
+            val h8 = composeRule.onNodeWithTag("square_h8").getUnclippedBoundsInRoot()
+            val a1 = composeRule.onNodeWithTag("square_a1").getUnclippedBoundsInRoot()
+            val h1 = composeRule.onNodeWithTag("square_h1").getUnclippedBoundsInRoot()
+            assertTrue("$mode must keep a8 left of h8", a8.left < h8.left)
+            assertTrue("$mode must keep a8 above a1 (White at bottom)", a8.top < a1.top)
+            assertTrue("$mode must keep h8 above h1 (White at bottom)", h8.top < h1.top)
+        }
+    }
+
+    @Test
+    fun audioDuckingSwitchPersistsAndSitsBelowVolumeSliderAndAboveTracksHeading() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("accessible_chess_settings", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        // 1. SettingsStorage defaults to ON (true) and persists under bg_music_ducking.
+        val storage = SettingsStorage(context)
+        assertTrue("Audio ducking must default to ON on fresh install", storage.loadBackgroundMusicDucking())
+        storage.saveBackgroundMusicDucking(false)
+        assertFalse(prefs.getBoolean("bg_music_ducking", true))
+        assertFalse(SettingsStorage(context).loadBackgroundMusicDucking())
+        storage.saveBackgroundMusicDucking(true)
+        assertTrue(SettingsStorage(context).loadBackgroundMusicDucking())
+
+        // 2. UI placement & semantics: directly below Volume slider and above Tracks heading.
+        var draftDucking by mutableStateOf(true)
+        var draftEnabled by mutableStateOf(true)
+        var draftVolume by mutableIntStateOf(5)
+
+        composeRule.setContent {
+            BackgroundMusicSettingsScreen(
+                draftEnabled = draftEnabled,
+                draftVolume = draftVolume,
+                draftDuckingEnabled = draftDucking,
+                draftSelectedTrackId = null,
+                previewingTrackId = null,
+                tracks = emptyList(),
+                onToggleEnabled = { draftEnabled = it },
+                onVolumeChange = { draftVolume = it },
+                onToggleDuckingEnabled = { draftDucking = it },
+                onSelectTrack = {},
+                onToggleTrackPreview = {},
+                onRemoveTrack = {},
+                onChooseFromFile = {},
+                onSave = {},
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        val duckingSwitch = composeRule.onNodeWithTag("audio_ducking_toggle")
+        duckingSwitch.assertIsDisplayed()
+        duckingSwitch.assertIsOn()
+        val switchNode = duckingSwitch.fetchSemanticsNode()
+        assertEquals(Role.Switch, switchNode.config.getOrNull(SemanticsProperties.Role))
+        assertTrue(
+            "Audio ducking switch must expose exact label 'Audio ducking'",
+            switchNode.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Audio ducking" } == true
+        )
+
+        val sliderBounds = composeRule.onNodeWithTag("bg_music_volume_slider").getUnclippedBoundsInRoot()
+        val duckingBounds = duckingSwitch.getUnclippedBoundsInRoot()
+        val tracksHeadingBounds = composeRule.onNodeWithText("Tracks").getUnclippedBoundsInRoot()
+        assertTrue("Audio ducking must sit below the Volume slider", duckingBounds.top >= sliderBounds.bottom)
+        assertTrue("Audio ducking must sit above the Tracks heading", duckingBounds.bottom <= tracksHeadingBounds.top)
+
+        duckingSwitch.performClick()
+        composeRule.waitForIdle()
+        assertFalse(draftDucking)
+        duckingSwitch.assertIsOff()
+    }
+
+    @Test
+    fun backgroundMusicPlayerAudioDuckingLifecycleAndFocusRulesAreExact() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        class FakeBgAudioHandle : BgAudioPlayerHandle {
+            override var isPlaying: Boolean = false
+            val volumes = mutableListOf<Float>()
+            var pauseCount = 0
+            var stopCount = 0
+            var seekCount = 0
+            var released = false
+            var completionListener: (() -> Unit)? = null
+
+            override fun setVolume(leftVolume: Float, rightVolume: Float) {
+                assertEquals("Left and right volume must always match", leftVolume, rightVolume, 0.0001f)
+                volumes.add(leftVolume)
+            }
+
+            override fun start() {
+                isPlaying = true
+            }
+
+            override fun pause() {
+                isPlaying = false
+                pauseCount++
+            }
+
+            override fun stop() {
+                isPlaying = false
+                stopCount++
+            }
+
+            override fun seekTo(msec: Int) {
+                seekCount++
+            }
+
+            override fun release() {
+                isPlaying = false
+                released = true
+            }
+
+            override fun setOnCompletionListener(listener: () -> Unit) {
+                completionListener = listener
+            }
+        }
+
+        val createdHandles = mutableListOf<FakeBgAudioHandle>()
+        val player = BackgroundMusicPlayer(context) { _, _, _ ->
+            FakeBgAudioHandle().also { createdHandles.add(it) }
+        }
+        val audioController = ChessAudioController(
+            context = context,
+            initialLanguage = AppLanguage.ENGLISH_US,
+            initialEnginePackage = null,
+            initialVoiceName = null,
+            initialSoundChoices = SoundEvent.entries.associateWith { SoundChoice.BuiltIn(0) },
+            onTtsStateChanged = { _, _, _, _, _ -> },
+            onAppSpeechDuckChanged = { active -> player.setAppSpeechDucked(active) }
+        )
+
+        // 1. Switch ON (default) + start playback at volume 5 -> requests exact AudioFocusRequest.
+        player.play("content://music/track1.mp3", volume = 5)
+        val mainHandle = createdHandles.last()
+        assertTrue(player.isPlaying)
+        assertTrue("Must request audio focus when switch is ON and music plays", player.hasActiveAudioFocus)
+        val req = player.currentFocusRequest
+        assertNotNull("API 26+ must build an AudioFocusRequest", req)
+        assertEquals(AudioManager.AUDIOFOCUS_GAIN, req!!.focusGain)
+        assertEquals(AudioAttributes.USAGE_GAME, req.audioAttributes.usage)
+        assertEquals(AudioAttributes.CONTENT_TYPE_MUSIC, req.audioAttributes.contentType)
+        assertTrue(req.willPauseWhenDucked())
+        assertFalse(req.acceptsDelayedFocusGain())
+        assertEquals(0.5f, mainHandle.volumes.last(), 0.0001f)
+
+        // 2. AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> single instant setVolume to 20% (0.10f), never pauses/stops/seeks.
+        val countBeforeDuck = mainHandle.volumes.size
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertTrue(player.isDucked)
+        assertEquals("Ducking must make a single instant setVolume call", countBeforeDuck + 1, mainHandle.volumes.size)
+        assertEquals(0.10f, mainHandle.volumes.last(), 0.0001f)
+        assertTrue(mainHandle.volumes.last() > 0f)
+        assertEquals(0, mainHandle.pauseCount)
+        assertEquals(0, mainHandle.stopCount)
+        assertEquals(0, mainHandle.seekCount)
+
+        // 3. Volume change while ducked (5 -> 8) applies 20% of new volume (0.16f) and restores to 0.80f.
+        player.setVolume(8)
+        assertEquals(0.16f, mainHandle.volumes.last(), 0.0001f)
+        val countBeforeRestore = mainHandle.volumes.size
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertFalse(player.isDucked)
+        assertEquals("Restore must make a single instant setVolume call", countBeforeRestore + 1, mainHandle.volumes.size)
+        assertEquals(0.80f, mainHandle.volumes.last(), 0.0001f)
+
+        // 4. AUDIOFOCUS_LOSS_TRANSIENT also ducks cleanly to 20% and restores on AUDIOFOCUS_GAIN.
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertTrue(player.isDucked)
+        assertEquals(0.16f, mainHandle.volumes.last(), 0.0001f)
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertFalse(player.isDucked)
+        assertEquals(0.80f, mainHandle.volumes.last(), 0.0001f)
+
+        // 5. App announcements via ChessAudioController: ducks on onStart, stays ducked across QUEUE_FLUSH
+        //    interruption, and restores cleanly when the last live utterance ends.
+        audioController.replaceQueuedUtterances(listOf("utt_1"))
+        audioController.handleSpeechUtteranceStarted("utt_1")
+        assertTrue(player.isDucked)
+        assertEquals(0.16f, mainHandle.volumes.last(), 0.0001f)
+
+        // Interrupting announcement 1 with announcement 2 (QUEUE_FLUSH):
+        audioController.replaceQueuedUtterances(listOf("utt_2"))
+        audioController.handleSpeechUtteranceEnded("utt_1") // old utterance stopped
+        assertTrue("Must remain ducked while interrupting announcement 2 is pending/speaking", player.isDucked)
+        audioController.handleSpeechUtteranceStarted("utt_2")
+        assertTrue(player.isDucked)
+        audioController.handleSpeechUtteranceEnded("utt_2") // new utterance done
+        assertFalse("Must restore immediately when announcement 2 finishes", player.isDucked)
+        assertEquals(0.80f, mainHandle.volumes.last(), 0.0001f)
+
+        // stopSpeech() also restores immediately even if an utterance never fired onDone.
+        audioController.replaceQueuedUtterances(listOf("utt_stuck"))
+        audioController.handleSpeechUtteranceStarted("utt_stuck")
+        assertTrue(player.isDucked)
+        audioController.stopSpeech()
+        assertFalse(player.isDucked)
+        assertEquals(0.80f, mainHandle.volumes.last(), 0.0001f)
+
+        // 6. AUDIOFOCUS_LOSS restores normal volume, abandons focus, and does NOT re-request until next playback start.
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertTrue(player.isDucked)
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        assertFalse(player.isDucked)
+        assertFalse(player.hasActiveAudioFocus)
+        assertNull(player.currentFocusRequest)
+        assertEquals(0.80f, mainHandle.volumes.last(), 0.0001f)
+
+        // Starting playback again in foreground re-requests focus.
+        player.playFromStart("content://music/track1.mp3", volume = 5)
+        val restartedHandle = createdHandles.last()
+        assertTrue(player.hasActiveAudioFocus)
+        assertEquals(0.50f, restartedHandle.volumes.last(), 0.0001f)
+
+        // 7. Leaving the game abandons focus and restores normal volume immediately.
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertTrue(player.isDucked)
+        player.onGameLeft()
+        assertFalse(player.isDucked)
+        assertFalse(player.hasActiveAudioFocus)
+        assertEquals(0.50f, restartedHandle.volumes.last(), 0.0001f)
+
+        // 8. Backgrounding (ON_STOP) restores normal volume, abandons focus, and ignores ducking in background.
+        player.playFromStart("content://music/track1.mp3", volume = 6)
+        val fgHandle = createdHandles.last()
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertTrue(player.isDucked)
+        player.onAppBackgrounded()
+        assertFalse(player.isDucked)
+        assertFalse(player.hasActiveAudioFocus)
+        assertEquals(0.60f, fgHandle.volumes.last(), 0.0001f)
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        player.setAppSpeechDucked(true)
+        assertFalse("Must never duck while app is in background", player.isDucked)
+        player.onAppForegrounded()
+        assertTrue("Foregrounding resumes music and focus", player.hasActiveAudioFocus)
+
+        // 9. Track preview player also ducks to 20% and restores cleanly.
+        player.playPreview("content://music/preview.mp3", volume = 10)
+        val previewHandle = createdHandles.last()
+        assertTrue(player.isPreviewPlaying)
+        assertTrue(player.hasActiveAudioFocus)
+        assertEquals(1.0f, previewHandle.volumes.last(), 0.0001f)
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertEquals(0.20f, previewHandle.volumes.last(), 0.0001f)
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals(1.0f, previewHandle.volumes.last(), 0.0001f)
+        player.stopPreview()
+        assertFalse(player.hasActiveAudioFocus)
+
+        // 10. Switch OFF -> immediately restores & abandons, and NEVER requests focus or ducks while OFF.
+        player.play("content://music/track1.mp3", volume = 5)
+        val switchHandle = createdHandles.last()
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertTrue(player.isDucked)
+        player.setDuckingEnabled(false)
+        assertFalse(player.isDucked)
+        assertFalse(player.hasActiveAudioFocus)
+        assertEquals(0.50f, switchHandle.volumes.last(), 0.0001f)
+
+        player.playFromStart("content://music/track2.mp3", volume = 5)
+        val offHandle = createdHandles.last()
+        assertFalse("Must never request audio focus when Audio ducking is OFF", player.hasActiveAudioFocus)
+        player.handleAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        player.setAppSpeechDucked(true)
+        assertFalse("Must never duck when Audio ducking is OFF", player.isDucked)
+        assertEquals(0.50f, offHandle.volumes.last(), 0.0001f)
+
+        audioController.release()
+        player.release()
+    }
 }
+

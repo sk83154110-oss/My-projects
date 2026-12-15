@@ -191,6 +191,7 @@ fun AccessibleChessApp(
     onOpenBackgroundMusicSettings: () -> Unit = {},
     onToggleBgMusicEnabled: (Boolean) -> Unit = {},
     onChangeBgMusicVolume: (Int) -> Unit = {},
+    onToggleBgMusicDucking: (Boolean) -> Unit = {},
     onSelectBgMusicTrack: (String) -> Unit = {},
     onToggleBgMusicTrackPreview: (String) -> Unit = {},
     onRemoveBgMusicTrack: (String) -> Unit = {},
@@ -293,11 +294,13 @@ fun AccessibleChessApp(
         AppScreen.BackgroundMusicSettings -> BackgroundMusicSettingsScreen(
             draftEnabled = uiState.draftBgMusicEnabled,
             draftVolume = uiState.draftBgMusicVolume,
+            draftDuckingEnabled = uiState.draftBgMusicDuckingEnabled,
             draftSelectedTrackId = uiState.draftBgMusicSelectedTrackId,
             previewingTrackId = uiState.previewingBgMusicTrackId,
             tracks = uiState.bgMusicTracks,
             onToggleEnabled = onToggleBgMusicEnabled,
             onVolumeChange = onChangeBgMusicVolume,
+            onToggleDuckingEnabled = onToggleBgMusicDucking,
             onSelectTrack = onSelectBgMusicTrack,
             onToggleTrackPreview = onToggleBgMusicTrackPreview,
             onRemoveTrack = onRemoveBgMusicTrack,
@@ -1733,6 +1736,15 @@ private fun StatusHeaderCard(
     }
 }
 
+internal fun shouldFlipBoard(mode: GameMode): Boolean =
+    mode is GameMode.VsComputer && mode.humanColor == PieceColor.BLACK
+
+internal fun boardDisplayRanks(flipped: Boolean): List<Int> =
+    if (flipped) (0..7).toList() else (7 downTo 0).toList()
+
+internal fun boardDisplayFiles(flipped: Boolean): List<Int> =
+    if (flipped) (7 downTo 0).toList() else (0..7).toList()
+
 @Composable
 private fun ChessBoardGrid(
     uiState: ChessUiState,
@@ -1743,6 +1755,9 @@ private fun ChessBoardGrid(
     val legalTargets = remember(uiState.legalMovesForSelection) { uiState.legalTargets }
     val checkedKingSq = uiState.checkedKingSquare
     val lastMove = state.lastMove
+    val flipped = shouldFlipBoard(uiState.mode)
+    val displayRanks = remember(flipped) { boardDisplayRanks(flipped) }
+    val displayFiles = remember(flipped) { boardDisplayFiles(flipped) }
     val coordLabelWidth = 14.dp
     val innerBoardSize = (boardSize - coordLabelWidth - 6.dp).coerceAtLeast(240.dp)
 
@@ -1760,8 +1775,10 @@ private fun ChessBoardGrid(
                 .padding(3.dp)
                 .semantics { isTraversalGroup = true }
         ) {
-            // Ranks 8 down to 1, files a to h — exact deterministic TalkBack swipe order.
-            for (rank in 7 downTo 0) {
+            // Visual row/column orientation flips 180 degrees for Black in Play vs Computer only.
+            // TalkBack traversalIndex stays computed strictly from each square's own rank and file
+            // (rank 8 first down to rank 1 last, file a first to file h last).
+            for (rank in displayRanks) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -1782,7 +1799,7 @@ private fun ChessBoardGrid(
                             .width(innerBoardSize)
                             .height(innerBoardSize / 8f)
                     ) {
-                        for (file in 0..7) {
+                        for (file in displayFiles) {
                             val square = Square(rank, file)
                             val piece = state.pieceAt(square)
                             val isSelected = uiState.selectedSquare == square
@@ -1823,7 +1840,7 @@ private fun ChessBoardGrid(
             ) {
                 Spacer(modifier = Modifier.width(coordLabelWidth))
                 Row(modifier = Modifier.width(innerBoardSize)) {
-                    for (file in 0..7) {
+                    for (file in displayFiles) {
                         Text(
                             text = ('a'.code + file).toChar().toString(),
                             color = HighContrastPalette.TextSecondary,

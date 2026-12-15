@@ -593,11 +593,13 @@ internal fun SoundSettingsScreen(
 internal fun BackgroundMusicSettingsScreen(
     draftEnabled: Boolean,
     draftVolume: Int,
+    draftDuckingEnabled: Boolean = true,
     draftSelectedTrackId: String?,
     previewingTrackId: String?,
     tracks: List<CustomSoundEntry>,
     onToggleEnabled: (Boolean) -> Unit,
     onVolumeChange: (Int) -> Unit,
+    onToggleDuckingEnabled: (Boolean) -> Unit = {},
     onSelectTrack: (String) -> Unit,
     onToggleTrackPreview: (String) -> Unit,
     onRemoveTrack: (String) -> Unit,
@@ -736,7 +738,56 @@ internal fun BackgroundMusicSettingsScreen(
                     }
                 }
 
-                // 3. User's track list
+                // 3. Audio ducking on/off toggle (app-only; defaults to ON)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.SurfaceElevated,
+                    border = BorderStroke(
+                        width = 2.dp,
+                        color = if (draftDuckingEnabled) HighContrastPalette.AccentGold else HighContrastPalette.Border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .testTag("audio_ducking_toggle")
+                        .toggleable(
+                            value = draftDuckingEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleDuckingEnabled
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Audio ducking",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = draftDuckingEnabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = HighContrastPalette.Background,
+                                checkedTrackColor = HighContrastPalette.AccentGold,
+                                uncheckedThumbColor = HighContrastPalette.TextPrimary,
+                                uncheckedTrackColor = HighContrastPalette.Surface,
+                                uncheckedBorderColor = HighContrastPalette.Border
+                            ),
+                            modifier = Modifier.clearAndSetSemantics {}
+                        )
+                    }
+                }
+
+                // 4. User's track list
                 Text(
                     text = "Tracks",
                     color = HighContrastPalette.AccentGold,

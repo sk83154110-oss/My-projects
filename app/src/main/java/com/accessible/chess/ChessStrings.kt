@@ -257,6 +257,13 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString(KEY_BG_MUSIC_TRACK_ID, trackId.orEmpty()).apply()
     }
 
+    /** App-only background music audio ducking (defaults to ON). */
+    fun loadBackgroundMusicDucking(): Boolean = prefs.getBoolean(KEY_BG_MUSIC_DUCKING, true)
+
+    fun saveBackgroundMusicDucking(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BG_MUSIC_DUCKING, enabled).apply()
+    }
+
     fun loadBackgroundMusicTracks(): List<CustomSoundEntry> {
         val raw = prefs.getString(KEY_BG_MUSIC_TRACKS, null) ?: return emptyList()
         return try {
@@ -304,6 +311,7 @@ class SettingsStorage(context: Context) {
         private const val KEY_BG_MUSIC_VOLUME = "bg_music_volume"
         private const val KEY_BG_MUSIC_TRACK_ID = "bg_music_track_id"
         private const val KEY_BG_MUSIC_TRACKS = "bg_music_tracks"
+        private const val KEY_BG_MUSIC_DUCKING = "bg_music_ducking"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }

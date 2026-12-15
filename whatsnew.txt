@@ -1,6 +1,2 @@
-Removed the Hint button from Two Players.
-Renamed the combined move switch to Detail announcement.
-Announce pieces now reads the current positions of the side to move.
-Move History shows the latest move once and lists earlier moves newest first.
-Show Suggestion now announces legal castling options in Hindi and English.
-Improved level-based Computer vs Computer play with more realistic defense, traps, and mistakes.
+Playing as Black in Play vs Computer now flips the board so Black is at the bottom.
+New Audio ducking switch lowers background music while TalkBack or an announcement speaks and restores it straight after.
