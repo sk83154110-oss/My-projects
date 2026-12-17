@@ -336,6 +336,40 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString(KEY_BLACK_ENGINE, choice.id).apply()
     }
 
+    fun loadVsComputerRatingSliderEnabled(): Boolean =
+        prefs.getBoolean(KEY_VS_COMPUTER_RATING_SLIDER, false)
+
+    fun saveVsComputerRatingSliderEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_VS_COMPUTER_RATING_SLIDER, enabled).apply()
+    }
+
+    fun loadVsComputerStockfishRating(): Int =
+        StockfishRatings.normalize(
+            prefs.getInt(KEY_VS_COMPUTER_STOCKFISH_RATING, StockfishRatings.DEFAULT_RATING)
+        )
+
+    fun saveVsComputerStockfishRating(rating: Int) {
+        prefs.edit().putInt(KEY_VS_COMPUTER_STOCKFISH_RATING, StockfishRatings.normalize(rating)).apply()
+    }
+
+    fun loadWhiteStockfishRating(): Int =
+        StockfishRatings.normalize(
+            prefs.getInt(KEY_WHITE_STOCKFISH_RATING, StockfishRatings.DEFAULT_RATING)
+        )
+
+    fun saveWhiteStockfishRating(rating: Int) {
+        prefs.edit().putInt(KEY_WHITE_STOCKFISH_RATING, StockfishRatings.normalize(rating)).apply()
+    }
+
+    fun loadBlackStockfishRating(): Int =
+        StockfishRatings.normalize(
+            prefs.getInt(KEY_BLACK_STOCKFISH_RATING, StockfishRatings.DEFAULT_RATING)
+        )
+
+    fun saveBlackStockfishRating(rating: Int) {
+        prefs.edit().putInt(KEY_BLACK_STOCKFISH_RATING, StockfishRatings.normalize(rating)).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
@@ -356,6 +390,10 @@ class SettingsStorage(context: Context) {
         private const val KEY_SEPARATE_ENGINES = "separate_engines_enabled"
         private const val KEY_WHITE_ENGINE = "white_engine_choice"
         private const val KEY_BLACK_ENGINE = "black_engine_choice"
+        private const val KEY_VS_COMPUTER_RATING_SLIDER = "vs_computer_rating_slider_enabled"
+        private const val KEY_VS_COMPUTER_STOCKFISH_RATING = "vs_computer_stockfish_rating"
+        private const val KEY_WHITE_STOCKFISH_RATING = "white_stockfish_rating"
+        private const val KEY_BLACK_STOCKFISH_RATING = "black_stockfish_rating"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }
@@ -468,11 +506,22 @@ object ChessStrings {
         else -> "Two players. New game. White to move."
     }
 
-    fun vsComputerStart(humanColor: PieceColor, difficulty: AiDifficulty, lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI ->
+    fun vsComputerStart(
+        humanColor: PieceColor,
+        difficulty: AiDifficulty,
+        lang: AppLanguage,
+        includeDifficulty: Boolean = true
+    ): String = when (lang) {
+        AppLanguage.HINDI -> if (includeDifficulty) {
             "कंप्यूटर के साथ खेल, ${difficultyName(difficulty, lang)} स्तर। आप ${colorName(humanColor, lang)} खेल रहे हैं। अब सफ़ेद की चाल है।"
-        else ->
+        } else {
+            "कंप्यूटर के साथ खेल। आप ${colorName(humanColor, lang)} खेल रहे हैं। अब सफ़ेद की चाल है।"
+        }
+        else -> if (includeDifficulty) {
             "Play versus computer, ${difficulty.label}. You are playing ${humanColor.label}. White to move."
+        } else {
+            "Play versus computer. You are playing ${humanColor.label}. White to move."
+        }
     }
 
     fun demoStarted(level: Int, userSide: PieceColor, lang: AppLanguage): String = when (lang) {
@@ -1103,19 +1152,9 @@ object ChessStrings {
 
     const val STOCKFISH_LICENCE_LINE = "Stockfish 19, GPLv3 licence, stockfishchess.org"
 
-    fun engineName(choice: EngineChoice, lang: AppLanguage): String = when (choice) {
-        EngineChoice.STOCKFISH -> if (lang == AppLanguage.HINDI) "स्टॉकफ़िश" else choice.displayName
-        else -> choice.displayName
-    }
+    fun engineName(choice: EngineChoice, lang: AppLanguage): String = choice.displayName
 
-    fun engineSummary(choice: EngineChoice, lang: AppLanguage): String = when (choice) {
-        EngineChoice.STOCKFISH -> if (lang == AppLanguage.HINDI) {
-            "पूरा स्टॉकफ़िश इंजन। ऐप का सबसे मज़बूत इंजन।"
-        } else {
-            choice.summary
-        }
-        else -> choice.summary
-    }
+    fun engineSummary(choice: EngineChoice, lang: AppLanguage): String = choice.summary
 
     fun stockfishFallbackAnnouncement(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "इस फ़ोन पर स्टॉकफ़िश उपलब्ध नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"

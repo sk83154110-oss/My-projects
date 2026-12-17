@@ -116,6 +116,28 @@ object StrongMoveEngine : MoveEngine {
     )
 }
 
+/** Discrete Elo stops and helpers for Stockfish rating sliders (1320 to 3190). */
+object StockfishRatings {
+    const val DEFAULT_RATING: Int = 1320
+
+    val STOPS: List<Int> = listOf(
+        1320, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200,
+        2300, 2400, 2500, 2600, 2700, 2800, 2900, 3000, 3100, 3190
+    )
+
+    val MAX_INDEX: Int get() = STOPS.lastIndex
+    val SLIDER_STEPS: Int get() = (STOPS.size - 2).coerceAtLeast(0)
+
+    fun normalize(rating: Int?): Int =
+        if (rating != null && rating in STOPS) rating else DEFAULT_RATING
+
+    fun indexFor(rating: Int?): Int =
+        STOPS.indexOf(normalize(rating)).coerceAtLeast(0)
+
+    fun ratingForIndex(index: Int): Int =
+        STOPS[index.coerceIn(0, STOPS.lastIndex)]
+}
+
 /** Delegates to [StockfishEngine] over UCI and falls back transparently to [StrongChessEngine]. */
 object StockfishMoveEngine : MoveEngine {
     override val choice: EngineChoice = EngineChoice.STOCKFISH
@@ -148,10 +170,15 @@ object StockfishMoveEngine : MoveEngine {
         state: ChessState,
         difficulty: AiDifficulty,
         recentPositionKeys: Map<String, Int> = emptyMap(),
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        stockfishRating: Int? = null
     ): EngineMoveSelection {
         if (state.status.isGameOver) return EngineMoveSelection(null, false)
-        val (options, moveTimeMs) = vsComputerUciConfig(difficulty)
+        val (options, moveTimeMs) = if (stockfishRating != null) {
+            ratingUciConfig(stockfishRating)
+        } else {
+            vsComputerUciConfig(difficulty)
+        }
         val uci = StockfishEngine.chooseUciMove(state.toFen(), options, moveTimeMs)
         val legal = ChessEngine.findLegalMoveForUci(state, uci)
         if (legal != null) {
@@ -170,10 +197,15 @@ object StockfishMoveEngine : MoveEngine {
         state: ChessState,
         level: Int,
         recentPositionKeys: Map<String, Int> = emptyMap(),
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        stockfishRating: Int? = null
     ): EngineMoveSelection {
         if (state.status.isGameOver) return EngineMoveSelection(null, false)
-        val (options, moveTimeMs) = demoUciConfig(level)
+        val (options, moveTimeMs) = if (stockfishRating != null) {
+            ratingUciConfig(stockfishRating)
+        } else {
+            demoUciConfig(level)
+        }
         val uci = StockfishEngine.chooseUciMove(state.toFen(), options, moveTimeMs)
         val legal = ChessEngine.findLegalMoveForUci(state, uci)
         if (legal != null) {
@@ -186,6 +218,16 @@ object StockfishMoveEngine : MoveEngine {
             random = random
         )
         return EngineMoveSelection(fallback, usedStockfishFallback = true)
+    }
+
+    internal fun ratingUciConfig(elo: Int): Pair<List<String>, Long> {
+        val validElo = StockfishRatings.normalize(elo)
+        val moveTimeMs = if (validElo <= 1600) 400L else 800L
+        return listOf(
+            "setoption name Skill Level value 20",
+            "setoption name UCI_LimitStrength value true",
+            "setoption name UCI_Elo value $validElo"
+        ) to moveTimeMs
     }
 
     internal fun vsComputerUciConfig(difficulty: AiDifficulty): Pair<List<String>, Long> = when (difficulty) {

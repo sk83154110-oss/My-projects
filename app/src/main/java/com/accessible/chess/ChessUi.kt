@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +55,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -196,6 +199,10 @@ fun AccessibleChessApp(
     onToggleSeparateEngines: (Boolean) -> Unit = {},
     onSelectWhiteEngine: (EngineChoice) -> Unit = {},
     onSelectBlackEngine: (EngineChoice) -> Unit = {},
+    onToggleVsComputerRatingSlider: (Boolean) -> Unit = {},
+    onVsComputerStockfishRatingChange: (Int) -> Unit = {},
+    onWhiteStockfishRatingChange: (Int) -> Unit = {},
+    onBlackStockfishRatingChange: (Int) -> Unit = {},
     onBackFromEngineSettings: () -> Unit = {},
     onOpenBackgroundMusicSettings: () -> Unit = {},
     onToggleBgMusicEnabled: (Boolean) -> Unit = {},
@@ -254,8 +261,13 @@ fun AccessibleChessApp(
         AppScreen.VsComputerSetup -> VsComputerSetupScreen(
             selectedColor = uiState.setupHumanColor,
             selectedDifficulty = uiState.setupDifficulty,
+            effectiveOpponentEngine = uiState.effectiveVsComputerEngine(uiState.setupHumanColor),
+            useRatingSlider = uiState.vsComputerUseRatingSlider,
+            stockfishRating = uiState.vsComputerStockfishRating,
             onSelectColor = onSelectSetupColor,
             onSelectDifficulty = onSelectSetupDifficulty,
+            onToggleUseRatingSlider = onToggleVsComputerRatingSlider,
+            onStockfishRatingChange = onVsComputerStockfishRatingChange,
             onStart = onConfirmStartVsComputer,
             onBack = onBackToStart
         )
@@ -310,11 +322,15 @@ fun AccessibleChessApp(
             separateEnginesEnabled = uiState.separateEnginesEnabled,
             selectedWhiteEngine = uiState.whiteEngineChoice,
             selectedBlackEngine = uiState.blackEngineChoice,
+            whiteStockfishRating = uiState.whiteStockfishRating,
+            blackStockfishRating = uiState.blackStockfishRating,
             language = uiState.selectedLanguage,
             onSelectEngine = onSelectDefaultEngine,
             onToggleSeparateEngines = onToggleSeparateEngines,
             onSelectWhiteEngine = onSelectWhiteEngine,
             onSelectBlackEngine = onSelectBlackEngine,
+            onWhiteStockfishRatingChange = onWhiteStockfishRatingChange,
+            onBlackStockfishRatingChange = onBlackStockfishRatingChange,
             onBack = onBackFromEngineSettings
         )
         AppScreen.SoundSettings -> SoundSettingsScreen(
@@ -679,11 +695,16 @@ private fun ModeCardButton(
 // ============================================================================
 
 @Composable
-private fun VsComputerSetupScreen(
+internal fun VsComputerSetupScreen(
     selectedColor: PieceColor,
     selectedDifficulty: AiDifficulty,
+    effectiveOpponentEngine: EngineChoice = EngineChoice.CLASSIC,
+    useRatingSlider: Boolean = false,
+    stockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     onSelectColor: (PieceColor) -> Unit,
     onSelectDifficulty: (AiDifficulty) -> Unit,
+    onToggleUseRatingSlider: (Boolean) -> Unit = {},
+    onStockfishRatingChange: (Int) -> Unit = {},
     onStart: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -773,23 +794,84 @@ private fun VsComputerSetupScreen(
                     )
                 }
 
-                Text(
-                    text = "Choose difficulty",
-                    color = HighContrastPalette.AccentGold,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() }
-                )
+                val isStockfishOpponent = effectiveOpponentEngine == EngineChoice.STOCKFISH
+                if (isStockfishOpponent) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = HighContrastPalette.SurfaceElevated,
+                        border = BorderStroke(
+                            width = 2.dp,
+                            color = if (useRatingSlider) HighContrastPalette.AccentGold else HighContrastPalette.Border
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 58.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .testTag("setup_rating_slider_checkbox")
+                            .toggleable(
+                                value = useRatingSlider,
+                                role = Role.Checkbox,
+                                onValueChange = onToggleUseRatingSlider
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Checkbox(
+                                checked = useRatingSlider,
+                                onCheckedChange = null,
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = HighContrastPalette.AccentGold,
+                                    checkmarkColor = HighContrastPalette.Background,
+                                    uncheckedColor = HighContrastPalette.TextSecondary
+                                ),
+                                modifier = Modifier.clearAndSetSemantics {}
+                            )
+                            Text(
+                                text = "Show rating as slider",
+                                color = if (useRatingSlider) {
+                                    HighContrastPalette.AccentGold
+                                } else {
+                                    HighContrastPalette.TextPrimary
+                                },
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
 
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (difficulty in AiDifficulty.entries) {
-                        SelectableOptionButton(
-                            label = difficulty.label,
-                            isSelected = selectedDifficulty == difficulty,
-                            tag = "setup_difficulty_${difficulty.label.lowercase()}",
-                            onClick = { onSelectDifficulty(difficulty) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                if (isStockfishOpponent && useRatingSlider) {
+                    StockfishRatingSliderCard(
+                        label = "Stockfish rating",
+                        rating = stockfishRating,
+                        sliderTag = "setup_stockfish_rating_slider",
+                        onRatingChange = onStockfishRatingChange
+                    )
+                } else {
+                    Text(
+                        text = "Choose difficulty",
+                        color = HighContrastPalette.AccentGold,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (difficulty in AiDifficulty.entries) {
+                            SelectableOptionButton(
+                                label = difficulty.label,
+                                isSelected = selectedDifficulty == difficulty,
+                                tag = "setup_difficulty_${difficulty.label.lowercase()}",
+                                onClick = { onSelectDifficulty(difficulty) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 
@@ -1495,7 +1577,10 @@ private fun TopModeBar(
 ) {
     val modeLabel = when (val mode = uiState.mode) {
         is GameMode.TwoPlayers -> "Two players"
-        is GameMode.VsComputer -> "Vs Computer (${mode.difficulty.label}) · ${mode.humanColor.capitalized()}"
+        is GameMode.VsComputer -> {
+            val levelOrRating = mode.stockfishRating?.toString() ?: mode.difficulty.label
+            "Vs Computer ($levelOrRating) · ${mode.humanColor.capitalized()}"
+        }
         is GameMode.Demo -> {
             val base = mode.pattern?.barLabel ?: "Computer vs Computer · Level ${mode.level}"
             val side = mode.userSide.capitalized()

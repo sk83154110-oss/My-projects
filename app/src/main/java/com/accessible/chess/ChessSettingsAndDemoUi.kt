@@ -1921,11 +1921,15 @@ internal fun EngineSettingsScreen(
     separateEnginesEnabled: Boolean,
     selectedWhiteEngine: EngineChoice,
     selectedBlackEngine: EngineChoice,
+    whiteStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
+    blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     language: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectEngine: (EngineChoice) -> Unit,
     onToggleSeparateEngines: (Boolean) -> Unit,
     onSelectWhiteEngine: (EngineChoice) -> Unit,
     onSelectBlackEngine: (EngineChoice) -> Unit,
+    onWhiteStockfishRatingChange: (Int) -> Unit = {},
+    onBlackStockfishRatingChange: (Int) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -2036,6 +2040,15 @@ internal fun EngineSettingsScreen(
                         }
                     )
 
+                    if (selectedWhiteEngine == EngineChoice.STOCKFISH) {
+                        StockfishRatingSliderCard(
+                            label = "White Stockfish rating",
+                            rating = whiteStockfishRating,
+                            sliderTag = "engine_white_rating_slider",
+                            onRatingChange = onWhiteStockfishRatingChange
+                        )
+                    }
+
                     Text(
                         text = ChessStrings.engineSummary(selectedWhiteEngine, language),
                         color = HighContrastPalette.TextSecondary,
@@ -2075,6 +2088,15 @@ internal fun EngineSettingsScreen(
                         }
                     )
 
+                    if (selectedBlackEngine == EngineChoice.STOCKFISH) {
+                        StockfishRatingSliderCard(
+                            label = "Black Stockfish rating",
+                            rating = blackStockfishRating,
+                            sliderTag = "engine_black_rating_slider",
+                            onRatingChange = onBlackStockfishRatingChange
+                        )
+                    }
+
                     Text(
                         text = ChessStrings.engineSummary(selectedBlackEngine, language),
                         color = HighContrastPalette.TextSecondary,
@@ -2097,6 +2119,81 @@ internal fun EngineSettingsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun StockfishRatingSliderCard(
+    label: String,
+    rating: Int,
+    sliderTag: String,
+    onRatingChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val normalized = StockfishRatings.normalize(rating)
+    val currentIndex = StockfishRatings.indexFor(normalized)
+    val ratingText = normalized.toString()
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = HighContrastPalette.SurfaceElevated,
+        border = BorderStroke(2.dp, HighContrastPalette.Border),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = label,
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = ratingText,
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Slider(
+                value = currentIndex.toFloat(),
+                onValueChange = { raw ->
+                    val idx = raw.roundToInt().coerceIn(0, StockfishRatings.MAX_INDEX)
+                    val nextRating = StockfishRatings.ratingForIndex(idx)
+                    if (nextRating != normalized) {
+                        onRatingChange(nextRating)
+                    }
+                },
+                valueRange = 0f..StockfishRatings.MAX_INDEX.toFloat(),
+                steps = StockfishRatings.SLIDER_STEPS,
+                colors = SliderDefaults.colors(
+                    thumbColor = HighContrastPalette.AccentGold,
+                    activeTrackColor = HighContrastPalette.AccentGold,
+                    inactiveTrackColor = HighContrastPalette.Surface,
+                    activeTickColor = HighContrastPalette.Background,
+                    inactiveTickColor = HighContrastPalette.TextSecondary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(sliderTag)
+                    .semantics {
+                        contentDescription = label
+                        stateDescription = ratingText
+                    }
+            )
         }
     }
 }

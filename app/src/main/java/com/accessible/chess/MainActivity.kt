@@ -65,6 +65,10 @@ class MainActivity : ComponentActivity() {
         val savedSeparateEngines = settingsStorage.loadSeparateEnginesEnabled()
         val savedWhiteEngine = settingsStorage.loadWhiteEngineChoice()
         val savedBlackEngine = settingsStorage.loadBlackEngineChoice()
+        val savedVsComputerRatingSlider = settingsStorage.loadVsComputerRatingSliderEnabled()
+        val savedVsComputerStockfishRating = settingsStorage.loadVsComputerStockfishRating()
+        val savedWhiteStockfishRating = settingsStorage.loadWhiteStockfishRating()
+        val savedBlackStockfishRating = settingsStorage.loadBlackStockfishRating()
 
         EngineLearning.init(applicationContext)
         StockfishEngine.init(applicationContext)
@@ -89,6 +93,10 @@ class MainActivity : ComponentActivity() {
             separateEnginesEnabled = savedSeparateEngines,
             whiteEngineChoice = savedWhiteEngine,
             blackEngineChoice = savedBlackEngine,
+            vsComputerUseRatingSlider = savedVsComputerRatingSlider,
+            vsComputerStockfishRating = savedVsComputerStockfishRating,
+            whiteStockfishRating = savedWhiteStockfishRating,
+            blackStockfishRating = savedBlackStockfishRating,
             settingsStorage = settingsStorage
         )
 
@@ -268,6 +276,25 @@ class MainActivity : ComponentActivity() {
                     onSelectBlackEngine = { choice ->
                         settingsStorage.saveBlackEngineChoice(choice)
                         viewModel.selectBlackEngine(choice)
+                    },
+                    onToggleVsComputerRatingSlider = { enabled ->
+                        settingsStorage.saveVsComputerRatingSliderEnabled(enabled)
+                        viewModel.setVsComputerUseRatingSlider(enabled)
+                    },
+                    onVsComputerStockfishRatingChange = { rating ->
+                        val normalized = StockfishRatings.normalize(rating)
+                        settingsStorage.saveVsComputerStockfishRating(normalized)
+                        viewModel.setVsComputerStockfishRating(normalized)
+                    },
+                    onWhiteStockfishRatingChange = { rating ->
+                        val normalized = StockfishRatings.normalize(rating)
+                        settingsStorage.saveWhiteStockfishRating(normalized)
+                        viewModel.setWhiteStockfishRating(normalized)
+                    },
+                    onBlackStockfishRatingChange = { rating ->
+                        val normalized = StockfishRatings.normalize(rating)
+                        settingsStorage.saveBlackStockfishRating(normalized)
+                        viewModel.setBlackStockfishRating(normalized)
                     },
                     onBackFromEngineSettings = viewModel::openSettings,
                     onOpenBackgroundMusicSettings = {
