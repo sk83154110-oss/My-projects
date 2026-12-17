@@ -61,6 +61,9 @@ class MainActivity : ComponentActivity() {
         val savedBgMusicVolume = settingsStorage.loadBackgroundMusicVolume()
         val savedBgMusicTrackId = settingsStorage.loadBackgroundMusicTrackId()
         val savedBgMusicDucking = settingsStorage.loadBackgroundMusicDucking()
+        val savedDefaultEngine = settingsStorage.loadDefaultEngineChoice()
+
+        EngineLearning.init(applicationContext)
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
@@ -77,7 +80,9 @@ class MainActivity : ComponentActivity() {
             bgMusicEnabled = savedBgMusicEnabled,
             bgMusicVolume = savedBgMusicVolume,
             bgMusicSelectedTrackId = savedBgMusicTrackId,
-            bgMusicDuckingEnabled = savedBgMusicDucking
+            bgMusicDuckingEnabled = savedBgMusicDucking,
+            defaultEngine = savedDefaultEngine,
+            settingsStorage = settingsStorage
         )
 
         backgroundMusicPlayer = BackgroundMusicPlayer(this)
@@ -204,6 +209,8 @@ class MainActivity : ComponentActivity() {
                     onConfirmStartVsComputer = viewModel::confirmStartVsComputer,
                     onSelectDemoSide = viewModel::selectSetupDemoSide,
                     onSelectDemoLevel = viewModel::selectSetupDemoLevel,
+                    onSelectDemoWhiteEngine = viewModel::selectSetupDemoWhiteEngine,
+                    onSelectDemoBlackEngine = viewModel::selectSetupDemoBlackEngine,
                     onConfirmStartDemo = viewModel::confirmStartDemo,
                     onStartPatternDemo = { pattern -> viewModel.startPatternDemo(pattern) },
                     onSelectLanguage = { language ->
@@ -237,6 +244,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenSoundSettings = viewModel::openSoundSettings,
                     onBackFromSoundSettings = viewModel::openSettings,
+                    onOpenEngineSettings = viewModel::openEngineSettings,
+                    onSelectDefaultEngine = { choice ->
+                        settingsStorage.saveDefaultEngineChoice(choice)
+                        viewModel.selectDefaultEngine(choice)
+                    },
+                    onBackFromEngineSettings = viewModel::openSettings,
                     onOpenBackgroundMusicSettings = {
                         viewModel.openBackgroundMusicSettings(currentlyPlaying = backgroundMusicPlayer.isPlaying)
                     },

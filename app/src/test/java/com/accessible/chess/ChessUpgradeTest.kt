@@ -2673,5 +2673,217 @@ class ChessUpgradeTest {
         assertEquals(listOf(7, 6, 5, 4, 3, 2, 1, 0), boardDisplayRanks(flipped = false))
         assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7), boardDisplayFiles(flipped = false))
     }
+
+    @Test
+    fun engineAbstractionAndClassicParityWorkAcrossModes() {
+        assertEquals(EngineChoice.CLASSIC, EngineChoice.fromId(null))
+        assertEquals(EngineChoice.CLASSIC, EngineChoice.fromId(""))
+        assertEquals(EngineChoice.CLASSIC, EngineChoice.fromId("unknown_engine"))
+        assertEquals(EngineChoice.CLASSIC, EngineChoice.fromId("classic"))
+        assertEquals(EngineChoice.STRONG, EngineChoice.fromId("strong"))
+        assertEquals(EngineChoice.STRONG, EngineChoice.fromId(" STRONG "))
+
+        assertEquals(listOf(ClassicMoveEngine, StrongMoveEngine), ChessEngines.all)
+        assertEquals(ClassicMoveEngine, ChessEngines.engineFor(EngineChoice.CLASSIC))
+        assertEquals(StrongMoveEngine, ChessEngines.engineFor(EngineChoice.STRONG))
+
+        val initial = ChessEngine.initialState()
+        ChessAi.resetOpeningHistory()
+        val classicMove = ChessEngines.engineFor(EngineChoice.CLASSIC).chooseMoveVsComputer(
+            state = initial,
+            difficulty = AiDifficulty.MEDIUM,
+            random = Random(42)
+        )
+        ChessAi.resetOpeningHistory()
+        val directMove = ChessAi.chooseMove(
+            state = initial,
+            difficulty = AiDifficulty.MEDIUM,
+            random = Random(42)
+        )
+        assertEquals(directMove, classicMove)
+
+        ChessAi.resetOpeningHistory()
+        val demoClassic = ChessEngines.engineFor(EngineChoice.CLASSIC).chooseMoveForDemo(
+            state = initial,
+            level = 4,
+            random = Random(99)
+        )
+        ChessAi.resetOpeningHistory()
+        val demoDirect = ChessAi.chooseMoveForDemoLevel(
+            state = initial,
+            level = 4,
+            random = Random(99)
+        )
+        assertEquals(demoDirect, demoClassic)
+    }
+
+    @Test
+    fun strongChessEngineEvaluatesTacticsFindsMatesRespectsBudgetsAndVariesOpenings() {
+        EngineLearning.beginNewGame()
+
+        // 1. Returns legal moves across all VsComputer difficulties and Demo levels 1..10 within bounded time.
+        val initial = ChessEngine.initialState()
+        val legalInitial = ChessEngine.allLegalMoves(initial).toSet()
+        for (diff in AiDifficulty.entries) {
+            val startNs = System.nanoTime()
+            val move = StrongChessEngine.chooseMoveVsComputer(initial, diff, random = Random(123 + diff.ordinal))
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            assertNotNull("Strong engine must return a move on $diff", move)
+            assertTrue("Move must be legal on $diff", move in legalInitial)
+            val maxAllowedMs = when (diff) {
+                AiDifficulty.EASY -> 800L
+                AiDifficulty.MEDIUM -> 1200L
+                AiDifficulty.HARD -> 1600L
+            }
+            assertTrue("Time budget exceeded on $diff (${elapsedMs}ms)", elapsedMs <= maxAllowedMs)
+        }
+        for (level in 1..10) {
+            val move = StrongChessEngine.chooseMoveForDemo(initial, level, random = Random(200 + level))
+            assertNotNull("Strong demo level $level must pick a move", move)
+            assertTrue(move in legalInitial)
+        }
+
+        // 2. evaluateStatic sign and terminal scores.
+        val extraQueenWhite = ChessEngine.fromFen("4k3/8/8/8/8/8/3Q4/4K3 w - - 0 1")
+        val extraQueenBlack = ChessEngine.fromFen("4k3/3q4/8/8/8/8/8/4K3 b - - 0 1")
+        assertTrue(StrongChessEngine.evaluateStatic(extraQueenWhite) > 500)
+        assertTrue(StrongChessEngine.evaluateStatic(extraQueenBlack) < -500)
+        assertEquals(0, StrongChessEngine.evaluateStatic(extraQueenWhite.copy(status = GameStatus.Stalemate)))
+
+        // 3. Mate-in-1 and hanging-queen capture.
+        val mateInOne = ChessEngine.fromFen("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1")
+        for (diff in AiDifficulty.entries) {
+            EngineLearning.beginNewGame()
+            val move = StrongChessEngine.chooseMoveVsComputer(mateInOne, diff, random = Random(7))!!
+            val next = ChessEngine.applyMove(mateInOne, move)
+            assertEquals("Strong engine ($diff) must find mate in 1", GameStatus.Checkmate(PieceColor.WHITE), next.status)
+        }
+
+        val captureHangingQueen = ChessEngine.fromFen("4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1")
+        EngineLearning.beginNewGame()
+        val capMove = StrongChessEngine.chooseMoveVsComputer(captureHangingQueen, AiDifficulty.MEDIUM, random = Random(1))!!
+        assertEquals(sq("d5"), capMove.to)
+
+        // 4. Opening variety within fullMoveNumber <= 3.
+        val openingChoices = (0 until 12).map { seed ->
+            EngineLearning.beginNewGame()
+            StrongChessEngine.chooseMoveVsComputer(initial, AiDifficulty.MEDIUM, random = Random(seed * 31 + 5))!!
+                .let { "${it.from.toAlgebraic()}${it.to.toAlgebraic()}" }
+        }.toSet()
+        assertTrue("Expected opening variety in first 3 moves, got $openingChoices", openingChoices.size >= 2)
+
+        // 5. Repetition avoidance when resulting position key appears >= 2 times in recentPositionKeys.
+        val repPos = ChessEngine.fromFen("4k3/8/8/8/8/8/R7/4K3 w - - 0 1")
+        val ra2 = ChessEngine.legalMovesFrom(repPos, sq("a2")).first { it.to == sq("b2") }
+        val repChildKey = ChessEngine.applyMove(repPos, ra2).positionKey()
+        EngineLearning.beginNewGame()
+        val nonRepeat = StrongChessEngine.chooseMoveVsComputer(
+            state = repPos,
+            difficulty = AiDifficulty.EASY,
+            recentPositionKeys = mapOf(repChildKey to 2),
+            random = Random(11)
+        )
+        assertNotNull(nonRepeat)
+        assertNotEquals("Should penalize repeating position seen >= 2 times", sq("b2"), nonRepeat!!.to)
+    }
+
+    @Test
+    fun engineLearningDetectsBlundersTracksTenMoveWindowAndBoostsOpponent() {
+        EngineLearning.beginNewGame()
+        assertTrue(EngineLearning.currentRollingWindow().isEmpty())
+
+        // Play 11 alternating legal moves from starting position -> rolling window holds at most 10 (oldest dropped).
+        var state = ChessEngine.initialState()
+        val playedKeys = mutableListOf<String>()
+        for (i in 0 until 11) {
+            val move = ChessEngine.allLegalMoves(state).first()
+            val next = ChessEngine.applyMove(state, move)
+            EngineLearning.recordMove(state, move, next)
+            playedKeys.add(EngineLearning.moveKey(move))
+            state = next
+        }
+        val window = EngineLearning.currentRollingWindow()
+        assertEquals(10, window.size)
+        assertFalse("1st move should have dropped out of 10-move rolling window", playedKeys[0] in window)
+        assertEquals(playedKeys[10], window.last())
+
+        // New game resets rolling window and any opponent blunder boost.
+        EngineLearning.beginNewGame()
+        assertTrue(EngineLearning.currentRollingWindow().isEmpty())
+        assertFalse(EngineLearning.consumeOpponentBlunderBoost(PieceColor.WHITE))
+        assertFalse(EngineLearning.consumeOpponentBlunderBoost(PieceColor.BLACK))
+
+        // Throwing away a winning position via stalemate (White drops >= 150 cp statically) triggers Black's opponent blunder boost once.
+        val stalemateBlunderPos = ChessEngine.fromFen("7k/8/5K2/6Q1/8/8/8/8 w - - 0 1")
+        val blunderMove = ChessEngine.legalMovesFrom(stalemateBlunderPos, sq("g5")).first { it.to == sq("g6") }
+        val afterBlunder = ChessEngine.applyMove(stalemateBlunderPos, blunderMove)
+        EngineLearning.recordMove(stalemateBlunderPos, blunderMove, afterBlunder)
+
+        assertTrue(
+            "Rolling window must add 400 cp penalty for move just recorded",
+            EngineLearning.penaltyFor(stalemateBlunderPos, blunderMove) >= 400
+        )
+        assertTrue("Opponent (Black) should receive blunder boost after White's blunder", EngineLearning.consumeOpponentBlunderBoost(PieceColor.BLACK))
+        assertFalse("Boost must be consumed on single use", EngineLearning.consumeOpponentBlunderBoost(PieceColor.BLACK))
+        assertFalse("Blundering side does not get boost", EngineLearning.consumeOpponentBlunderBoost(PieceColor.WHITE))
+    }
+
+    @Test
+    fun viewModelWiresDefaultEnginePerSideDemoEnginesAndMistakeMemory() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        assertEquals(EngineChoice.CLASSIC, vm.uiState.value.defaultEngine)
+
+        vm.openEngineSettings()
+        assertEquals(AppScreen.EngineSettings, vm.uiState.value.screen)
+
+        vm.selectDefaultEngine(EngineChoice.STRONG)
+        assertEquals(EngineChoice.STRONG, vm.uiState.value.defaultEngine)
+
+        // Opening Demo setup initializes White and Black engines from defaultEngine.
+        vm.openDemoSetup()
+        assertEquals(EngineChoice.STRONG, vm.uiState.value.setupDemoWhiteEngine)
+        assertEquals(EngineChoice.STRONG, vm.uiState.value.setupDemoBlackEngine)
+
+        vm.selectSetupDemoWhiteEngine(EngineChoice.CLASSIC)
+        vm.selectSetupDemoBlackEngine(EngineChoice.STRONG)
+        vm.confirmStartDemo()
+
+        val demoMode = vm.uiState.value.mode as GameMode.Demo
+        assertEquals(EngineChoice.CLASSIC, demoMode.whiteEngine)
+        assertEquals(EngineChoice.STRONG, demoMode.blackEngine)
+        vm.stopDemo()
+        advanceUntilIdle()
+
+        // TwoPlayers & Puzzles must NEVER record moves into EngineLearning rolling window.
+        EngineLearning.beginNewGame()
+        vm.startTwoPlayerGame()
+        vm.onSquareTapped(sq("e2"))
+        vm.onSquareTapped(sq("e4"))
+        assertTrue(
+            "TwoPlayers must not record moves in EngineLearning",
+            EngineLearning.currentRollingWindow().isEmpty()
+        )
+
+        EngineLearning.beginNewGame()
+        vm.startRandomPuzzleSession(ChessPuzzleRepository.puzzles.take(10))
+        val puzzle = ChessPuzzleRepository.puzzles.first()
+        vm.onSquareTapped(sq(puzzle.keyFrom))
+        vm.onSquareTapped(sq(puzzle.keyTo))
+        assertTrue(
+            "Puzzles must not record moves in EngineLearning",
+            EngineLearning.currentRollingWindow().isEmpty()
+        )
+
+        // VsComputer DOES record moves in EngineLearning.
+        vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY)
+        vm.onSquareTapped(sq("e2"))
+        vm.onSquareTapped(sq("e4"))
+        advanceUntilIdle()
+        assertTrue(
+            "VsComputer must record moves in EngineLearning rolling window",
+            EngineLearning.currentRollingWindow().isNotEmpty()
+        )
+    }
 }
+
 

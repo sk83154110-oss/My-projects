@@ -27,6 +27,7 @@ sealed interface AppScreen {
     data object VsComputerSetup : AppScreen
     data object DemoSetup : AppScreen
     data object Settings : AppScreen
+    data object EngineSettings : AppScreen
     data object SoundSettings : AppScreen
     data object BackgroundMusicSettings : AppScreen
     data class SoundPicker(val event: SoundEvent) : AppScreen
@@ -47,7 +48,9 @@ sealed interface GameMode {
     data class Demo(
         val level: Int = 5,
         val userSide: PieceColor = PieceColor.WHITE,
-        val pattern: DemoPattern? = null
+        val pattern: DemoPattern? = null,
+        val whiteEngine: EngineChoice = EngineChoice.CLASSIC,
+        val blackEngine: EngineChoice = EngineChoice.CLASSIC
     ) : GameMode
     data object Puzzles : GameMode
 }
@@ -82,6 +85,9 @@ data class ChessUiState(
     val setupDifficulty: AiDifficulty = AiDifficulty.EASY,
     val setupDemoSide: PieceColor = PieceColor.WHITE,
     val setupDemoLevel: Int = 1,
+    val defaultEngine: EngineChoice = EngineChoice.CLASSIC,
+    val setupDemoWhiteEngine: EngineChoice = EngineChoice.CLASSIC,
+    val setupDemoBlackEngine: EngineChoice = EngineChoice.CLASSIC,
     val selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     val selectedEnginePackage: String? = null,
     val availableEngines: List<TtsEngineOption> = emptyList(),
@@ -191,7 +197,8 @@ class ChessViewModel @JvmOverloads constructor(
         AppUpdateChecker.checkForUpdate(installedCode)
     },
     private val awaitSpeechCompletionInDemo: Boolean = (demoMoveIntervalOverrideMs == null),
-    private val speechCompletionTimeoutMs: Long = 20_000L
+    private val speechCompletionTimeoutMs: Long = 20_000L,
+    initialSettingsStorage: SettingsStorage? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChessUiState())
@@ -200,6 +207,7 @@ class ChessViewModel @JvmOverloads constructor(
     private val _audioEvents = MutableSharedFlow<AudioFeedbackEvent>(extraBufferCapacity = 16)
     val audioEvents: SharedFlow<AudioFeedbackEvent> = _audioEvents.asSharedFlow()
 
+    private var settingsStorage: SettingsStorage? = initialSettingsStorage
     private var engineJob: Job? = null
     private var hintJob: Job? = null
     private var updateJob: Job? = null
@@ -324,8 +332,11 @@ class ChessViewModel @JvmOverloads constructor(
         bgMusicEnabled: Boolean = false,
         bgMusicVolume: Int = BackgroundMusicPlayer.DEFAULT_VOLUME,
         bgMusicSelectedTrackId: String? = null,
-        bgMusicDuckingEnabled: Boolean = true
+        bgMusicDuckingEnabled: Boolean = true,
+        defaultEngine: EngineChoice = EngineChoice.CLASSIC,
+        settingsStorage: SettingsStorage? = this.settingsStorage
     ) {
+        this.settingsStorage = settingsStorage
         val normalizedCustom = SoundEvent.entries.associateWith { event ->
             customSounds[event].orEmpty()
         }
@@ -352,6 +363,9 @@ class ChessViewModel @JvmOverloads constructor(
                 selectedLanguage = language,
                 selectedEnginePackage = enginePackage,
                 selectedVoiceName = voiceName,
+                defaultEngine = defaultEngine,
+                setupDemoWhiteEngine = defaultEngine,
+                setupDemoBlackEngine = defaultEngine,
                 soundChoices = normalizedChoices,
                 soundEnabled = normalizedEnabled,
                 customSounds = normalizedCustom,
@@ -426,6 +440,22 @@ class ChessViewModel @JvmOverloads constructor(
                 voiceSupportsHindi = supportsHindi
             )
         }
+    }
+
+    fun openEngineSettings() {
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.EngineSettings,
+                draftSoundChoice = null,
+                playingSoundPreviewKey = null,
+                previewingBgMusicTrackId = null
+            )
+        }
+    }
+
+    fun selectDefaultEngine(choice: EngineChoice) {
+        _uiState.update { it.copy(defaultEngine = choice) }
+        settingsStorage?.saveDefaultEngineChoice(choice)
     }
 
     fun openSoundSettings() {
@@ -874,7 +904,13 @@ class ChessViewModel @JvmOverloads constructor(
         }
         val demoMode = current.mode as? GameMode.Demo
         if (shouldResumeDemo && demoMode != null && !current.gameState.status.isGameOver) {
-            launchLiveDemoLoop(demoMode.level, demoMode.userSide, demoMode.pattern)
+            launchLiveDemoLoop(
+                level = demoMode.level,
+                userSide = demoMode.userSide,
+                pattern = demoMode.pattern,
+                whiteEngine = demoMode.whiteEngine,
+                blackEngine = demoMode.blackEngine
+            )
         }
     }
 
@@ -953,6 +989,8 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 screen = AppScreen.DemoSetup,
+                setupDemoWhiteEngine = it.defaultEngine,
+                setupDemoBlackEngine = it.defaultEngine,
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
                 isComputerThinking = false,
@@ -982,6 +1020,14 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(setupDemoLevel = level.coerceIn(1, 10)) }
     }
 
+    fun selectSetupDemoWhiteEngine(choice: EngineChoice) {
+        _uiState.update { it.copy(setupDemoWhiteEngine = choice) }
+    }
+
+    fun selectSetupDemoBlackEngine(choice: EngineChoice) {
+        _uiState.update { it.copy(setupDemoBlackEngine = choice) }
+    }
+
     fun confirmStartVsComputer() {
         val cur = _uiState.value
         startVsComputerGame(cur.setupHumanColor, cur.setupDifficulty)
@@ -989,11 +1035,17 @@ class ChessViewModel @JvmOverloads constructor(
 
     fun confirmStartDemo() {
         val cur = _uiState.value
-        startComputerDemo(cur.setupDemoLevel, cur.setupDemoSide)
+        startComputerDemo(
+            level = cur.setupDemoLevel,
+            userSide = cur.setupDemoSide,
+            whiteEngine = cur.setupDemoWhiteEngine,
+            blackEngine = cur.setupDemoBlackEngine
+        )
     }
 
     fun startTwoPlayerGame() {
         cancelEngineJob()
+        EngineLearning.beginNewGame()
         activeEnPassantDemoPlan = null
         enPassantDemoStep = 0
         val message = ChessStrings.twoPlayersStart(lang)
@@ -1021,6 +1073,7 @@ class ChessViewModel @JvmOverloads constructor(
 
     fun startVsComputerGame(humanColor: PieceColor, difficulty: AiDifficulty) {
         cancelEngineJob()
+        EngineLearning.beginNewGame()
         activeEnPassantDemoPlan = null
         enPassantDemoStep = 0
         val initial = ChessEngine.initialState()
@@ -1053,12 +1106,15 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Starts an unscripted live AI-vs-AI demo game at [level] with the user's chosen [userSide]. */
+    /** Starts an unscripted live AI-vs-AI demo game at [level] with the user's chosen [userSide] and per-side engines. */
     fun startComputerDemo(
         level: Int = _uiState.value.setupDemoLevel,
-        userSide: PieceColor = _uiState.value.setupDemoSide
+        userSide: PieceColor = _uiState.value.setupDemoSide,
+        whiteEngine: EngineChoice = _uiState.value.setupDemoWhiteEngine,
+        blackEngine: EngineChoice = _uiState.value.setupDemoBlackEngine
     ) {
         cancelEngineJob()
+        EngineLearning.beginNewGame()
         activeEnPassantDemoPlan = null
         enPassantDemoStep = 0
         val clampedLevel = level.coerceIn(1, 10)
@@ -1070,9 +1126,17 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
-                mode = GameMode.Demo(level = clampedLevel, userSide = userSide, pattern = null),
+                mode = GameMode.Demo(
+                    level = clampedLevel,
+                    userSide = userSide,
+                    pattern = null,
+                    whiteEngine = whiteEngine,
+                    blackEngine = blackEngine
+                ),
                 setupDemoLevel = clampedLevel,
                 setupDemoSide = userSide,
+                setupDemoWhiteEngine = whiteEngine,
+                setupDemoBlackEngine = blackEngine,
                 gameState = initial,
                 selectedSquare = null,
                 legalMovesForSelection = emptyList(),
@@ -1090,7 +1154,13 @@ class ChessViewModel @JvmOverloads constructor(
             )
         }
         emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START), restartBackgroundMusic = true)
-        launchLiveDemoLoop(clampedLevel, userSide, pattern = null)
+        launchLiveDemoLoop(
+            level = clampedLevel,
+            userSide = userSide,
+            pattern = null,
+            whiteEngine = whiteEngine,
+            blackEngine = blackEngine
+        )
     }
 
     /**
@@ -1100,9 +1170,12 @@ class ChessViewModel @JvmOverloads constructor(
     fun startPatternDemo(
         pattern: DemoPattern,
         userSide: PieceColor = _uiState.value.setupDemoSide,
-        level: Int = _uiState.value.setupDemoLevel
+        level: Int = _uiState.value.setupDemoLevel,
+        whiteEngine: EngineChoice = _uiState.value.setupDemoWhiteEngine,
+        blackEngine: EngineChoice = _uiState.value.setupDemoBlackEngine
     ) {
         cancelEngineJob()
+        EngineLearning.beginNewGame()
         val clampedLevel = level.coerceIn(1, 10)
         val epPlan = if (pattern == DemoPattern.EN_PASSANT) {
             ChessDemoPositions.enPassantDemoPlan(userSide)
@@ -1120,7 +1193,13 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
-                mode = GameMode.Demo(level = clampedLevel, userSide = userSide, pattern = pattern),
+                mode = GameMode.Demo(
+                    level = clampedLevel,
+                    userSide = userSide,
+                    pattern = pattern,
+                    whiteEngine = whiteEngine,
+                    blackEngine = blackEngine
+                ),
                 setupDemoLevel = clampedLevel,
                 setupDemoSide = userSide,
                 gameState = initial,
@@ -1140,7 +1219,13 @@ class ChessViewModel @JvmOverloads constructor(
             )
         }
         emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START), restartBackgroundMusic = true)
-        launchLiveDemoLoop(clampedLevel, userSide, pattern = pattern)
+        launchLiveDemoLoop(
+            level = clampedLevel,
+            userSide = userSide,
+            pattern = pattern,
+            whiteEngine = whiteEngine,
+            blackEngine = blackEngine
+        )
     }
 
     /** Pauses the running computer-vs-computer demo so the user can move pieces manually. */
@@ -1186,7 +1271,13 @@ class ChessViewModel @JvmOverloads constructor(
             )
         }
         emitFeedback(message, null)
-        launchLiveDemoLoop(demoMode.level, demoMode.userSide, demoMode.pattern)
+        launchLiveDemoLoop(
+            level = demoMode.level,
+            userSide = demoMode.userSide,
+            pattern = demoMode.pattern,
+            whiteEngine = demoMode.whiteEngine,
+            blackEngine = demoMode.blackEngine
+        )
     }
 
     fun stopDemo() {
@@ -1741,8 +1832,15 @@ class ChessViewModel @JvmOverloads constructor(
                 _uiState.update { it.copy(isComputerThinking = false) }
                 return@launch
             }
+            val recentPositionKeys = (snapshot.history + snapshot.gameState)
+                .groupingBy { it.positionKey() }
+                .eachCount()
             val chosen = withContext(computeDispatcher) {
-                ChessAi.chooseMove(snapshot.gameState, difficulty)
+                ChessEngines.engineFor(snapshot.defaultEngine).chooseMoveVsComputer(
+                    state = snapshot.gameState,
+                    difficulty = difficulty,
+                    recentPositionKeys = recentPositionKeys
+                )
             }
             if (!isActive || chosen == null) {
                 _uiState.update { it.copy(isComputerThinking = false) }
@@ -1758,7 +1856,13 @@ class ChessViewModel @JvmOverloads constructor(
      * When "Move explanation" is enabled, waits for the explanation to finish speaking plus
      * a 2.5-second gap before the next side moves automatically.
      */
-    private fun launchLiveDemoLoop(level: Int, userSide: PieceColor, pattern: DemoPattern?) {
+    private fun launchLiveDemoLoop(
+        level: Int,
+        userSide: PieceColor,
+        pattern: DemoPattern?,
+        whiteEngine: EngineChoice = EngineChoice.CLASSIC,
+        blackEngine: EngineChoice = EngineChoice.CLASSIC
+    ) {
         val stepDelayMs = demoMoveIntervalOverrideMs ?: ChessAi.demoMoveDelayMsForLevel(level)
         val firstDelayMs = demoMoveIntervalOverrideMs ?: (stepDelayMs * 0.65).toLong().coerceAtLeast(1200L)
 
@@ -1818,7 +1922,10 @@ class ChessViewModel @JvmOverloads constructor(
                             recentPositionKeys = demoPositionCounts.toMap()
                         )
                     } else {
-                        ChessAi.chooseMoveForDemoLevel(
+                        val engine = ChessEngines.engineFor(
+                            if (snapshot.gameState.turn == PieceColor.WHITE) whiteEngine else blackEngine
+                        )
+                        engine.chooseMoveForDemo(
                             state = snapshot.gameState,
                             level = level,
                             recentPositionKeys = demoPositionCounts.toMap()
@@ -1895,6 +2002,9 @@ class ChessViewModel @JvmOverloads constructor(
         val current = _uiState.value
         val previousState = current.gameState
         val nextState = ChessEngine.applyMove(previousState, move)
+        if (current.mode is GameMode.VsComputer || current.mode is GameMode.Demo) {
+            EngineLearning.recordMove(previousState, move, nextState)
+        }
         val updatedHistory = current.history + previousState
         val newlyPinned = ChessEngine.findNewlyPinnedPieces(previousState, nextState, move)
         val shouldExplainMove = current.mode is GameMode.Demo && current.moveExplanationEnabled

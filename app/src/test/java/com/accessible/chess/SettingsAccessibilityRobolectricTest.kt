@@ -832,5 +832,198 @@ class SettingsAccessibilityRobolectricTest {
         audioController.release()
         player.release()
     }
+
+    @Test
+    fun defaultEngineChoiceAndBlunderPatternsPersistWithCapAndNoDecay() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settingsPrefs = context.getSharedPreferences("accessible_chess_settings", Context.MODE_PRIVATE)
+        settingsPrefs.edit().clear().commit()
+
+        val storage = SettingsStorage(context)
+        assertEquals(EngineChoice.CLASSIC, storage.loadDefaultEngineChoice())
+        storage.saveDefaultEngineChoice(EngineChoice.STRONG)
+        assertEquals("strong", settingsPrefs.getString("default_engine_choice", null))
+        assertEquals(EngineChoice.STRONG, SettingsStorage(context).loadDefaultEngineChoice())
+
+        // Clear and re-init EngineLearning mistake memory.
+        val learningPrefs = context.getSharedPreferences("accessible_chess_engine_learning", Context.MODE_PRIVATE)
+        learningPrefs.edit().clear().commit()
+        EngineLearning.init(context)
+        EngineLearning.beginNewGame()
+        assertEquals(0, EngineLearning.storedPatternCount())
+
+        // Record the same static blunder twice: once creates pattern count=1, twice increments count=2.
+        val stalemateBlunderPos = ChessEngine.fromFen("7k/8/5K2/6Q1/8/8/8/8 w - - 0 1")
+        val blunderMove = ChessEngine.legalMovesFrom(stalemateBlunderPos, Square.fromAlgebraic("g5"))
+            .first { it.to == Square.fromAlgebraic("g6") }
+        val afterBlunder = ChessEngine.applyMove(stalemateBlunderPos, blunderMove)
+
+        EngineLearning.recordMove(stalemateBlunderPos, blunderMove, afterBlunder)
+        EngineLearning.recordMove(stalemateBlunderPos, blunderMove, afterBlunder)
+        assertEquals(1, EngineLearning.storedPatternCount())
+
+        // Simulate app restart via EngineLearning.init(context) and beginNewGame() (no rolling window, 0 decay):
+        // Penalty = exact (2 * 25 = 50) + resulting (2 * 15 = 30) = 80.
+        EngineLearning.init(context)
+        EngineLearning.beginNewGame()
+        assertEquals(1, EngineLearning.storedPatternCount())
+        assertEquals(80, EngineLearning.penaltyFor(stalemateBlunderPos, blunderMove))
+
+        // Verify 2000-entry oldest-timestamp eviction cap across reload.
+        val largeArr = org.json.JSONArray()
+        for (i in 0 until 2050) {
+            largeArr.put(
+                org.json.JSONObject().apply {
+                    put("k", "pos_$i|e2e4")
+                    put("r", "res_$i")
+                    put("c", 1.0)
+                    put("t", 1000L + i)
+                }
+            )
+        }
+        learningPrefs.edit().putString("blunder_patterns", largeArr.toString()).commit()
+        EngineLearning.init(context)
+        assertEquals(2000, EngineLearning.storedPatternCount())
+    }
+
+    @Test
+    fun settingsScreenEngineSettingsScreenAndDemoPerSideDropdownsWorkAndMeetAccessibility() {
+        var defaultEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var openedEngineSettings = false
+        var backFromEngineSettings = false
+
+        var screenMode by mutableStateOf("settings") // "settings", "engine", "demo"
+        var whiteEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var blackEngine by mutableStateOf(EngineChoice.CLASSIC)
+
+        composeRule.setContent {
+            when (screenMode) {
+                "settings" -> SettingsScreen(
+                    selectedLanguage = AppLanguage.ENGLISH_US,
+                    selectedEnginePackage = "pkg.tts",
+                    availableEngines = listOf(TtsEngineOption("pkg.tts", "Google TTS")),
+                    selectedVoiceName = "en-us-1",
+                    availableVoices = listOf(TtsVoiceOption("en-us-1", "English US · Voice 1", "en-US", false)),
+                    defaultEngine = defaultEngine,
+                    onSelectLanguage = {},
+                    onSelectEngine = {},
+                    onSelectVoice = {},
+                    onPlaySample = {},
+                    onOpenSoundSettings = {},
+                    onOpenEngineSettings = {
+                        openedEngineSettings = true
+                        screenMode = "engine"
+                    },
+                    onBack = {}
+                )
+                "engine" -> EngineSettingsScreen(
+                    selectedEngine = defaultEngine,
+                    onSelectEngine = { defaultEngine = it },
+                    onBack = {
+                        backFromEngineSettings = true
+                        screenMode = "settings"
+                    }
+                )
+                else -> DemoSetupScreen(
+                    selectedSide = PieceColor.WHITE,
+                    selectedLevel = 5,
+                    selectedWhiteEngine = whiteEngine,
+                    selectedBlackEngine = blackEngine,
+                    onSelectSide = {},
+                    onSelectLevel = {},
+                    onSelectWhiteEngine = { whiteEngine = it },
+                    onSelectBlackEngine = { blackEngine = it },
+                    onStartDemo = {},
+                    onStartPatternDemo = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Settings screen has Chess engine heading & Chess engine settings button before Updates.
+        val engineBtn = composeRule.onNodeWithTag("settings_engine_settings")
+        engineBtn.performScrollTo().assertIsDisplayed()
+        val engineBtnText = engineBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+            ?.map { it.text } ?: emptyList()
+        assertTrue(engineBtnText.contains("Chess engine settings"))
+        assertTrue(engineBtnText.contains("Classic engine"))
+
+        val chessEngineHeadingBounds = composeRule.onNodeWithText("Chess engine").performScrollTo().getUnclippedBoundsInRoot()
+        val updatesHeadingBounds = composeRule.onNodeWithText("Updates").performScrollTo().getUnclippedBoundsInRoot()
+        assertTrue("Chess engine section must appear before Updates", chessEngineHeadingBounds.bottom <= updatesHeadingBounds.top)
+
+        // Open EngineSettingsScreen via tap.
+        engineBtn.performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedEngineSettings)
+
+        // 2. EngineSettingsScreen: help text, Default engine heading, two single-stop Role.RadioButton rows, NO Save/Reset buttons.
+        composeRule.onNodeWithText(
+            "The strong engine searches deeper and remembers positions where it went wrong in earlier games, so it plays a little better each time."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Default engine").assertIsDisplayed()
+        composeRule.onNodeWithText("Save").assertDoesNotExist()
+        composeRule.onNodeWithText("Reset").assertDoesNotExist()
+
+        val classicNode = composeRule.onNodeWithTag("engine_option_classic").fetchSemanticsNode()
+        val strongNode = composeRule.onNodeWithTag("engine_option_strong").fetchSemanticsNode()
+        assertEquals(Role.RadioButton, classicNode.config.getOrNull(SemanticsProperties.Role))
+        assertEquals(Role.RadioButton, strongNode.config.getOrNull(SemanticsProperties.Role))
+        assertEquals("Selected", classicNode.config.getOrNull(SemanticsProperties.StateDescription))
+        assertEquals("Not selected", strongNode.config.getOrNull(SemanticsProperties.StateDescription))
+
+        val engineStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        assertEquals("Classic option must be a single focus stop", 1, engineStops.count { it == "engine_option_classic" })
+        assertEquals("Strong option must be a single focus stop", 1, engineStops.count { it == "engine_option_strong" })
+
+        composeRule.onNodeWithTag("engine_option_strong").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.STRONG, defaultEngine)
+        assertEquals(
+            "Selected",
+            composeRule.onNodeWithTag("engine_option_strong").fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.StateDescription)
+        )
+        assertEquals(
+            "Not selected",
+            composeRule.onNodeWithTag("engine_option_classic").fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.StateDescription)
+        )
+
+        // Back button returns to Settings displaying updated engine name.
+        composeRule.onNodeWithTag("engine_settings_back").performClick()
+        composeRule.waitForIdle()
+        assertTrue(backFromEngineSettings)
+        val updatedBtnText = composeRule.onNodeWithTag("settings_engine_settings").performScrollTo()
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
+        assertTrue(updatedBtnText.contains("Strong engine"))
+
+        // 3. DemoSetupScreen: White engine & Black engine dropdowns between Level and Start game.
+        screenMode = "demo"
+        composeRule.waitForIdle()
+
+        val demoStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val levelIdx = demoStops.indexOf("demo_level_dropdown")
+        val whiteDropIdx = demoStops.indexOf("demo_white_engine_dropdown")
+        val blackDropIdx = demoStops.indexOf("demo_black_engine_dropdown")
+        val startIdx = demoStops.indexOf("demo_start_button")
+        assertTrue("Expected Level, White engine, Black engine, and Start button in demo stops: $demoStops",
+            levelIdx >= 0 && whiteDropIdx > levelIdx && blackDropIdx > whiteDropIdx && startIdx > blackDropIdx)
+
+        composeRule.onNodeWithTag("demo_white_engine_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("demo_white_engine_strong").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.STRONG, whiteEngine)
+        assertEquals(EngineChoice.CLASSIC, blackEngine)
+
+        composeRule.onNodeWithTag("demo_black_engine_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("demo_black_engine_strong").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.STRONG, blackEngine)
+    }
 }
+
 

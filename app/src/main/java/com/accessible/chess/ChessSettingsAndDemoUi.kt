@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +50,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -93,6 +97,7 @@ internal fun SettingsScreen(
     moveExplanationEnabled: Boolean = true,
     moveAndExplanationEnabled: Boolean = true,
     turnAnnouncementEnabled: Boolean = true,
+    defaultEngine: EngineChoice = EngineChoice.CLASSIC,
     isCheckingForUpdates: Boolean = false,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
@@ -100,6 +105,7 @@ internal fun SettingsScreen(
     onSpeechRateChange: (Float) -> Unit = {},
     onPlaySample: () -> Unit,
     onOpenSoundSettings: () -> Unit,
+    onOpenEngineSettings: () -> Unit = {},
     onToggleMoveExplanation: (Boolean) -> Unit = {},
     onToggleMoveAndExplanation: (Boolean) -> Unit = {},
     onToggleTurnAnnouncement: (Boolean) -> Unit = {},
@@ -374,6 +380,67 @@ internal fun SettingsScreen(
                         tag = "settings_turn_announcement_switch",
                         onCheckedChange = onToggleTurnAnnouncement
                     )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Chess engine section opening the dedicated engine selector screen
+                Text(
+                    text = "Chess engine",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Button(
+                    onClick = onOpenEngineSettings,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.Surface,
+                        contentColor = HighContrastPalette.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 62.dp)
+                        .testTag("settings_engine_settings")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SmartToy,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentGold,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Chess engine settings",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = defaultEngine.displayName,
+                                color = HighContrastPalette.TextSecondary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1714,6 +1781,137 @@ private fun CustomSoundOptionItem(
 }
 
 // ============================================================================
+// Chess Engine Settings Screen (Default Engine Selector)
+// ============================================================================
+
+@Composable
+internal fun EngineSettingsScreen(
+    selectedEngine: EngineChoice,
+    onSelectEngine: (EngineChoice) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ScreenBackHeader(
+                    title = "Chess engine",
+                    backTag = "engine_settings_back",
+                    onBack = onBack
+                )
+
+                Text(
+                    text = "The strong engine searches deeper and remembers positions where it went wrong in earlier games, so it plays a little better each time.",
+                    color = HighContrastPalette.TextSecondary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 22.sp
+                )
+
+                Text(
+                    text = "Default engine",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (engine in ChessEngines.all) {
+                        val isSelected = engine.choice == selectedEngine
+                        val borderColor = if (isSelected) {
+                            HighContrastPalette.AccentGold
+                        } else {
+                            HighContrastPalette.Border
+                        }
+                        val containerColor = if (isSelected) {
+                            HighContrastPalette.SurfaceElevated
+                        } else {
+                            HighContrastPalette.Surface
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = containerColor,
+                            border = BorderStroke(if (isSelected) 3.dp else 2.dp, borderColor),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 68.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .testTag("engine_option_${engine.choice.id}")
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelectEngine(engine.choice) }
+                                )
+                                .semantics {
+                                    stateDescription = if (isSelected) "Selected" else "Not selected"
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = null,
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = HighContrastPalette.AccentGold,
+                                        unselectedColor = HighContrastPalette.TextSecondary
+                                    ),
+                                    modifier = Modifier.clearAndSetSemantics {}
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = engine.choice.displayName,
+                                        color = if (isSelected) {
+                                            HighContrastPalette.AccentGold
+                                        } else {
+                                            HighContrastPalette.TextPrimary
+                                        },
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = engine.choice.summary,
+                                        color = HighContrastPalette.TextSecondary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        lineHeight = 20.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
 // Computer vs Computer Demo Setup Screen (Level 1..10 + Ending Demos)
 // ============================================================================
 
@@ -1722,8 +1920,12 @@ internal fun DemoSetupScreen(
     selectedSide: PieceColor,
     selectedLevel: Int,
     selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
+    selectedWhiteEngine: EngineChoice = EngineChoice.CLASSIC,
+    selectedBlackEngine: EngineChoice = EngineChoice.CLASSIC,
     onSelectSide: (PieceColor) -> Unit,
     onSelectLevel: (Int) -> Unit,
+    onSelectWhiteEngine: (EngineChoice) -> Unit = {},
+    onSelectBlackEngine: (EngineChoice) -> Unit = {},
     onStartDemo: () -> Unit,
     onStartPatternDemo: (DemoPattern) -> Unit,
     onBack: () -> Unit
@@ -1798,6 +2000,40 @@ internal fun DemoSetupScreen(
                     },
                     onItemSelected = { id ->
                         id.toIntOrNull()?.let(onSelectLevel)
+                    }
+                )
+
+                AccessibleDropdownSection(
+                    headingText = "White engine",
+                    currentValue = selectedWhiteEngine.displayName,
+                    dropdownTag = "demo_white_engine_dropdown",
+                    items = ChessEngines.all.map { engine ->
+                        DropdownOption(
+                            id = engine.choice.id,
+                            label = engine.choice.displayName,
+                            isSelected = engine.choice == selectedWhiteEngine,
+                            tag = "demo_white_engine_${engine.choice.id}"
+                        )
+                    },
+                    onItemSelected = { id ->
+                        onSelectWhiteEngine(EngineChoice.fromId(id))
+                    }
+                )
+
+                AccessibleDropdownSection(
+                    headingText = "Black engine",
+                    currentValue = selectedBlackEngine.displayName,
+                    dropdownTag = "demo_black_engine_dropdown",
+                    items = ChessEngines.all.map { engine ->
+                        DropdownOption(
+                            id = engine.choice.id,
+                            label = engine.choice.displayName,
+                            isSelected = engine.choice == selectedBlackEngine,
+                            tag = "demo_black_engine_${engine.choice.id}"
+                        )
+                    },
+                    onItemSelected = { id ->
+                        onSelectBlackEngine(EngineChoice.fromId(id))
                     }
                 )
 
