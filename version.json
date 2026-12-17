@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "1.18",
-  "whatsNew": "Moved language, voice, speech rate, and move announcement options onto a dedicated Announcement settings page.\nReorganized Chess engine settings with a Single engine or Dual engine selector and descriptions below each chosen engine.\nMoved the Stockfish licence notice from the main Settings screen into Chess engine settings when Stockfish is selected.\nImproved TalkBack focus order and stopped engine dropdowns from repeating the engine name.",
+  "versionCode": 19,
+  "versionName": "1.19",
+  "whatsNew": "The Stockfish name and description now read in English in every language.\nWhen Stockfish is the computer's engine, turn on Show rating as slider to replace Easy, Medium, and Hard with a rating slider.\nIn Computer vs Computer, each Stockfish side in Dual engine mode can use its own rating from 1320 to 3190, set in Chess engine settings.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
