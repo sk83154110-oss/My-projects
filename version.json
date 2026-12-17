@@ -1,6 +1,6 @@
 {
-  "versionCode": 16,
-  "versionName": "1.16",
-  "whatsNew": "Engine choice now lives in Settings under Chess engine, where you pick a default engine or turn on separate engines for White and Black.\nComputer vs Computer setup now shows only your side and the level, and the engines come from Settings.",
+  "versionCode": 17,
+  "versionName": "1.17",
+  "whatsNew": "New engine option: Stockfish, the strongest engine in the app. Pick it in Settings under Chess engine.\nStockfish is a free engine under the GPLv3 licence.\nThe app download is bigger now, about 100 MB.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
