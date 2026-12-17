@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "1.14",
-  "whatsNew": "Playing as Black in Play vs Computer now flips the board so Black is at the bottom.\nNew Audio ducking switch lowers background music while TalkBack or an announcement speaks and restores it straight after.",
+  "versionCode": 15,
+  "versionName": "1.15",
+  "whatsNew": "New Strong engine can be picked in Settings under Chess engine, and it remembers its past mistakes so it plays better each game.\nComputer vs Computer now lets you choose the engine for White and for Black separately.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
