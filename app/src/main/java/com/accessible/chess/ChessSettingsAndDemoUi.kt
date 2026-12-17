@@ -448,6 +448,14 @@ internal fun SettingsScreen(
                     }
                 }
 
+                Text(
+                    text = ChessStrings.STOCKFISH_LICENCE_LINE,
+                    color = HighContrastPalette.TextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("settings_stockfish_licence")
+                )
+
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // On-demand app update check
@@ -1141,7 +1149,8 @@ private data class DropdownOption(
     val id: String,
     val label: String,
     val isSelected: Boolean,
-    val tag: String
+    val tag: String,
+    val summary: String? = null
 )
 
 @Composable
@@ -1247,16 +1256,37 @@ private fun AccessibleDropdownSection(
                                 .testTag(item.tag)
                                 .semantics { selected = item.isSelected },
                             text = {
-                                Text(
-                                    text = item.label,
-                                    color = if (item.isSelected) {
-                                        HighContrastPalette.AccentGold
-                                    } else {
-                                        HighContrastPalette.TextPrimary
-                                    },
-                                    fontSize = 16.sp,
-                                    fontWeight = if (item.isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
-                                )
+                                if (!item.summary.isNullOrBlank()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = item.label,
+                                            color = if (item.isSelected) {
+                                                HighContrastPalette.AccentGold
+                                            } else {
+                                                HighContrastPalette.TextPrimary
+                                            },
+                                            fontSize = 16.sp,
+                                            fontWeight = if (item.isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = item.summary,
+                                            color = HighContrastPalette.TextSecondary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = item.label,
+                                        color = if (item.isSelected) {
+                                            HighContrastPalette.AccentGold
+                                        } else {
+                                            HighContrastPalette.TextPrimary
+                                        },
+                                        fontSize = 16.sp,
+                                        fontWeight = if (item.isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                    )
+                                }
                             },
                             trailingIcon = if (item.isSelected) {
                                 {
@@ -1846,7 +1876,8 @@ internal fun EngineSettingsScreen(
                             id = engine.choice.id,
                             label = engine.choice.displayName,
                             isSelected = engine.choice == selectedEngine,
-                            tag = "engine_default_${engine.choice.id}"
+                            tag = "engine_default_${engine.choice.id}",
+                            summary = engine.choice.summary
                         )
                     },
                     onItemSelected = { id ->
@@ -1880,7 +1911,8 @@ internal fun EngineSettingsScreen(
                                 id = engine.choice.id,
                                 label = engine.choice.displayName,
                                 isSelected = engine.choice == selectedWhiteEngine,
-                                tag = "engine_white_${engine.choice.id}"
+                                tag = "engine_white_${engine.choice.id}",
+                                summary = engine.choice.summary
                             )
                         },
                         onItemSelected = { id ->
@@ -1898,7 +1930,8 @@ internal fun EngineSettingsScreen(
                                 id = engine.choice.id,
                                 label = engine.choice.displayName,
                                 isSelected = engine.choice == selectedBlackEngine,
-                                tag = "engine_black_${engine.choice.id}"
+                                tag = "engine_black_${engine.choice.id}",
+                                summary = engine.choice.summary
                             )
                         },
                         onItemSelected = { id ->

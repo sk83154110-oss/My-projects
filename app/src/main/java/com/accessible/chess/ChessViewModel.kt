@@ -210,9 +210,11 @@ class ChessViewModel @JvmOverloads constructor(
 
     private var settingsStorage: SettingsStorage? = initialSettingsStorage
     private var engineJob: Job? = null
+    private var warmupJob: Job? = null
     private var hintJob: Job? = null
     private var updateJob: Job? = null
     private var hasRunLaunchUpdateCheck: Boolean = false
+    private var hasAnnouncedStockfishFallback: Boolean = false
     private var nextSpeechCompletionId: Long = 1L
     private val pendingSpeechCompletions = mutableMapOf<Long, CompletableDeferred<Unit>>()
     private val demoPositionCounts = mutableMapOf<String, Int>()
@@ -461,21 +463,25 @@ class ChessViewModel @JvmOverloads constructor(
     fun selectDefaultEngine(choice: EngineChoice) {
         _uiState.update { it.copy(defaultEngine = choice) }
         settingsStorage?.saveDefaultEngineChoice(choice)
+        shutdownStockfishIfUnused()
     }
 
     fun setSeparateEnginesEnabled(enabled: Boolean) {
         _uiState.update { it.copy(separateEnginesEnabled = enabled) }
         settingsStorage?.saveSeparateEnginesEnabled(enabled)
+        shutdownStockfishIfUnused()
     }
 
     fun selectWhiteEngine(choice: EngineChoice) {
         _uiState.update { it.copy(whiteEngineChoice = choice) }
         settingsStorage?.saveWhiteEngineChoice(choice)
+        shutdownStockfishIfUnused()
     }
 
     fun selectBlackEngine(choice: EngineChoice) {
         _uiState.update { it.copy(blackEngineChoice = choice) }
         settingsStorage?.saveBlackEngineChoice(choice)
+        shutdownStockfishIfUnused()
     }
 
     fun effectiveWhiteEngine(): EngineChoice = with(_uiState.value) {
@@ -484,6 +490,36 @@ class ChessViewModel @JvmOverloads constructor(
 
     fun effectiveBlackEngine(): EngineChoice = with(_uiState.value) {
         if (separateEnginesEnabled) blackEngineChoice else defaultEngine
+    }
+
+    private fun isStockfishConfiguredOrActiveInDemo(): Boolean {
+        val state = _uiState.value
+        val configured = if (state.separateEnginesEnabled) {
+            state.whiteEngineChoice == EngineChoice.STOCKFISH ||
+                state.blackEngineChoice == EngineChoice.STOCKFISH
+        } else {
+            state.defaultEngine == EngineChoice.STOCKFISH
+        }
+        val activeDemo = (state.screen == AppScreen.Board) &&
+            (state.mode as? GameMode.Demo)?.let {
+                it.whiteEngine == EngineChoice.STOCKFISH || it.blackEngine == EngineChoice.STOCKFISH
+            } == true
+        return configured || activeDemo
+    }
+
+    private fun shutdownStockfishIfUnused() {
+        if (!isStockfishConfiguredOrActiveInDemo()) {
+            warmupJob?.cancel()
+            warmupJob = null
+            StockfishEngine.shutdown()
+        }
+    }
+
+    private fun warmupStockfishInBackground() {
+        warmupJob?.cancel()
+        warmupJob = viewModelScope.launch(computeDispatcher) {
+            StockfishEngine.ensureStarted()
+        }
     }
 
     fun openSoundSettings() {
@@ -1117,6 +1153,10 @@ class ChessViewModel @JvmOverloads constructor(
         }
         emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START), restartBackgroundMusic = true)
 
+        if (_uiState.value.defaultEngine == EngineChoice.STOCKFISH && humanColor == PieceColor.WHITE) {
+            warmupStockfishInBackground()
+        }
+
         if (humanColor == PieceColor.BLACK) {
             scheduleComputerTurn(difficulty, initialDelayMs = aiDelayMs)
         }
@@ -1168,6 +1208,9 @@ class ChessViewModel @JvmOverloads constructor(
             )
         }
         emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START), restartBackgroundMusic = true)
+        if (whiteEngine == EngineChoice.STOCKFISH || blackEngine == EngineChoice.STOCKFISH) {
+            warmupStockfishInBackground()
+        }
         launchLiveDemoLoop(
             level = clampedLevel,
             userSide = userSide,
@@ -1849,19 +1892,38 @@ class ChessViewModel @JvmOverloads constructor(
             val recentPositionKeys = (snapshot.history + snapshot.gameState)
                 .groupingBy { it.positionKey() }
                 .eachCount()
-            val chosen = withContext(computeDispatcher) {
-                ChessEngines.engineFor(snapshot.defaultEngine).chooseMoveVsComputer(
-                    state = snapshot.gameState,
-                    difficulty = difficulty,
-                    recentPositionKeys = recentPositionKeys
-                )
+            val selection = withContext(computeDispatcher) {
+                val engine = ChessEngines.engineFor(snapshot.defaultEngine)
+                if (engine is StockfishMoveEngine) {
+                    engine.chooseMoveVsComputerWithFallback(
+                        state = snapshot.gameState,
+                        difficulty = difficulty,
+                        recentPositionKeys = recentPositionKeys
+                    )
+                } else {
+                    EngineMoveSelection(
+                        move = engine.chooseMoveVsComputer(
+                            state = snapshot.gameState,
+                            difficulty = difficulty,
+                            recentPositionKeys = recentPositionKeys
+                        ),
+                        usedStockfishFallback = false
+                    )
+                }
             }
+            val chosen = selection.move
             if (!isActive || chosen == null) {
                 _uiState.update { it.copy(isComputerThinking = false) }
                 return@launch
             }
+            val fallbackPrefix = if (selection.usedStockfishFallback && !hasAnnouncedStockfishFallback) {
+                hasAnnouncedStockfishFallback = true
+                ChessStrings.stockfishFallbackAnnouncement(lang)
+            } else {
+                null
+            }
             _uiState.update { it.copy(isComputerThinking = false) }
-            commitMove(chosen)
+            commitMove(chosen, extraAnnouncementPrefix = fallbackPrefix)
         }
     }
 
@@ -1900,6 +1962,7 @@ class ChessViewModel @JvmOverloads constructor(
                 // In the En Passant demo, play the preset setup push (step 0) and en passant capture (step 1),
                 // then continue seamlessly with live AI moves.
                 var extraSuffix: String? = null
+                var fallbackUsedForMove = false
                 val chosen: ChessMove? = run {
                     val epPlan = activeEnPassantDemoPlan
                     if (pattern == DemoPattern.EN_PASSANT && epPlan != null && enPassantDemoStep < 2) {
@@ -1939,11 +2002,21 @@ class ChessViewModel @JvmOverloads constructor(
                         val engine = ChessEngines.engineFor(
                             if (snapshot.gameState.turn == PieceColor.WHITE) whiteEngine else blackEngine
                         )
-                        engine.chooseMoveForDemo(
-                            state = snapshot.gameState,
-                            level = level,
-                            recentPositionKeys = demoPositionCounts.toMap()
-                        )
+                        if (engine is StockfishMoveEngine) {
+                            val result = engine.chooseMoveForDemoWithFallback(
+                                state = snapshot.gameState,
+                                level = level,
+                                recentPositionKeys = demoPositionCounts.toMap()
+                            )
+                            fallbackUsedForMove = result.usedStockfishFallback
+                            result.move
+                        } else {
+                            engine.chooseMoveForDemo(
+                                state = snapshot.gameState,
+                                level = level,
+                                recentPositionKeys = demoPositionCounts.toMap()
+                            )
+                        }
                     }
                 }
 
@@ -1956,7 +2029,17 @@ class ChessViewModel @JvmOverloads constructor(
                     break
                 }
 
-                val (nextState, speechDone) = commitMoveWithSpeechTracking(chosen, extraAnnouncementSuffix = extraSuffix)
+                val fallbackPrefix = if (fallbackUsedForMove && !hasAnnouncedStockfishFallback) {
+                    hasAnnouncedStockfishFallback = true
+                    ChessStrings.stockfishFallbackAnnouncement(lang)
+                } else {
+                    null
+                }
+                val (nextState, speechDone) = commitMoveWithSpeechTracking(
+                    chosen,
+                    extraAnnouncementPrefix = fallbackPrefix,
+                    extraAnnouncementSuffix = extraSuffix
+                )
                 val key = nextState.positionKey()
                 demoPositionCounts[key] = (demoPositionCounts[key] ?: 0) + 1
 
@@ -2003,12 +2086,17 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     /** Commits a validated legal move (human or AI) and speaks + plays distinct sound identically. */
-    private fun commitMove(move: ChessMove, extraAnnouncementSuffix: String? = null): ChessState {
-        return commitMoveWithSpeechTracking(move, extraAnnouncementSuffix).first
+    private fun commitMove(
+        move: ChessMove,
+        extraAnnouncementPrefix: String? = null,
+        extraAnnouncementSuffix: String? = null
+    ): ChessState {
+        return commitMoveWithSpeechTracking(move, extraAnnouncementPrefix, extraAnnouncementSuffix).first
     }
 
     private fun commitMoveWithSpeechTracking(
         move: ChessMove,
+        extraAnnouncementPrefix: String? = null,
         extraAnnouncementSuffix: String? = null
     ): Pair<ChessState, CompletableDeferred<Unit>?> {
         hintJob?.cancel()
@@ -2023,7 +2111,7 @@ class ChessViewModel @JvmOverloads constructor(
         val newlyPinned = ChessEngine.findNewlyPinnedPieces(previousState, nextState, move)
         val shouldExplainMove = current.mode is GameMode.Demo && current.moveExplanationEnabled
 
-        val announcement = if (shouldExplainMove) {
+        val baseMoveSpeech = if (shouldExplainMove) {
             if (current.moveAndExplanationEnabled) {
                 val baseAnnouncement = ChessEngine.formatMoveAnnouncement(
                     move = move,
@@ -2061,6 +2149,10 @@ class ChessViewModel @JvmOverloads constructor(
                 baseAnnouncement
             }
         }
+        val announcement = listOfNotNull(
+            extraAnnouncementPrefix?.takeIf { it.isNotBlank() },
+            baseMoveSpeech.takeIf { it.isNotBlank() }
+        ).joinToString(" ")
 
         val gameEndExplanation = if (nextState.status.isGameOver && current.mode !is GameMode.Puzzles) {
             ChessGameEndExplainer.explainGameEnd(nextState, updatedHistory, lang)
@@ -2190,7 +2282,10 @@ class ChessViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         cancelEngineJob()
+        warmupJob?.cancel()
+        warmupJob = null
         updateJob?.cancel()
+        StockfishEngine.shutdown()
         super.onCleared()
     }
 

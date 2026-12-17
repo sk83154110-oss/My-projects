@@ -1100,4 +1100,25 @@ object ChessStrings {
         AppLanguage.HINDI -> "अपडेट की जांच नहीं हो सकी"
         else -> "Could not check for updates"
     }
+
+    const val STOCKFISH_LICENCE_LINE = "Stockfish 19, GPLv3 licence, stockfishchess.org"
+
+    fun engineName(choice: EngineChoice, lang: AppLanguage): String = when (choice) {
+        EngineChoice.STOCKFISH -> if (lang == AppLanguage.HINDI) "स्टॉकफ़िश" else choice.displayName
+        else -> choice.displayName
+    }
+
+    fun engineSummary(choice: EngineChoice, lang: AppLanguage): String = when (choice) {
+        EngineChoice.STOCKFISH -> if (lang == AppLanguage.HINDI) {
+            "पूरा स्टॉकफ़िश इंजन। ऐप का सबसे मज़बूत इंजन।"
+        } else {
+            choice.summary
+        }
+        else -> choice.summary
+    }
+
+    fun stockfishFallbackAnnouncement(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "इस फ़ोन पर स्टॉकफ़िश उपलब्ध नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"
+        else -> "Stockfish is not available on this phone. Using the strong engine."
+    }
 }

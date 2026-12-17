@@ -1085,6 +1085,98 @@ class SettingsAccessibilityRobolectricTest {
             levelIdx >= 0 && startIdx > levelIdx
         )
     }
+
+    @Test
+    fun stockfishRowAppearsThirdInAllEnginePickersWithNameThenSummaryAndSettingsShowsLicence() {
+        assertEquals("Stockfish", ChessStrings.engineName(EngineChoice.STOCKFISH, AppLanguage.ENGLISH_US))
+        assertEquals("स्टॉकफ़िश", ChessStrings.engineName(EngineChoice.STOCKFISH, AppLanguage.HINDI))
+        assertTrue(ChessStrings.engineSummary(EngineChoice.STOCKFISH, AppLanguage.HINDI).contains("स्टॉकफ़िश"))
+        assertTrue(ChessStrings.stockfishFallbackAnnouncement(AppLanguage.ENGLISH_US).contains("Stockfish"))
+        assertTrue(ChessStrings.stockfishFallbackAnnouncement(AppLanguage.HINDI).contains("स्टॉकफ़िश"))
+
+        var defaultEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var separateEnginesEnabled by mutableStateOf(true)
+        var whiteEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var blackEngine by mutableStateOf(EngineChoice.STRONG)
+        var screenMode by mutableStateOf("settings")
+
+        composeRule.setContent {
+            if (screenMode == "settings") {
+                SettingsScreen(
+                    selectedLanguage = AppLanguage.ENGLISH_US,
+                    selectedEnginePackage = "pkg.tts",
+                    availableEngines = listOf(TtsEngineOption("pkg.tts", "Google TTS")),
+                    selectedVoiceName = "en-us-1",
+                    availableVoices = listOf(TtsVoiceOption("en-us-1", "English US · Voice 1", "en-US", false)),
+                    defaultEngine = defaultEngine,
+                    separateEnginesEnabled = separateEnginesEnabled,
+                    whiteEngineChoice = whiteEngine,
+                    blackEngineChoice = blackEngine,
+                    onSelectLanguage = {},
+                    onSelectEngine = {},
+                    onSelectVoice = {},
+                    onPlaySample = {},
+                    onOpenSoundSettings = {},
+                    onOpenEngineSettings = { screenMode = "engine" },
+                    onBack = {}
+                )
+            } else {
+                EngineSettingsScreen(
+                    selectedEngine = defaultEngine,
+                    separateEnginesEnabled = separateEnginesEnabled,
+                    selectedWhiteEngine = whiteEngine,
+                    selectedBlackEngine = blackEngine,
+                    onSelectEngine = { defaultEngine = it },
+                    onToggleSeparateEngines = { separateEnginesEnabled = it },
+                    onSelectWhiteEngine = { whiteEngine = it },
+                    onSelectBlackEngine = { blackEngine = it },
+                    onBack = { screenMode = "settings" }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Settings shows Stockfish 19 GPLv3 licence line once.
+        composeRule.onNodeWithTag("settings_stockfish_licence").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Stockfish 19, GPLv3 licence, stockfishchess.org").assertIsDisplayed()
+
+        // Open EngineSettingsScreen
+        composeRule.onNodeWithTag("settings_engine_settings").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Verify Default engine picker has Classic, Strong, Stockfish (3rd row), each reading name then summary once.
+        composeRule.onNodeWithTag("engine_default_dropdown").performClick()
+        composeRule.waitForIdle()
+
+        val classicRow = composeRule.onNodeWithTag("engine_default_classic").fetchSemanticsNode()
+        val strongRow = composeRule.onNodeWithTag("engine_default_strong").fetchSemanticsNode()
+        val stockfishRow = composeRule.onNodeWithTag("engine_default_stockfish").fetchSemanticsNode()
+        assertTrue("Row must merge descendants so TalkBack reads name+summary once", stockfishRow.config.isMergingSemanticsOfDescendants)
+        val stockfishTexts = stockfishRow.config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
+        assertEquals(
+            listOf("Stockfish", "The full Stockfish engine. The strongest engine in the app."),
+            stockfishTexts
+        )
+        assertTrue(stockfishRow.boundsInRoot.top >= strongRow.boundsInRoot.bottom)
+        assertTrue(strongRow.boundsInRoot.top >= classicRow.boundsInRoot.bottom)
+
+        composeRule.onNodeWithTag("engine_default_stockfish").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.STOCKFISH, defaultEngine)
+
+        // Verify White and Black engine pickers also include selectable Stockfish 3rd row.
+        composeRule.onNodeWithTag("engine_white_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_stockfish").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.STOCKFISH, whiteEngine)
+
+        composeRule.onNodeWithTag("engine_black_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_black_stockfish").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.STOCKFISH, blackEngine)
+    }
 }
 
 

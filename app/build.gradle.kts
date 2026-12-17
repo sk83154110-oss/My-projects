@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.net.URI
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,8 +17,8 @@ android {
     applicationId = "com.accessible.chess"
     minSdk = 24
     targetSdk = 36
-    versionCode = 16
-    versionName = "1.16"
+    versionCode = 17
+    versionName = "1.17"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -68,6 +69,12 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+    packaging {
+      jniLibs {
+        useLegacyPackaging = true
+        keepDebugSymbols += "**/libstockfish.so"
+      }
+    }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -142,3 +149,38 @@ dependencies {
   // "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
+
+// Official Stockfish 19 Android arm64 build, fetched during the build and packaged as a native library.
+val stockfishTag = "sf_19"
+val stockfishAsset = "stockfish-android-arm64-universal.tar.gz"
+val stockfishUrl = "https://github.com/official-stockfish/Stockfish/releases/download/$stockfishTag/$stockfishAsset"
+val stockfishMember = "stockfish/stockfish-android-arm64-universal"
+
+val stockfishWork = layout.buildDirectory.dir("stockfish")
+val stockfishArchive = stockfishWork.map { it.file(stockfishAsset) }
+
+val downloadStockfish = tasks.register("downloadStockfish") {
+    val archive = stockfishArchive
+    val url = stockfishUrl
+    outputs.file(archive)
+    doLast {
+        val target = archive.get().asFile
+        target.parentFile.mkdirs()
+        URI(url).toURL().openStream().use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+        }
+    }
+}
+
+val stageStockfish = tasks.register<Copy>("stageStockfish") {
+    dependsOn(downloadStockfish)
+    from(tarTree(resources.gzip(stockfishArchive.get().asFile))) {
+        include(stockfishMember)
+        eachFile { path = "libstockfish.so" }
+        includeEmptyDirs = false
+    }
+    into(layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a"))
+}
+
+tasks.named("preBuild") { dependsOn(stageStockfish) }
+

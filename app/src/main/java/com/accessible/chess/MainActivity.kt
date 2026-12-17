@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
         val savedBlackEngine = settingsStorage.loadBlackEngineChoice()
 
         EngineLearning.init(applicationContext)
+        StockfishEngine.init(applicationContext)
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
@@ -577,6 +578,9 @@ class MainActivity : ComponentActivity() {
         }
         if (::audioController.isInitialized) {
             audioController.release()
+        }
+        if (!isChangingConfigurations) {
+            StockfishEngine.shutdown()
         }
     }
 }

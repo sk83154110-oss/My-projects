@@ -1,2 +1,3 @@
-Engine choice now lives in Settings under Chess engine, where you pick a default engine or turn on separate engines for White and Black.
-Computer vs Computer setup now shows only your side and the level, and the engines come from Settings.
+New engine option: Stockfish, the strongest engine in the app. Pick it in Settings under Chess engine.
+Stockfish is a free engine under the GPLv3 licence.
+The app download is bigger now, about 100 MB.

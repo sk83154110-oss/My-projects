@@ -129,6 +129,55 @@ data class ChessState(
     }
 }
 
+/** Converts a [ChessState] into a standard 6-field FEN string. */
+fun ChessState.toFen(): String = buildString(80) {
+    for (rank in 7 downTo 0) {
+        var emptyCount = 0
+        for (file in 0..7) {
+            val p = board[rank * 8 + file]
+            if (p == null) {
+                emptyCount++
+            } else {
+                if (emptyCount > 0) {
+                    append(emptyCount)
+                    emptyCount = 0
+                }
+                val letter = when (p.type) {
+                    PieceType.KING -> 'k'
+                    PieceType.QUEEN -> 'q'
+                    PieceType.ROOK -> 'r'
+                    PieceType.BISHOP -> 'b'
+                    PieceType.KNIGHT -> 'n'
+                    PieceType.PAWN -> 'p'
+                }
+                append(if (p.color == PieceColor.WHITE) letter.uppercaseChar() else letter)
+            }
+        }
+        if (emptyCount > 0) {
+            append(emptyCount)
+        }
+        if (rank > 0) {
+            append('/')
+        }
+    }
+    append(' ')
+    append(if (turn == PieceColor.WHITE) 'w' else 'b')
+    append(' ')
+    val castling = buildString(4) {
+        if (castlingRights.whiteKingSide) append('K')
+        if (castlingRights.whiteQueenSide) append('Q')
+        if (castlingRights.blackKingSide) append('k')
+        if (castlingRights.blackQueenSide) append('q')
+    }
+    append(castling.ifEmpty { "-" })
+    append(' ')
+    append(enPassantTarget?.toAlgebraic() ?: "-")
+    append(' ')
+    append(halfMoveClock)
+    append(' ')
+    append(fullMoveNumber)
+}
+
 // ============================================================================
 // Full Legal Chess Engine (Pure Kotlin, Deterministic, Side-Effect Free)
 // ============================================================================
@@ -281,6 +330,37 @@ object ChessEngine {
             }
         }
         return result
+    }
+
+    /** Matches a 4- or 5-character UCI move (e.g. "e2e4", "e7e8q") against legal moves. */
+    fun findLegalMoveForUci(state: ChessState, uciMove: String?): ChessMove? {
+        if (uciMove == null) return null
+        val trimmed = uciMove.trim().lowercase()
+        if (trimmed.length < 4) return null
+        val from = try {
+            Square.fromAlgebraic(trimmed.substring(0, 2))
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val to = try {
+            Square.fromAlgebraic(trimmed.substring(2, 4))
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val promo = if (trimmed.length >= 5) {
+            when (trimmed[4]) {
+                'q' -> PieceType.QUEEN
+                'r' -> PieceType.ROOK
+                'b' -> PieceType.BISHOP
+                'n' -> PieceType.KNIGHT
+                else -> return null
+            }
+        } else {
+            null
+        }
+        return allLegalMoves(state).firstOrNull { move ->
+            move.from == from && move.to == to && move.promotion == promo
+        }
     }
 
     /** Executes an already-validated legal move and returns the updated immutable game state. */

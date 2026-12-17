@@ -2682,10 +2682,13 @@ class ChessUpgradeTest {
         assertEquals(EngineChoice.CLASSIC, EngineChoice.fromId("classic"))
         assertEquals(EngineChoice.STRONG, EngineChoice.fromId("strong"))
         assertEquals(EngineChoice.STRONG, EngineChoice.fromId(" STRONG "))
+        assertEquals(EngineChoice.STOCKFISH, EngineChoice.fromId("stockfish"))
+        assertEquals(EngineChoice.STOCKFISH, EngineChoice.fromId(" STOCKFISH "))
 
-        assertEquals(listOf(ClassicMoveEngine, StrongMoveEngine), ChessEngines.all)
+        assertEquals(listOf(ClassicMoveEngine, StrongMoveEngine, StockfishMoveEngine), ChessEngines.all)
         assertEquals(ClassicMoveEngine, ChessEngines.engineFor(EngineChoice.CLASSIC))
         assertEquals(StrongMoveEngine, ChessEngines.engineFor(EngineChoice.STRONG))
+        assertEquals(StockfishMoveEngine, ChessEngines.engineFor(EngineChoice.STOCKFISH))
 
         val initial = ChessEngine.initialState()
         ChessAi.resetOpeningHistory()
@@ -2912,6 +2915,270 @@ class ChessUpgradeTest {
             "VsComputer must record moves in EngineLearning rolling window",
             EngineLearning.currentRollingWindow().isNotEmpty()
         )
+    }
+
+    @Test
+    fun chessStateToFenAndFindLegalMoveForUciCoverStandardCastlingPromotionAndEnPassant() {
+        val initial = ChessEngine.initialState()
+        assertEquals(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            initial.toFen()
+        )
+
+        val e2e4 = ChessEngine.findLegalMoveForUci(initial, "e2e4")
+        assertNotNull(e2e4)
+        val afterE4 = ChessEngine.applyMove(initial, e2e4!!)
+        assertEquals(
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+            afterE4.toFen()
+        )
+
+        // Castling UCI e1g1 and promotion UCI e7e8q / e7e8n
+        val castlePos = ChessEngine.fromFen("r3k2r/8/8/8/8/8/8/R3K2R w Kq - 4 12")
+        assertEquals("r3k2r/8/8/8/8/8/8/R3K2R w Kq - 4 12", castlePos.toFen())
+        val castleMove = ChessEngine.findLegalMoveForUci(castlePos, "e1g1")
+        assertNotNull(castleMove)
+        assertTrue(castleMove!!.isCastleKingSide)
+        assertNull(ChessEngine.findLegalMoveForUci(castlePos, "e1c1")) // whiteQueenSide is false
+
+        val promoPos = ChessEngine.fromFen("7k/4P3/8/8/8/8/8/4K3 w - - 0 30")
+        assertEquals("7k/4P3/8/8/8/8/8/4K3 w - - 0 30", promoPos.toFen())
+        val promoQueen = ChessEngine.findLegalMoveForUci(promoPos, "e7e8q")
+        val promoKnight = ChessEngine.findLegalMoveForUci(promoPos, "e7e8n")
+        assertEquals(PieceType.QUEEN, promoQueen?.promotion)
+        assertEquals(PieceType.KNIGHT, promoKnight?.promotion)
+    }
+
+    @Test
+    fun stockfishEngineProtocolTimeoutRestartShutdownAndMoveEngineOptionsAreExact() {
+        class FakeUciSession(
+            private val script: (written: String, responses: ArrayDeque<String?>) -> Unit
+        ) : UciProcessSession {
+            override var isAlive: Boolean = true
+            val writtenLines = mutableListOf<String>()
+            var destroyed = false
+            private val responses = ArrayDeque<String?>()
+
+            override fun writeLine(line: String) {
+                writtenLines.add(line)
+                script(line, responses)
+            }
+
+            override fun readLine(timeoutMs: Long): String? =
+                if (responses.isEmpty()) null else responses.removeFirst()
+
+            override fun destroy() {
+                isAlive = false
+                destroyed = true
+            }
+        }
+
+        val sessions = mutableListOf<FakeUciSession>()
+        try {
+            StockfishEngine.resetForTest(
+                testBinaryPath = "/fake/libstockfish.so",
+                timeoutMs = 50L
+            ) {
+                FakeUciSession { line, q ->
+                    when {
+                        line == "uci" -> {
+                            q.addLast("id name Stockfish 19")
+                            q.addLast("uciok")
+                        }
+                        line == "isready" -> q.addLast("readyok")
+                        line.startsWith("go movetime ") -> {
+                            q.addLast("info depth 12 score cp 25")
+                            if (sessions.size == 1 && writtenLinesCountFor(sessions.first(), "go movetime ") == 1) {
+                                q.addLast("bestmove e2e4 ponder c7c5")
+                            } else {
+                                q.addLast("bestmove e7e8q ponder a1a2")
+                            }
+                        }
+                    }
+                }.also { sessions.add(it) }
+            }
+
+            // 1. Handshake + first move (4 chars)
+            val easyCfg = StockfishMoveEngine.vsComputerUciConfig(AiDifficulty.EASY)
+            assertEquals(300L, easyCfg.second)
+            assertTrue(easyCfg.first.contains("setoption name UCI_LimitStrength value true"))
+            assertTrue(easyCfg.first.contains("setoption name UCI_Elo value 1400"))
+
+            val move1 = StockfishEngine.chooseUciMove(
+                fen = ChessEngine.initialState().toFen(),
+                optionLines = easyCfg.first,
+                moveTimeMs = easyCfg.second
+            )
+            assertEquals("e2e4", move1)
+            assertEquals(1, sessions.size)
+            val s1 = sessions[0]
+            assertTrue(s1.writtenLines.contains("uci"))
+            assertTrue(s1.writtenLines.contains("setoption name Threads value 1"))
+            assertTrue(s1.writtenLines.contains("setoption name Hash value 32"))
+            assertTrue(s1.writtenLines.contains("setoption name Move Overhead value 300"))
+            assertTrue(s1.writtenLines.contains("isready"))
+            assertTrue(s1.writtenLines.contains("go movetime 300"))
+
+            // 2. Same session reused; promotion move (5 chars) + Demo level option check
+            val demoCfg = StockfishMoveEngine.demoUciConfig(6)
+            assertEquals(400L, demoCfg.second)
+            assertTrue(demoCfg.first.contains("setoption name UCI_LimitStrength value false"))
+            assertTrue(demoCfg.first.contains("setoption name Skill Level value 10"))
+
+            val promoMove = StockfishEngine.chooseUciMove(
+                fen = "7k/4P3/8/8/8/8/8/4K3 w - - 0 30",
+                optionLines = demoCfg.first,
+                moveTimeMs = demoCfg.second
+            )
+            assertEquals("e7e8q", promoMove)
+            assertEquals(1, sessions.size)
+
+            // 3. Dead session is restarted cleanly
+            s1.isAlive = false
+            val hardCfg = StockfishMoveEngine.vsComputerUciConfig(AiDifficulty.HARD)
+            assertEquals(1000L, hardCfg.second)
+            assertTrue(hardCfg.first.contains("setoption name UCI_LimitStrength value false"))
+            assertTrue(hardCfg.first.contains("setoption name Skill Level value 20"))
+
+            val medCfg = StockfishMoveEngine.vsComputerUciConfig(AiDifficulty.MEDIUM)
+            assertEquals(600L, medCfg.second)
+            assertTrue(medCfg.first.contains("setoption name UCI_LimitStrength value true"))
+            assertTrue(medCfg.first.contains("setoption name UCI_Elo value 2000"))
+
+            val afterRestart = StockfishEngine.chooseUciMove(
+                fen = "7k/4P3/8/8/8/8/8/4K3 w - - 0 30",
+                optionLines = hardCfg.first,
+                moveTimeMs = hardCfg.second
+            )
+            assertEquals("e7e8q", afterRestart)
+            assertEquals(2, sessions.size)
+            assertTrue(s1.destroyed)
+
+            // 4. shutdown() sends "quit" and destroys
+            StockfishEngine.shutdown()
+            assertTrue(sessions[1].writtenLines.contains("quit"))
+            assertTrue(sessions[1].destroyed)
+            assertFalse(StockfishEngine.isSessionActive())
+
+            // 5. Timeout / missing bestmove triggers StrongChessEngine fallback cleanly
+            StockfishEngine.resetForTest(
+                testBinaryPath = "/fake/libstockfish.so",
+                timeoutMs = 20L
+            ) {
+                FakeUciSession { line, q ->
+                    when (line) {
+                        "uci" -> q.addLast("uciok")
+                        "isready" -> q.addLast("readyok")
+                        // "go movetime ..." intentionally leaves queue empty -> readLine returns null (timeout)
+                    }
+                }
+            }
+            val fallbackSel = StockfishMoveEngine.chooseMoveVsComputerWithFallback(
+                state = ChessEngine.initialState(),
+                difficulty = AiDifficulty.MEDIUM
+            )
+            assertTrue(fallbackSel.usedStockfishFallback)
+            assertNotNull(fallbackSel.move)
+        } finally {
+            StockfishEngine.resetForTest()
+        }
+    }
+
+    private fun writtenLinesCountFor(session: Any, prefix: String): Int {
+        val field = session.javaClass.getDeclaredField("writtenLines")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val lines = field.get(session) as List<String>
+        return lines.count { it.startsWith(prefix) }
+    }
+
+    @Test
+    fun viewModelWarmsUpStockfishAnnouncesFallbackOnceAndShutsDownOnEngineSwitch() = runTest(testDispatcher) {
+        var sessionStartCount = 0
+        var quitCount = 0
+        var failStart = true
+
+        class StubSession : UciProcessSession {
+            override var isAlive: Boolean = true
+            private val queue = ArrayDeque<String?>()
+            override fun writeLine(line: String) {
+                when {
+                    line == "uci" -> queue.addLast("uciok")
+                    line == "isready" -> queue.addLast("readyok")
+                    line == "quit" -> quitCount++
+                    line.startsWith("go movetime ") -> queue.addLast("bestmove e7e5")
+                }
+            }
+            override fun readLine(timeoutMs: Long): String? =
+                if (queue.isEmpty()) null else queue.removeFirst()
+            override fun destroy() {
+                isAlive = false
+            }
+        }
+
+        try {
+            StockfishEngine.resetForTest(
+                testBinaryPath = "/fake/libstockfish.so",
+                timeoutMs = 50L
+            ) {
+                if (failStart) {
+                    null
+                } else {
+                    sessionStartCount++
+                    StubSession()
+                }
+            }
+
+            val vm = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 50L
+            )
+            val emitted = mutableListOf<AudioFeedbackEvent>()
+            val collector = launch { vm.audioEvents.collect { emitted.add(it) } }
+
+            // 1. In Hindi, fallback plays StrongChessEngine move and announces fallback ONCE across multiple moves.
+            vm.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+            vm.selectDefaultEngine(EngineChoice.STOCKFISH)
+            vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY)
+            advanceUntilIdle()
+
+            vm.onSquareTapped(sq("e2"))
+            vm.onSquareTapped(sq("e4"))
+            advanceUntilIdle()
+
+            val firstMoveEvents = emitted.filter { it.speech.contains(ChessStrings.stockfishFallbackAnnouncement(AppLanguage.HINDI)) }
+            assertEquals("Fallback message must be spoken once on first fallback move", 1, firstMoveEvents.size)
+
+            vm.onSquareTapped(sq("d2"))
+            vm.onSquareTapped(sq("d4"))
+            advanceUntilIdle()
+
+            val totalFallbackEvents = emitted.count { it.speech.contains(ChessStrings.stockfishFallbackAnnouncement(AppLanguage.HINDI)) }
+            assertEquals("Fallback message must NOT repeat on subsequent moves", 1, totalFallbackEvents)
+
+            // 2. When Stockfish binary starts, background warmup happens on game start and shutdown sends quit on engine switch.
+            failStart = false
+            val vm2 = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 50L
+            )
+            vm2.selectDefaultEngine(EngineChoice.STOCKFISH)
+            vm2.startVsComputerGame(PieceColor.WHITE, AiDifficulty.HARD)
+            advanceUntilIdle()
+            assertEquals("Background warmup should start Stockfish immediately", 1, sessionStartCount)
+            assertTrue(StockfishEngine.isSessionActive())
+
+            vm2.openEngineSettings()
+            vm2.selectDefaultEngine(EngineChoice.CLASSIC)
+            assertFalse("Switching away from Stockfish must destroy process", StockfishEngine.isSessionActive())
+            assertEquals(1, quitCount)
+
+            collector.cancel()
+        } finally {
+            StockfishEngine.resetForTest()
+        }
     }
 }
 
