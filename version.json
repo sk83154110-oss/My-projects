@@ -1,6 +1,6 @@
 {
-  "versionCode": 17,
-  "versionName": "1.17",
-  "whatsNew": "New engine option: Stockfish, the strongest engine in the app. Pick it in Settings under Chess engine.\nStockfish is a free engine under the GPLv3 licence.\nThe app download is bigger now, about 100 MB.",
+  "versionCode": 18,
+  "versionName": "1.18",
+  "whatsNew": "Moved language, voice, speech rate, and move announcement options onto a dedicated Announcement settings page.\nReorganized Chess engine settings with a Single engine or Dual engine selector and descriptions below each chosen engine.\nMoved the Stockfish licence notice from the main Settings screen into Chess engine settings when Stockfish is selected.\nImproved TalkBack focus order and stopped engine dropdowns from repeating the engine name.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
