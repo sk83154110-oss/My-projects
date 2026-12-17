@@ -1,6 +1,6 @@
 {
-  "versionCode": 15,
-  "versionName": "1.15",
-  "whatsNew": "New Strong engine can be picked in Settings under Chess engine, and it remembers its past mistakes so it plays better each game.\nComputer vs Computer now lets you choose the engine for White and for Black separately.",
+  "versionCode": 16,
+  "versionName": "1.16",
+  "whatsNew": "Engine choice now lives in Settings under Chess engine, where you pick a default engine or turn on separate engines for White and Black.\nComputer vs Computer setup now shows only your side and the level, and the engines come from Settings.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
