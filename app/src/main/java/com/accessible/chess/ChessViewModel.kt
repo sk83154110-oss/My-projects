@@ -28,6 +28,7 @@ sealed interface AppScreen {
     data object DemoSetup : AppScreen
     data object Settings : AppScreen
     data object EngineSettings : AppScreen
+    data object AnnouncementSettings : AppScreen
     data object SoundSettings : AppScreen
     data object BackgroundMusicSettings : AppScreen
     data class SoundPicker(val event: SoundEvent) : AppScreen
@@ -122,6 +123,7 @@ data class ChessUiState(
     val isDemoPaused: Boolean = false,
     val showLeaveConfirmDialog: Boolean = false,
     val returnFocusMode: StartModeKey? = null,
+    val returnFocusToAnnouncementSettings: Boolean = false,
     val gameEndExplanation: String = "",
     val sessionPuzzles: List<ChessPuzzle> = ChessPuzzleRepository.puzzles.take(ChessPuzzleRepository.SESSION_SIZE),
     val puzzleIndex: Int = 0,
@@ -519,6 +521,18 @@ class ChessViewModel @JvmOverloads constructor(
         warmupJob?.cancel()
         warmupJob = viewModelScope.launch(computeDispatcher) {
             StockfishEngine.ensureStarted()
+        }
+    }
+
+    fun openAnnouncementSettings() {
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.AnnouncementSettings,
+                draftSoundChoice = null,
+                playingSoundPreviewKey = null,
+                previewingBgMusicTrackId = null,
+                returnFocusToAnnouncementSettings = false
+            )
         }
     }
 
@@ -990,6 +1004,10 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(returnFocusMode = null) }
     }
 
+    fun consumeAnnouncementReturnFocus() {
+        _uiState.update { it.copy(returnFocusToAnnouncementSettings = false) }
+    }
+
     fun openStartMenu(focusMode: StartModeKey? = null) {
         cancelEngineJob()
         demoWasRunningBeforeLeaveDialog = false
@@ -1014,12 +1032,14 @@ class ChessViewModel @JvmOverloads constructor(
                 isComputerThinking = false,
                 isDemoRunning = false,
                 isDemoPaused = false,
-                returnFocusMode = resolvedFocus
+                returnFocusMode = resolvedFocus,
+                returnFocusToAnnouncementSettings = false
             )
         }
     }
 
     fun openSettings() {
+        val returningFromAnnouncements = _uiState.value.screen == AppScreen.AnnouncementSettings
         cancelEngineJob()
         _uiState.update {
             it.copy(
@@ -1027,6 +1047,7 @@ class ChessViewModel @JvmOverloads constructor(
                 draftSoundChoice = null,
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
+                returnFocusToAnnouncementSettings = returningFromAnnouncements,
                 isComputerThinking = false,
                 isDemoRunning = false,
                 isDemoPaused = false

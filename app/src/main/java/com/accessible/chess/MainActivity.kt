@@ -247,6 +247,9 @@ class MainActivity : ComponentActivity() {
                     onPlaySample = {
                         audioController.playSample()
                     },
+                    onOpenAnnouncementSettings = viewModel::openAnnouncementSettings,
+                    onBackFromAnnouncementSettings = viewModel::openSettings,
+                    onAnnouncementFocusHandled = viewModel::consumeAnnouncementReturnFocus,
                     onOpenSoundSettings = viewModel::openSoundSettings,
                     onBackFromSoundSettings = viewModel::openSettings,
                     onOpenEngineSettings = viewModel::openEngineSettings,

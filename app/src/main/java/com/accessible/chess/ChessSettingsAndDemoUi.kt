@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,7 +66,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -77,62 +82,45 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 // ============================================================================
-// Settings Screen (Language, TTS Engine, Voice, Play Sample, Sounds)
+// Settings Screen (Announcements, Sounds, Chess engine, Updates)
 // ============================================================================
 
 @Composable
 internal fun SettingsScreen(
-    selectedLanguage: AppLanguage,
-    selectedEnginePackage: String?,
-    availableEngines: List<TtsEngineOption>,
-    selectedVoiceName: String?,
-    availableVoices: List<TtsVoiceOption>,
-    speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
-    moveExplanationEnabled: Boolean = true,
-    moveAndExplanationEnabled: Boolean = true,
-    turnAnnouncementEnabled: Boolean = true,
+    selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     defaultEngine: EngineChoice = EngineChoice.CLASSIC,
     separateEnginesEnabled: Boolean = false,
     whiteEngineChoice: EngineChoice = EngineChoice.CLASSIC,
     blackEngineChoice: EngineChoice = EngineChoice.CLASSIC,
     isCheckingForUpdates: Boolean = false,
-    onSelectLanguage: (AppLanguage) -> Unit,
-    onSelectEngine: (String) -> Unit,
-    onSelectVoice: (String) -> Unit,
-    onSpeechRateChange: (Float) -> Unit = {},
-    onPlaySample: () -> Unit,
+    focusAnnouncementSettings: Boolean = false,
+    onAnnouncementFocusHandled: () -> Unit = {},
+    onOpenAnnouncementSettings: () -> Unit = {},
     onOpenSoundSettings: () -> Unit,
     onOpenEngineSettings: () -> Unit = {},
-    onToggleMoveExplanation: (Boolean) -> Unit = {},
-    onToggleMoveAndExplanation: (Boolean) -> Unit = {},
-    onToggleTurnAnnouncement: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
-    val languageEngines = remember(availableEngines, selectedLanguage) {
-        ChessAudioController.filterEnginesForLanguage(availableEngines, selectedLanguage)
+    val announcementButtonFocus = remember { FocusRequester() }
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(focusAnnouncementSettings, windowInfo.isWindowFocused) {
+        if (!focusAnnouncementSettings) return@LaunchedEffect
+        if (!windowInfo.isWindowFocused) return@LaunchedEffect
+        delay(120L)
+        try {
+            announcementButtonFocus.requestFocus()
+        } catch (_: Throwable) {
+        } finally {
+            onAnnouncementFocusHandled()
+        }
     }
-
-    val selectedEngineLabel = languageEngines
-        .firstOrNull { it.packageName == selectedEnginePackage }
-        ?.label
-        ?: languageEngines.firstOrNull()?.label
-        ?: "System default"
-
-    val languageVoices = remember(availableVoices, selectedLanguage) {
-        ChessAudioController.filterVoicesForLanguage(availableVoices, selectedLanguage)
-    }
-
-    val selectedVoiceLabel = languageVoices
-        .firstOrNull { it.name == selectedVoiceName }
-        ?.label
-        ?: languageVoices.firstOrNull()?.label
-        ?: "System default"
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -159,148 +147,56 @@ internal fun SettingsScreen(
                     onBack = onBack
                 )
 
-                // a. Language dropdown
-                AccessibleDropdownSection(
-                    headingText = "Select your language",
-                    currentValue = selectedLanguage.displayLabel,
-                    dropdownTag = "settings_language_dropdown",
-                    items = AppLanguage.entries.map { lang ->
-                        DropdownOption(
-                            id = lang.code,
-                            label = lang.displayLabel,
-                            isSelected = lang == selectedLanguage,
-                            tag = "settings_lang_${lang.code}"
-                        )
-                    },
-                    onItemSelected = { id ->
-                        onSelectLanguage(AppLanguage.fromCode(id))
-                    }
+                // Announcements section opening the dedicated Announcement settings page
+                Text(
+                    text = "Announcements",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.semantics { heading() }
                 )
 
-                // b. TTS engine dropdown (only engines that support the chosen language variant)
-                AccessibleDropdownSection(
-                    headingText = "Select TTS engine",
-                    currentValue = selectedEngineLabel,
-                    dropdownTag = "settings_engine_dropdown",
-                    items = languageEngines.map { engine ->
-                        DropdownOption(
-                            id = engine.packageName,
-                            label = engine.label,
-                            isSelected = engine.packageName == selectedEnginePackage,
-                            tag = "settings_engine_${engine.packageName}"
-                        )
-                    },
-                    emptyPlaceholder = "System default",
-                    onItemSelected = onSelectEngine
-                )
-
-                // c. Voice dropdown (filtered to voices supporting the chosen app language only)
-                AccessibleDropdownSection(
-                    headingText = "Voice",
-                    currentValue = selectedVoiceLabel,
-                    dropdownTag = "settings_voice_dropdown",
-                    items = languageVoices.map { voice ->
-                        DropdownOption(
-                            id = voice.name,
-                            label = voice.label,
-                            isSelected = voice.name == selectedVoiceName,
-                            tag = "settings_voice_${voice.name}"
-                        )
-                    },
-                    emptyPlaceholder = "System default",
-                    onItemSelected = onSelectVoice
-                )
-
-                // d. App-only Speech rate slider directly after Voice and directly before Play sample.
-                // Visual label and value use clearAndSetSemantics {} so TalkBack has only one focus
-                // stop (the slider) and one right swipe from the slider lands directly on Play sample.
-                val normalizedRate = SpeechRateConfig.normalize(speechRate)
-                val speechRateStateDesc = SpeechRateConfig.formatStateDescription(normalizedRate)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = HighContrastPalette.SurfaceElevated,
-                    border = BorderStroke(2.dp, HighContrastPalette.Border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clearAndSetSemantics {},
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Speech rate",
-                                color = HighContrastPalette.AccentGold,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = speechRateStateDesc,
-                                color = HighContrastPalette.TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Slider(
-                            value = normalizedRate,
-                            onValueChange = { raw ->
-                                val snapped = SpeechRateConfig.normalize(raw)
-                                if (snapped != normalizedRate) {
-                                    onSpeechRateChange(snapped)
-                                }
-                            },
-                            valueRange = SpeechRateConfig.MIN_RATE..SpeechRateConfig.MAX_RATE,
-                            steps = SpeechRateConfig.SLIDER_STEPS,
-                            colors = SliderDefaults.colors(
-                                thumbColor = HighContrastPalette.AccentGold,
-                                activeTrackColor = HighContrastPalette.AccentGold,
-                                inactiveTrackColor = HighContrastPalette.Surface,
-                                activeTickColor = HighContrastPalette.Background,
-                                inactiveTickColor = HighContrastPalette.TextSecondary
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_speech_rate_slider")
-                                .semantics {
-                                    contentDescription = "Speech rate"
-                                    stateDescription = speechRateStateDesc
-                                }
-                        )
-                    }
-                }
-
-                // e. Play sample button
                 Button(
-                    onClick = onPlaySample,
-                    shape = RoundedCornerShape(16.dp),
+                    onClick = onOpenAnnouncementSettings,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = HighContrastPalette.AccentGold,
-                        contentColor = HighContrastPalette.Background
+                        containerColor = HighContrastPalette.Surface,
+                        contentColor = HighContrastPalette.TextPrimary
                     ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 58.dp)
-                        .testTag("settings_play_sample")
+                        .heightIn(min = 60.dp)
+                        .focusRequester(announcementButtonFocus)
+                        .focusable()
+                        .testTag("settings_announcement_settings")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Play sample",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentGold,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = "Announcement settings",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -353,33 +249,6 @@ internal fun SettingsScreen(
                             modifier = Modifier.size(24.dp)
                         )
                     }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Move explanation on/off switch for Computer vs Computer mode (default ON)
-                SettingsToggleSwitchRow(
-                    label = "Move explanation",
-                    checked = moveExplanationEnabled,
-                    tag = "settings_move_explanation_switch",
-                    onCheckedChange = onToggleMoveExplanation
-                )
-
-                // Independent switches for Detail announcement and Turn announcement;
-                // hidden without resetting when Move explanation is OFF.
-                if (moveExplanationEnabled) {
-                    SettingsToggleSwitchRow(
-                        label = "Detail announcement",
-                        checked = moveAndExplanationEnabled,
-                        tag = "settings_move_and_explanation_switch",
-                        onCheckedChange = onToggleMoveAndExplanation
-                    )
-                    SettingsToggleSwitchRow(
-                        label = "Turn announcement",
-                        checked = turnAnnouncementEnabled,
-                        tag = "settings_turn_announcement_switch",
-                        onCheckedChange = onToggleTurnAnnouncement
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -448,14 +317,6 @@ internal fun SettingsScreen(
                     }
                 }
 
-                Text(
-                    text = ChessStrings.STOCKFISH_LICENCE_LINE,
-                    color = HighContrastPalette.TextSecondary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.testTag("settings_stockfish_licence")
-                )
-
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // On-demand app update check
@@ -494,6 +355,249 @@ internal fun SettingsScreen(
                         text = if (isCheckingForUpdates) "Checking for updates" else "Check for updates",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Dedicated Announcement Settings Screen
+// (Language, TTS Engine, Voice, Speech Rate, Play Sample, Move/Detail/Turn Switches)
+// ============================================================================
+
+@Composable
+internal fun AnnouncementSettingsScreen(
+    selectedLanguage: AppLanguage,
+    selectedEnginePackage: String?,
+    availableEngines: List<TtsEngineOption>,
+    selectedVoiceName: String?,
+    availableVoices: List<TtsVoiceOption>,
+    speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
+    moveExplanationEnabled: Boolean = true,
+    moveAndExplanationEnabled: Boolean = true,
+    turnAnnouncementEnabled: Boolean = true,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onSelectEngine: (String) -> Unit,
+    onSelectVoice: (String) -> Unit,
+    onSpeechRateChange: (Float) -> Unit = {},
+    onPlaySample: () -> Unit,
+    onToggleMoveExplanation: (Boolean) -> Unit = {},
+    onToggleMoveAndExplanation: (Boolean) -> Unit = {},
+    onToggleTurnAnnouncement: (Boolean) -> Unit = {},
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    val languageEngines = remember(availableEngines, selectedLanguage) {
+        ChessAudioController.filterEnginesForLanguage(availableEngines, selectedLanguage)
+    }
+
+    val selectedEngineLabel = languageEngines
+        .firstOrNull { it.packageName == selectedEnginePackage }
+        ?.label
+        ?: languageEngines.firstOrNull()?.label
+        ?: "System default"
+
+    val languageVoices = remember(availableVoices, selectedLanguage) {
+        ChessAudioController.filterVoicesForLanguage(availableVoices, selectedLanguage)
+    }
+
+    val selectedVoiceLabel = languageVoices
+        .firstOrNull { it.name == selectedVoiceName }
+        ?.label
+        ?: languageVoices.firstOrNull()?.label
+        ?: "System default"
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ScreenBackHeader(
+                    title = "Announcement settings",
+                    backTag = "announcement_settings_back",
+                    onBack = onBack
+                )
+
+                // 1. Language dropdown
+                AccessibleDropdownSection(
+                    headingText = "Select your language",
+                    currentValue = selectedLanguage.displayLabel,
+                    dropdownTag = "settings_language_dropdown",
+                    items = AppLanguage.entries.map { lang ->
+                        DropdownOption(
+                            id = lang.code,
+                            label = lang.displayLabel,
+                            isSelected = lang == selectedLanguage,
+                            tag = "settings_lang_${lang.code}"
+                        )
+                    },
+                    onItemSelected = { id ->
+                        onSelectLanguage(AppLanguage.fromCode(id))
+                    }
+                )
+
+                // 2. TTS engine dropdown
+                AccessibleDropdownSection(
+                    headingText = "Select TTS engine",
+                    currentValue = selectedEngineLabel,
+                    dropdownTag = "settings_engine_dropdown",
+                    items = languageEngines.map { engine ->
+                        DropdownOption(
+                            id = engine.packageName,
+                            label = engine.label,
+                            isSelected = engine.packageName == selectedEnginePackage,
+                            tag = "settings_engine_${engine.packageName}"
+                        )
+                    },
+                    emptyPlaceholder = "System default",
+                    onItemSelected = onSelectEngine
+                )
+
+                // 3. Voice dropdown
+                AccessibleDropdownSection(
+                    headingText = "Voice",
+                    currentValue = selectedVoiceLabel,
+                    dropdownTag = "settings_voice_dropdown",
+                    items = languageVoices.map { voice ->
+                        DropdownOption(
+                            id = voice.name,
+                            label = voice.label,
+                            isSelected = voice.name == selectedVoiceName,
+                            tag = "settings_voice_${voice.name}"
+                        )
+                    },
+                    emptyPlaceholder = "System default",
+                    onItemSelected = onSelectVoice
+                )
+
+                // 4. Speech rate slider directly after Voice and directly before Play sample
+                val normalizedRate = SpeechRateConfig.normalize(speechRate)
+                val speechRateStateDesc = SpeechRateConfig.formatStateDescription(normalizedRate)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.SurfaceElevated,
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clearAndSetSemantics {},
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Speech rate",
+                                color = HighContrastPalette.AccentGold,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = speechRateStateDesc,
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Slider(
+                            value = normalizedRate,
+                            onValueChange = { raw ->
+                                val snapped = SpeechRateConfig.normalize(raw)
+                                if (snapped != normalizedRate) {
+                                    onSpeechRateChange(snapped)
+                                }
+                            },
+                            valueRange = SpeechRateConfig.MIN_RATE..SpeechRateConfig.MAX_RATE,
+                            steps = SpeechRateConfig.SLIDER_STEPS,
+                            colors = SliderDefaults.colors(
+                                thumbColor = HighContrastPalette.AccentGold,
+                                activeTrackColor = HighContrastPalette.AccentGold,
+                                inactiveTrackColor = HighContrastPalette.Surface,
+                                activeTickColor = HighContrastPalette.Background,
+                                inactiveTickColor = HighContrastPalette.TextSecondary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_speech_rate_slider")
+                                .semantics {
+                                    contentDescription = "Speech rate"
+                                    stateDescription = speechRateStateDesc
+                                }
+                        )
+                    }
+                }
+
+                // 5. Play sample button
+                Button(
+                    onClick = onPlaySample,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.AccentGold,
+                        contentColor = HighContrastPalette.Background
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .testTag("settings_play_sample")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Play sample",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                // 6. Move explanation switch
+                SettingsToggleSwitchRow(
+                    label = "Move explanation",
+                    checked = moveExplanationEnabled,
+                    tag = "settings_move_explanation_switch",
+                    onCheckedChange = onToggleMoveExplanation
+                )
+
+                // 7 & 8. Detail announcement and Turn announcement switches (when Move explanation is ON)
+                if (moveExplanationEnabled) {
+                    SettingsToggleSwitchRow(
+                        label = "Detail announcement",
+                        checked = moveAndExplanationEnabled,
+                        tag = "settings_move_and_explanation_switch",
+                        onCheckedChange = onToggleMoveAndExplanation
+                    )
+                    SettingsToggleSwitchRow(
+                        label = "Turn announcement",
+                        checked = turnAnnouncementEnabled,
+                        tag = "settings_turn_announcement_switch",
+                        onCheckedChange = onToggleTurnAnnouncement
                     )
                 }
             }
@@ -1161,8 +1265,7 @@ private fun AccessibleDropdownSection(
     items: List<DropdownOption>,
     onItemSelected: (String) -> Unit,
     emptyPlaceholder: String = "System default",
-    enabled: Boolean = true,
-    buttonContentDescription: String? = null
+    enabled: Boolean = true
 ) {
     var expanded by remember { mutableStateOf(false) }
     if (!enabled && expanded) {
@@ -1196,13 +1299,6 @@ private fun AccessibleDropdownSection(
                     .fillMaxWidth()
                     .heightIn(min = 58.dp)
                     .testTag(dropdownTag)
-                    .then(
-                        if (buttonContentDescription != null) {
-                            Modifier.semantics { contentDescription = buttonContentDescription }
-                        } else {
-                            Modifier
-                        }
-                    )
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1816,7 +1912,7 @@ private fun CustomSoundOptionItem(
 }
 
 // ============================================================================
-// Chess Engine Settings Screen (Default Engine + Separate White/Black Engines)
+// Chess Engine Settings Screen (Mode Dropdown + Single/Dual Engine Pickers)
 // ============================================================================
 
 @Composable
@@ -1825,6 +1921,7 @@ internal fun EngineSettingsScreen(
     separateEnginesEnabled: Boolean,
     selectedWhiteEngine: EngineChoice,
     selectedBlackEngine: EngineChoice,
+    language: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectEngine: (EngineChoice) -> Unit,
     onToggleSeparateEngines: (Boolean) -> Unit,
     onSelectWhiteEngine: (EngineChoice) -> Unit,
@@ -1858,61 +1955,80 @@ internal fun EngineSettingsScreen(
                     onBack = onBack
                 )
 
-                Text(
-                    text = "The strong engine searches deeper and remembers positions where it went wrong in earlier games, so it plays a little better each time.",
-                    color = HighContrastPalette.TextSecondary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 22.sp
-                )
-
                 AccessibleDropdownSection(
-                    headingText = "Default engine",
-                    currentValue = selectedEngine.displayName,
-                    dropdownTag = "engine_default_dropdown",
-                    buttonContentDescription = "Default engine, ${selectedEngine.displayName}",
-                    items = ChessEngines.all.map { engine ->
+                    headingText = "Select default engine",
+                    currentValue = if (separateEnginesEnabled) "Dual engine" else "Single engine",
+                    dropdownTag = "engine_mode_dropdown",
+                    items = listOf(
                         DropdownOption(
-                            id = engine.choice.id,
-                            label = engine.choice.displayName,
-                            isSelected = engine.choice == selectedEngine,
-                            tag = "engine_default_${engine.choice.id}",
-                            summary = engine.choice.summary
+                            id = "dual",
+                            label = "Dual engine",
+                            isSelected = separateEnginesEnabled,
+                            tag = "engine_mode_dual"
+                        ),
+                        DropdownOption(
+                            id = "single",
+                            label = "Single engine",
+                            isSelected = !separateEnginesEnabled,
+                            tag = "engine_mode_single"
                         )
-                    },
+                    ),
                     onItemSelected = { id ->
-                        onSelectEngine(EngineChoice.fromId(id))
+                        onToggleSeparateEngines(id == "dual")
                     }
                 )
 
-                Text(
-                    text = "This engine plays for both sides unless you turn on separate engines below.",
-                    color = HighContrastPalette.TextSecondary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 20.sp
-                )
-
-                SettingsToggleSwitchRow(
-                    label = "Use separate engines for White and Black",
-                    checked = separateEnginesEnabled,
-                    tag = "engine_separate_switch",
-                    onCheckedChange = onToggleSeparateEngines
-                )
-
-                if (separateEnginesEnabled) {
+                if (!separateEnginesEnabled) {
                     AccessibleDropdownSection(
-                        headingText = "White engine",
-                        currentValue = selectedWhiteEngine.displayName,
-                        dropdownTag = "engine_white_dropdown",
-                        buttonContentDescription = "White engine, ${selectedWhiteEngine.displayName}",
+                        headingText = "Select your engine",
+                        currentValue = ChessStrings.engineName(selectedEngine, language),
+                        dropdownTag = "engine_default_dropdown",
                         items = ChessEngines.all.map { engine ->
                             DropdownOption(
                                 id = engine.choice.id,
-                                label = engine.choice.displayName,
+                                label = ChessStrings.engineName(engine.choice, language),
+                                isSelected = engine.choice == selectedEngine,
+                                tag = "engine_default_${engine.choice.id}",
+                                summary = ChessStrings.engineSummary(engine.choice, language)
+                            )
+                        },
+                        onItemSelected = { id ->
+                            onSelectEngine(EngineChoice.fromId(id))
+                        }
+                    )
+
+                    Text(
+                        text = ChessStrings.engineSummary(selectedEngine, language),
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 22.sp,
+                        modifier = Modifier
+                            .testTag("engine_single_description")
+                            .semantics { heading() }
+                    )
+
+                    if (selectedEngine == EngineChoice.STOCKFISH) {
+                        Text(
+                            text = ChessStrings.STOCKFISH_LICENCE_LINE,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("engine_stockfish_licence")
+                        )
+                    }
+                } else {
+                    AccessibleDropdownSection(
+                        headingText = "White engine",
+                        currentValue = ChessStrings.engineName(selectedWhiteEngine, language),
+                        dropdownTag = "engine_white_dropdown",
+                        items = ChessEngines.all.map { engine ->
+                            DropdownOption(
+                                id = engine.choice.id,
+                                label = ChessStrings.engineName(engine.choice, language),
                                 isSelected = engine.choice == selectedWhiteEngine,
                                 tag = "engine_white_${engine.choice.id}",
-                                summary = engine.choice.summary
+                                summary = ChessStrings.engineSummary(engine.choice, language)
                             )
                         },
                         onItemSelected = { id ->
@@ -1920,24 +2036,65 @@ internal fun EngineSettingsScreen(
                         }
                     )
 
+                    Text(
+                        text = ChessStrings.engineSummary(selectedWhiteEngine, language),
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 22.sp,
+                        modifier = Modifier
+                            .testTag("engine_white_description")
+                            .semantics { heading() }
+                    )
+
+                    if (selectedWhiteEngine == EngineChoice.STOCKFISH) {
+                        Text(
+                            text = ChessStrings.STOCKFISH_LICENCE_LINE,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("engine_white_stockfish_licence")
+                        )
+                    }
+
                     AccessibleDropdownSection(
                         headingText = "Black engine",
-                        currentValue = selectedBlackEngine.displayName,
+                        currentValue = ChessStrings.engineName(selectedBlackEngine, language),
                         dropdownTag = "engine_black_dropdown",
-                        buttonContentDescription = "Black engine, ${selectedBlackEngine.displayName}",
                         items = ChessEngines.all.map { engine ->
                             DropdownOption(
                                 id = engine.choice.id,
-                                label = engine.choice.displayName,
+                                label = ChessStrings.engineName(engine.choice, language),
                                 isSelected = engine.choice == selectedBlackEngine,
                                 tag = "engine_black_${engine.choice.id}",
-                                summary = engine.choice.summary
+                                summary = ChessStrings.engineSummary(engine.choice, language)
                             )
                         },
                         onItemSelected = { id ->
                             onSelectBlackEngine(EngineChoice.fromId(id))
                         }
                     )
+
+                    Text(
+                        text = ChessStrings.engineSummary(selectedBlackEngine, language),
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 22.sp,
+                        modifier = Modifier
+                            .testTag("engine_black_description")
+                            .semantics { heading() }
+                    )
+
+                    if (selectedBlackEngine == EngineChoice.STOCKFISH) {
+                        Text(
+                            text = ChessStrings.STOCKFISH_LICENCE_LINE,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("engine_black_stockfish_licence")
+                        )
+                    }
                 }
             }
         }

@@ -1,3 +1,4 @@
-New engine option: Stockfish, the strongest engine in the app. Pick it in Settings under Chess engine.
-Stockfish is a free engine under the GPLv3 licence.
-The app download is bigger now, about 100 MB.
+Moved language, voice, speech rate, and move announcement options onto a dedicated Announcement settings page.
+Reorganized Chess engine settings with a Single engine or Dual engine selector and descriptions below each chosen engine.
+Moved the Stockfish licence notice from the main Settings screen into Chess engine settings when Stockfish is selected.
+Improved TalkBack focus order and stopped engine dropdowns from repeating the engine name.

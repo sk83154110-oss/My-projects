@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -102,30 +103,64 @@ class SettingsAccessibilityRobolectricTest {
         var moveAndExplanation by mutableStateOf(true)
         var turnAnnouncement by mutableStateOf(true)
         var samplePlayedAtRate: Float? = null
+        var onAnnouncementScreen by mutableStateOf(false)
+        var focusAnnouncementButton by mutableStateOf(false)
 
         composeRule.setContent {
-            SettingsScreen(
-                selectedLanguage = AppLanguage.ENGLISH_US,
-                selectedEnginePackage = "pkg.tts",
-                availableEngines = listOf(TtsEngineOption("pkg.tts", "Google TTS")),
-                selectedVoiceName = "en-us-1",
-                availableVoices = listOf(TtsVoiceOption("en-us-1", "English US · Voice 1", "en-US", false)),
-                speechRate = speechRate,
-                moveExplanationEnabled = moveExplanation,
-                moveAndExplanationEnabled = moveAndExplanation,
-                turnAnnouncementEnabled = turnAnnouncement,
-                onSelectLanguage = {},
-                onSelectEngine = {},
-                onSelectVoice = {},
-                onSpeechRateChange = { speechRate = it },
-                onPlaySample = { samplePlayedAtRate = speechRate },
-                onOpenSoundSettings = {},
-                onToggleMoveExplanation = { moveExplanation = it },
-                onToggleMoveAndExplanation = { moveAndExplanation = it },
-                onToggleTurnAnnouncement = { turnAnnouncement = it },
-                onBack = {}
-            )
+            if (!onAnnouncementScreen) {
+                SettingsScreen(
+                    focusAnnouncementSettings = focusAnnouncementButton,
+                    onAnnouncementFocusHandled = { focusAnnouncementButton = false },
+                    onOpenAnnouncementSettings = { onAnnouncementScreen = true },
+                    onOpenSoundSettings = {},
+                    onBack = {}
+                )
+            } else {
+                AnnouncementSettingsScreen(
+                    selectedLanguage = AppLanguage.ENGLISH_US,
+                    selectedEnginePackage = "pkg.tts",
+                    availableEngines = listOf(TtsEngineOption("pkg.tts", "Google TTS")),
+                    selectedVoiceName = "en-us-1",
+                    availableVoices = listOf(TtsVoiceOption("en-us-1", "English US · Voice 1", "en-US", false)),
+                    speechRate = speechRate,
+                    moveExplanationEnabled = moveExplanation,
+                    moveAndExplanationEnabled = moveAndExplanation,
+                    turnAnnouncementEnabled = turnAnnouncement,
+                    onSelectLanguage = {},
+                    onSelectEngine = {},
+                    onSelectVoice = {},
+                    onSpeechRateChange = { speechRate = it },
+                    onPlaySample = { samplePlayedAtRate = speechRate },
+                    onToggleMoveExplanation = { moveExplanation = it },
+                    onToggleMoveAndExplanation = { moveAndExplanation = it },
+                    onToggleTurnAnnouncement = { turnAnnouncement = it },
+                    onBack = {
+                        onAnnouncementScreen = false
+                        focusAnnouncementButton = true
+                    }
+                )
+            }
         }
+        composeRule.waitForIdle()
+
+        // 0. SettingsScreen shows Announcements -> Announcement settings before Sounds -> Sound settings,
+        //    and none of the announcement controls or Stockfish licence line remain directly on SettingsScreen.
+        val settingsStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val annHeadingIdx = settingsStops.indexOf("Announcements")
+        val annBtnIdx = settingsStops.indexOf("settings_announcement_settings")
+        val soundsHeadingIdx = settingsStops.indexOf("Sounds")
+        val soundBtnIdx = settingsStops.indexOf("settings_sound_settings")
+        assertTrue("Expected Announcements before Sounds on SettingsScreen: $settingsStops",
+            annHeadingIdx >= 0 && annBtnIdx == annHeadingIdx + 1 && soundsHeadingIdx > annBtnIdx && soundBtnIdx > soundsHeadingIdx)
+        composeRule.onNodeWithTag("settings_language_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_voice_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_speech_rate_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_play_sample").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_move_explanation_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_stockfish_licence").assertDoesNotExist()
+
+        // Open Announcement settings page.
+        composeRule.onNodeWithTag("settings_announcement_settings").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         // 1. Move delay and old split switches are completely removed.
@@ -136,15 +171,23 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.onNodeWithText("Move announcement").assertDoesNotExist()
         composeRule.onNodeWithText("Move explanation detail").assertDoesNotExist()
 
-        // 2. Verify TalkBack traversal order: Voice dropdown -> Speech rate slider -> Play sample
+        // 2. Verify TalkBack traversal order on AnnouncementSettingsScreen:
+        //    Language -> TTS engine -> Voice -> Speech rate slider -> Play sample -> Move explanation -> Detail -> Turn
         val focusableTags = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val langIdx = focusableTags.indexOf("settings_language_dropdown")
+        val engineIdx = focusableTags.indexOf("settings_engine_dropdown")
         val voiceIdx = focusableTags.indexOf("settings_voice_dropdown")
         val sliderIdx = focusableTags.indexOf("settings_speech_rate_slider")
         val sampleIdx = focusableTags.indexOf("settings_play_sample")
-        assertTrue("Expected Voice, Speech rate slider, and Play sample in TalkBack focus stops: $focusableTags",
-            voiceIdx >= 0 && sliderIdx >= 0 && sampleIdx >= 0)
-        assertEquals("Speech rate slider must come directly after Voice dropdown", voiceIdx + 1, sliderIdx)
-        assertEquals("One right swipe from Speech rate slider must land directly on Play sample", sliderIdx + 1, sampleIdx)
+        val moveExpIdx = focusableTags.indexOf("settings_move_explanation_switch")
+        val detailIdx = focusableTags.indexOf("settings_move_and_explanation_switch")
+        val turnIdx = focusableTags.indexOf("settings_turn_announcement_switch")
+        assertTrue(
+            "Expected full ordered focus stops on AnnouncementSettingsScreen: $focusableTags",
+            langIdx >= 0 && engineIdx > langIdx && voiceIdx > engineIdx &&
+                sliderIdx == voiceIdx + 1 && sampleIdx == sliderIdx + 1 &&
+                moveExpIdx == sampleIdx + 1 && detailIdx == moveExpIdx + 1 && turnIdx == detailIdx + 1
+        )
 
         // 3. Verify Speech rate slider semantics at default 1.0 and after adjusting to 1.4.
         val sliderNode = composeRule.onNodeWithTag("settings_speech_rate_slider")
@@ -198,6 +241,28 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.waitForIdle()
         mergedSwitch.performScrollTo().assertIsOff()
         turnSwitch.performScrollTo().assertIsOn()
+
+        // 5. Back returns to Settings and moves focus back to Announcement settings button.
+        composeRule.onNodeWithTag("announcement_settings_back").performScrollTo().performClick()
+        composeRule.mainClock.advanceTimeBy(200L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_announcement_settings").assertIsFocused()
+
+        // 6. Verify ViewModel opens AnnouncementSettings clearing draft/preview fields and restores focus on return.
+        val vm = ChessViewModel()
+        vm.openSettings()
+        assertEquals(AppScreen.Settings, vm.uiState.value.screen)
+        assertFalse(vm.uiState.value.returnFocusToAnnouncementSettings)
+        vm.openAnnouncementSettings()
+        assertEquals(AppScreen.AnnouncementSettings, vm.uiState.value.screen)
+        assertNull(vm.uiState.value.draftSoundChoice)
+        assertNull(vm.uiState.value.playingSoundPreviewKey)
+        assertNull(vm.uiState.value.previewingBgMusicTrackId)
+        vm.openSettings()
+        assertEquals(AppScreen.Settings, vm.uiState.value.screen)
+        assertTrue(vm.uiState.value.returnFocusToAnnouncementSettings)
+        vm.consumeAnnouncementReturnFocus()
+        assertFalse(vm.uiState.value.returnFocusToAnnouncementSettings)
     }
 
     @Test
@@ -914,6 +979,7 @@ class SettingsAccessibilityRobolectricTest {
         var separateEnginesEnabled by mutableStateOf(false)
         var whiteEngine by mutableStateOf(EngineChoice.CLASSIC)
         var blackEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var engineLanguage by mutableStateOf(AppLanguage.ENGLISH_US)
         var openedEngineSettings = false
         var backFromEngineSettings = false
 
@@ -922,19 +988,13 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.setContent {
             when (screenMode) {
                 "settings" -> SettingsScreen(
-                    selectedLanguage = AppLanguage.ENGLISH_US,
-                    selectedEnginePackage = "pkg.tts",
-                    availableEngines = listOf(TtsEngineOption("pkg.tts", "Google TTS")),
-                    selectedVoiceName = "en-us-1",
-                    availableVoices = listOf(TtsVoiceOption("en-us-1", "English US · Voice 1", "en-US", false)),
+                    selectedLanguage = engineLanguage,
+                    onSelectLanguage = {},
                     defaultEngine = defaultEngine,
                     separateEnginesEnabled = separateEnginesEnabled,
                     whiteEngineChoice = whiteEngine,
                     blackEngineChoice = blackEngine,
-                    onSelectLanguage = {},
-                    onSelectEngine = {},
-                    onSelectVoice = {},
-                    onPlaySample = {},
+                    onOpenAnnouncementSettings = {},
                     onOpenSoundSettings = {},
                     onOpenEngineSettings = {
                         openedEngineSettings = true
@@ -947,6 +1007,7 @@ class SettingsAccessibilityRobolectricTest {
                     separateEnginesEnabled = separateEnginesEnabled,
                     selectedWhiteEngine = whiteEngine,
                     selectedBlackEngine = blackEngine,
+                    language = engineLanguage,
                     onSelectEngine = { defaultEngine = it },
                     onToggleSeparateEngines = { separateEnginesEnabled = it },
                     onSelectWhiteEngine = { whiteEngine = it },
@@ -969,13 +1030,14 @@ class SettingsAccessibilityRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // 1. Settings screen has Chess engine heading & Chess engine settings button before Updates.
+        // 1. Settings screen has Chess engine heading & Chess engine settings button before Updates, no Stockfish licence.
         val engineBtn = composeRule.onNodeWithTag("settings_engine_settings")
         engineBtn.performScrollTo().assertIsDisplayed()
         val engineBtnText = engineBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
             ?.map { it.text } ?: emptyList()
         assertTrue(engineBtnText.contains("Chess engine settings"))
         assertTrue(engineBtnText.contains("Classic engine"))
+        composeRule.onNodeWithTag("settings_stockfish_licence").assertDoesNotExist()
 
         val chessEngineHeadingBounds = composeRule.onNodeWithText("Chess engine").performScrollTo().getUnclippedBoundsInRoot()
         val updatesHeadingBounds = composeRule.onNodeWithText("Updates").performScrollTo().getUnclippedBoundsInRoot()
@@ -986,60 +1048,106 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.waitForIdle()
         assertTrue(openedEngineSettings)
 
-        // 2. EngineSettingsScreen: help text, Default engine dropdown, secondary note, separate switch, NO Save/Reset buttons.
+        // 2. EngineSettingsScreen: old paragraphs, Default engine heading, and separate switch are removed.
         composeRule.onNodeWithText(
             "The strong engine searches deeper and remembers positions where it went wrong in earlier games, so it plays a little better each time."
-        ).assertIsDisplayed()
+        ).assertDoesNotExist()
         composeRule.onNodeWithText(
             "This engine plays for both sides unless you turn on separate engines below."
-        ).assertIsDisplayed()
-        composeRule.onNodeWithText("Default engine").assertIsDisplayed()
+        ).assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_separate_switch").assertDoesNotExist()
+        composeRule.onNodeWithText("Default engine").assertDoesNotExist()
         composeRule.onNodeWithText("Save").assertDoesNotExist()
         composeRule.onNodeWithText("Reset").assertDoesNotExist()
 
-        // When separate switch is OFF, White engine and Black engine dropdowns are completely absent.
+        // Single mode (separateEnginesEnabled == false):
+        composeRule.onNodeWithText("Select default engine").assertIsDisplayed()
+        composeRule.onNodeWithText("Select your engine").assertIsDisplayed()
         composeRule.onNodeWithTag("engine_white_dropdown").assertDoesNotExist()
         composeRule.onNodeWithTag("engine_black_dropdown").assertDoesNotExist()
-        composeRule.onNodeWithText("White engine").assertDoesNotExist()
-        composeRule.onNodeWithText("Black engine").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_stockfish_licence").assertDoesNotExist()
 
+        // Dropdown buttons do not set redundant ContentDescription repeating the engine name.
+        val modeDropNode = composeRule.onNodeWithTag("engine_mode_dropdown").fetchSemanticsNode()
         val defaultDropNode = composeRule.onNodeWithTag("engine_default_dropdown").fetchSemanticsNode()
-        val defaultDesc = defaultDropNode.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") ?: ""
-        assertTrue("Default dropdown TalkBack desc should read heading + selection: $defaultDesc",
-            defaultDesc.contains("Default engine") && defaultDesc.contains("Classic engine"))
+        assertNull("Mode dropdown must not repeat value via contentDescription",
+            modeDropNode.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertNull("Engine dropdown must not repeat engine name via contentDescription",
+            defaultDropNode.config.getOrNull(SemanticsProperties.ContentDescription))
 
-        val separateSwitchNode = composeRule.onNodeWithTag("engine_separate_switch").fetchSemanticsNode()
-        assertEquals(Role.Switch, separateSwitchNode.config.getOrNull(SemanticsProperties.Role))
-        composeRule.onNodeWithTag("engine_separate_switch").assertIsOff()
+        val singleDescNode = composeRule.onNodeWithTag("engine_single_description").fetchSemanticsNode()
+        assertTrue("Single description must be marked as a heading",
+            singleDescNode.config.contains(SemanticsProperties.Heading))
+        assertEquals(
+            listOf(EngineChoice.CLASSIC.summary),
+            singleDescNode.config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
 
         val initialStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
-        assertEquals(1, initialStops.count { it == "engine_default_dropdown" })
-        assertEquals(1, initialStops.count { it == "engine_separate_switch" })
-        assertFalse(initialStops.contains("engine_white_dropdown"))
-        assertFalse(initialStops.contains("engine_black_dropdown"))
+        val modeIdx = initialStops.indexOf("engine_mode_dropdown")
+        val defaultIdx = initialStops.indexOf("engine_default_dropdown")
+        val singleDescIdx = initialStops.indexOf("engine_single_description")
+        assertTrue(
+            "Single mode stops must read mode dropdown -> engine dropdown -> description heading: $initialStops",
+            modeIdx >= 0 && defaultIdx > modeIdx && singleDescIdx == defaultIdx + 1
+        )
 
-        // Change default engine to Strong via dropdown.
+        // Change engine to Strong, then Stockfish -> description updates and Stockfish licence appears only for Stockfish.
         composeRule.onNodeWithTag("engine_default_dropdown").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("engine_default_strong").performClick()
         composeRule.waitForIdle()
         assertEquals(EngineChoice.STRONG, defaultEngine)
+        composeRule.onNodeWithTag("engine_stockfish_licence").assertDoesNotExist()
 
-        // Toggle separate engines ON -> White and Black dropdowns appear below the switch.
-        composeRule.onNodeWithTag("engine_separate_switch").performClick()
+        composeRule.onNodeWithTag("engine_default_dropdown").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_default_stockfish").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.STOCKFISH, defaultEngine)
+        composeRule.onNodeWithTag("engine_stockfish_licence").performScrollTo().assertIsDisplayed()
+
+        // Hindi language localizes engine name and summary in Single mode.
+        engineLanguage = AppLanguage.HINDI
+        composeRule.waitForIdle()
+        val hiBtnText = composeRule.onNodeWithTag("engine_default_dropdown").fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
+        assertTrue("Hindi engine dropdown must display स्टॉकफ़िश: $hiBtnText", hiBtnText.contains("स्टॉकफ़िश"))
+        engineLanguage = AppLanguage.ENGLISH_US
+        composeRule.waitForIdle()
+
+        // Switch mode to Dual engine via "Select default engine" dropdown -> White & Black pickers + descriptions appear.
+        composeRule.onNodeWithTag("engine_mode_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_mode_dual").performClick()
         composeRule.waitForIdle()
         assertTrue(separateEnginesEnabled)
+        composeRule.onNodeWithTag("engine_default_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_single_description").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_stockfish_licence").assertDoesNotExist()
+
+        val whiteDropNode = composeRule.onNodeWithTag("engine_white_dropdown").fetchSemanticsNode()
+        val blackDropNode = composeRule.onNodeWithTag("engine_black_dropdown").fetchSemanticsNode()
+        assertNull(whiteDropNode.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertNull(blackDropNode.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertTrue(composeRule.onNodeWithTag("engine_white_description").fetchSemanticsNode()
+            .config.contains(SemanticsProperties.Heading))
+        assertTrue(composeRule.onNodeWithTag("engine_black_description").fetchSemanticsNode()
+            .config.contains(SemanticsProperties.Heading))
 
         val expandedStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
-        val switchIdx = expandedStops.indexOf("engine_separate_switch")
+        val dualModeIdx = expandedStops.indexOf("engine_mode_dropdown")
         val whiteDropIdx = expandedStops.indexOf("engine_white_dropdown")
+        val whiteDescIdx = expandedStops.indexOf("engine_white_description")
         val blackDropIdx = expandedStops.indexOf("engine_black_dropdown")
+        val blackDescIdx = expandedStops.indexOf("engine_black_description")
         assertTrue(
-            "White and Black dropdowns must follow switch in focus order: $expandedStops",
-            switchIdx >= 0 && whiteDropIdx > switchIdx && blackDropIdx > whiteDropIdx
+            "Dual mode focus order must be mode -> white -> white desc -> black -> black desc: $expandedStops",
+            dualModeIdx >= 0 && whiteDropIdx > dualModeIdx && whiteDescIdx == whiteDropIdx + 1 &&
+                blackDropIdx > whiteDescIdx && blackDescIdx == blackDropIdx + 1
         )
 
-        // Choose Strong for both sides first (same engine on both sides is allowed), then Classic for White.
+        // Choose Strong for both sides first, then Classic for White.
         composeRule.onNodeWithTag("engine_white_dropdown").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("engine_white_strong").performClick()
@@ -1095,7 +1203,7 @@ class SettingsAccessibilityRobolectricTest {
         assertTrue(ChessStrings.stockfishFallbackAnnouncement(AppLanguage.HINDI).contains("स्टॉकफ़िश"))
 
         var defaultEngine by mutableStateOf(EngineChoice.CLASSIC)
-        var separateEnginesEnabled by mutableStateOf(true)
+        var separateEnginesEnabled by mutableStateOf(false)
         var whiteEngine by mutableStateOf(EngineChoice.CLASSIC)
         var blackEngine by mutableStateOf(EngineChoice.STRONG)
         var screenMode by mutableStateOf("settings")
@@ -1103,19 +1211,11 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.setContent {
             if (screenMode == "settings") {
                 SettingsScreen(
-                    selectedLanguage = AppLanguage.ENGLISH_US,
-                    selectedEnginePackage = "pkg.tts",
-                    availableEngines = listOf(TtsEngineOption("pkg.tts", "Google TTS")),
-                    selectedVoiceName = "en-us-1",
-                    availableVoices = listOf(TtsVoiceOption("en-us-1", "English US · Voice 1", "en-US", false)),
                     defaultEngine = defaultEngine,
                     separateEnginesEnabled = separateEnginesEnabled,
                     whiteEngineChoice = whiteEngine,
                     blackEngineChoice = blackEngine,
-                    onSelectLanguage = {},
-                    onSelectEngine = {},
-                    onSelectVoice = {},
-                    onPlaySample = {},
+                    onOpenAnnouncementSettings = {},
                     onOpenSoundSettings = {},
                     onOpenEngineSettings = { screenMode = "engine" },
                     onBack = {}
@@ -1126,6 +1226,7 @@ class SettingsAccessibilityRobolectricTest {
                     separateEnginesEnabled = separateEnginesEnabled,
                     selectedWhiteEngine = whiteEngine,
                     selectedBlackEngine = blackEngine,
+                    language = AppLanguage.ENGLISH_US,
                     onSelectEngine = { defaultEngine = it },
                     onToggleSeparateEngines = { separateEnginesEnabled = it },
                     onSelectWhiteEngine = { whiteEngine = it },
@@ -1136,15 +1237,15 @@ class SettingsAccessibilityRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // Settings shows Stockfish 19 GPLv3 licence line once.
-        composeRule.onNodeWithTag("settings_stockfish_licence").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Stockfish 19, GPLv3 licence, stockfishchess.org").assertIsDisplayed()
+        // Settings must NOT show Stockfish GPLv3 licence line anymore.
+        composeRule.onNodeWithTag("settings_stockfish_licence").assertDoesNotExist()
+        composeRule.onNodeWithText("Stockfish 19, GPLv3 licence, stockfishchess.org").assertDoesNotExist()
 
         // Open EngineSettingsScreen
         composeRule.onNodeWithTag("settings_engine_settings").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Verify Default engine picker has Classic, Strong, Stockfish (3rd row), each reading name then summary once.
+        // Verify Single-mode engine picker has Classic, Strong, Stockfish (3rd row), each reading name+summary once.
         composeRule.onNodeWithTag("engine_default_dropdown").performClick()
         composeRule.waitForIdle()
 
@@ -1152,6 +1253,8 @@ class SettingsAccessibilityRobolectricTest {
         val strongRow = composeRule.onNodeWithTag("engine_default_strong").fetchSemanticsNode()
         val stockfishRow = composeRule.onNodeWithTag("engine_default_stockfish").fetchSemanticsNode()
         assertTrue("Row must merge descendants so TalkBack reads name+summary once", stockfishRow.config.isMergingSemanticsOfDescendants)
+        assertNull("Picker row must not duplicate name via contentDescription",
+            stockfishRow.config.getOrNull(SemanticsProperties.ContentDescription))
         val stockfishTexts = stockfishRow.config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
         assertEquals(
             listOf("Stockfish", "The full Stockfish engine. The strongest engine in the app."),
@@ -1163,19 +1266,35 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.onNodeWithTag("engine_default_stockfish").performClick()
         composeRule.waitForIdle()
         assertEquals(EngineChoice.STOCKFISH, defaultEngine)
+        composeRule.onNodeWithTag("engine_stockfish_licence").performScrollTo().assertIsDisplayed()
+        val singleStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        assertEquals(
+            singleStops.indexOf("engine_single_description") + 1,
+            singleStops.indexOf("engine_stockfish_licence")
+        )
 
-        // Verify White and Black engine pickers also include selectable Stockfish 3rd row.
+        // Switch to Dual engine -> White and Black pickers include Stockfish 3rd row and show licence only under Stockfish.
+        composeRule.onNodeWithTag("engine_mode_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_mode_dual").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_stockfish_licence").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_stockfish_licence").assertDoesNotExist()
+
         composeRule.onNodeWithTag("engine_white_dropdown").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("engine_white_stockfish").performClick()
         composeRule.waitForIdle()
         assertEquals(EngineChoice.STOCKFISH, whiteEngine)
+        composeRule.onNodeWithTag("engine_white_stockfish_licence").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("engine_black_stockfish_licence").assertDoesNotExist()
 
         composeRule.onNodeWithTag("engine_black_dropdown").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("engine_black_stockfish").performClick()
         composeRule.waitForIdle()
         assertEquals(EngineChoice.STOCKFISH, blackEngine)
+        composeRule.onNodeWithTag("engine_black_stockfish_licence").performScrollTo().assertIsDisplayed()
     }
 }
 
