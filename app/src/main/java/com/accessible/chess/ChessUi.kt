@@ -179,8 +179,6 @@ fun AccessibleChessApp(
     onConfirmStartVsComputer: () -> Unit,
     onSelectDemoSide: (PieceColor) -> Unit,
     onSelectDemoLevel: (Int) -> Unit,
-    onSelectDemoWhiteEngine: (EngineChoice) -> Unit = {},
-    onSelectDemoBlackEngine: (EngineChoice) -> Unit = {},
     onConfirmStartDemo: () -> Unit,
     onStartPatternDemo: (DemoPattern) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
@@ -192,6 +190,9 @@ fun AccessibleChessApp(
     onBackFromSoundSettings: () -> Unit = {},
     onOpenEngineSettings: () -> Unit = {},
     onSelectDefaultEngine: (EngineChoice) -> Unit = {},
+    onToggleSeparateEngines: (Boolean) -> Unit = {},
+    onSelectWhiteEngine: (EngineChoice) -> Unit = {},
+    onSelectBlackEngine: (EngineChoice) -> Unit = {},
     onBackFromEngineSettings: () -> Unit = {},
     onOpenBackgroundMusicSettings: () -> Unit = {},
     onToggleBgMusicEnabled: (Boolean) -> Unit = {},
@@ -259,12 +260,8 @@ fun AccessibleChessApp(
             selectedSide = uiState.setupDemoSide,
             selectedLevel = uiState.setupDemoLevel,
             selectedLanguage = uiState.selectedLanguage,
-            selectedWhiteEngine = uiState.setupDemoWhiteEngine,
-            selectedBlackEngine = uiState.setupDemoBlackEngine,
             onSelectSide = onSelectDemoSide,
             onSelectLevel = onSelectDemoLevel,
-            onSelectWhiteEngine = onSelectDemoWhiteEngine,
-            onSelectBlackEngine = onSelectDemoBlackEngine,
             onStartDemo = onConfirmStartDemo,
             onStartPatternDemo = onStartPatternDemo,
             onBack = onBackToStart
@@ -280,6 +277,9 @@ fun AccessibleChessApp(
             moveAndExplanationEnabled = uiState.moveAndExplanationEnabled,
             turnAnnouncementEnabled = uiState.turnAnnouncementEnabled,
             defaultEngine = uiState.defaultEngine,
+            separateEnginesEnabled = uiState.separateEnginesEnabled,
+            whiteEngineChoice = uiState.whiteEngineChoice,
+            blackEngineChoice = uiState.blackEngineChoice,
             isCheckingForUpdates = uiState.isCheckingForUpdates,
             onSelectLanguage = onSelectLanguage,
             onSelectEngine = onSelectEngine,
@@ -296,7 +296,13 @@ fun AccessibleChessApp(
         )
         AppScreen.EngineSettings -> EngineSettingsScreen(
             selectedEngine = uiState.defaultEngine,
+            separateEnginesEnabled = uiState.separateEnginesEnabled,
+            selectedWhiteEngine = uiState.whiteEngineChoice,
+            selectedBlackEngine = uiState.blackEngineChoice,
             onSelectEngine = onSelectDefaultEngine,
+            onToggleSeparateEngines = onToggleSeparateEngines,
+            onSelectWhiteEngine = onSelectWhiteEngine,
+            onSelectBlackEngine = onSelectBlackEngine,
             onBack = onBackFromEngineSettings
         )
         AppScreen.SoundSettings -> SoundSettingsScreen(

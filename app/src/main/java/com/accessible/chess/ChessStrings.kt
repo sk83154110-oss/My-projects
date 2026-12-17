@@ -307,6 +307,35 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString(KEY_DEFAULT_ENGINE_CHOICE, choice.id).apply()
     }
 
+    fun loadSeparateEnginesEnabled(): Boolean =
+        prefs.getBoolean(KEY_SEPARATE_ENGINES, false)
+
+    fun saveSeparateEnginesEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SEPARATE_ENGINES, enabled).apply()
+    }
+
+    fun loadWhiteEngineChoice(): EngineChoice {
+        if (!prefs.contains(KEY_WHITE_ENGINE)) {
+            return loadDefaultEngineChoice()
+        }
+        return EngineChoice.fromId(prefs.getString(KEY_WHITE_ENGINE, null))
+    }
+
+    fun saveWhiteEngineChoice(choice: EngineChoice) {
+        prefs.edit().putString(KEY_WHITE_ENGINE, choice.id).apply()
+    }
+
+    fun loadBlackEngineChoice(): EngineChoice {
+        if (!prefs.contains(KEY_BLACK_ENGINE)) {
+            return loadDefaultEngineChoice()
+        }
+        return EngineChoice.fromId(prefs.getString(KEY_BLACK_ENGINE, null))
+    }
+
+    fun saveBlackEngineChoice(choice: EngineChoice) {
+        prefs.edit().putString(KEY_BLACK_ENGINE, choice.id).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
@@ -324,6 +353,9 @@ class SettingsStorage(context: Context) {
         private const val KEY_BG_MUSIC_TRACKS = "bg_music_tracks"
         private const val KEY_BG_MUSIC_DUCKING = "bg_music_ducking"
         private const val KEY_DEFAULT_ENGINE_CHOICE = "default_engine_choice"
+        private const val KEY_SEPARATE_ENGINES = "separate_engines_enabled"
+        private const val KEY_WHITE_ENGINE = "white_engine_choice"
+        private const val KEY_BLACK_ENGINE = "black_engine_choice"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }

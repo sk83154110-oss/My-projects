@@ -62,6 +62,9 @@ class MainActivity : ComponentActivity() {
         val savedBgMusicTrackId = settingsStorage.loadBackgroundMusicTrackId()
         val savedBgMusicDucking = settingsStorage.loadBackgroundMusicDucking()
         val savedDefaultEngine = settingsStorage.loadDefaultEngineChoice()
+        val savedSeparateEngines = settingsStorage.loadSeparateEnginesEnabled()
+        val savedWhiteEngine = settingsStorage.loadWhiteEngineChoice()
+        val savedBlackEngine = settingsStorage.loadBlackEngineChoice()
 
         EngineLearning.init(applicationContext)
 
@@ -82,6 +85,9 @@ class MainActivity : ComponentActivity() {
             bgMusicSelectedTrackId = savedBgMusicTrackId,
             bgMusicDuckingEnabled = savedBgMusicDucking,
             defaultEngine = savedDefaultEngine,
+            separateEnginesEnabled = savedSeparateEngines,
+            whiteEngineChoice = savedWhiteEngine,
+            blackEngineChoice = savedBlackEngine,
             settingsStorage = settingsStorage
         )
 
@@ -209,8 +215,6 @@ class MainActivity : ComponentActivity() {
                     onConfirmStartVsComputer = viewModel::confirmStartVsComputer,
                     onSelectDemoSide = viewModel::selectSetupDemoSide,
                     onSelectDemoLevel = viewModel::selectSetupDemoLevel,
-                    onSelectDemoWhiteEngine = viewModel::selectSetupDemoWhiteEngine,
-                    onSelectDemoBlackEngine = viewModel::selectSetupDemoBlackEngine,
                     onConfirmStartDemo = viewModel::confirmStartDemo,
                     onStartPatternDemo = { pattern -> viewModel.startPatternDemo(pattern) },
                     onSelectLanguage = { language ->
@@ -248,6 +252,18 @@ class MainActivity : ComponentActivity() {
                     onSelectDefaultEngine = { choice ->
                         settingsStorage.saveDefaultEngineChoice(choice)
                         viewModel.selectDefaultEngine(choice)
+                    },
+                    onToggleSeparateEngines = { enabled ->
+                        settingsStorage.saveSeparateEnginesEnabled(enabled)
+                        viewModel.setSeparateEnginesEnabled(enabled)
+                    },
+                    onSelectWhiteEngine = { choice ->
+                        settingsStorage.saveWhiteEngineChoice(choice)
+                        viewModel.selectWhiteEngine(choice)
+                    },
+                    onSelectBlackEngine = { choice ->
+                        settingsStorage.saveBlackEngineChoice(choice)
+                        viewModel.selectBlackEngine(choice)
                     },
                     onBackFromEngineSettings = viewModel::openSettings,
                     onOpenBackgroundMusicSettings = {

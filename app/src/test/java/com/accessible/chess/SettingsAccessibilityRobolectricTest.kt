@@ -841,9 +841,31 @@ class SettingsAccessibilityRobolectricTest {
 
         val storage = SettingsStorage(context)
         assertEquals(EngineChoice.CLASSIC, storage.loadDefaultEngineChoice())
+        assertFalse(storage.loadSeparateEnginesEnabled())
+
         storage.saveDefaultEngineChoice(EngineChoice.STRONG)
         assertEquals("strong", settingsPrefs.getString("default_engine_choice", null))
         assertEquals(EngineChoice.STRONG, SettingsStorage(context).loadDefaultEngineChoice())
+
+        // When white/black engine keys are absent, they default to loadDefaultEngineChoice().
+        assertEquals(EngineChoice.STRONG, storage.loadWhiteEngineChoice())
+        assertEquals(EngineChoice.STRONG, storage.loadBlackEngineChoice())
+
+        // Unknown stored id falls back to CLASSIC via EngineChoice.fromId.
+        settingsPrefs.edit().putString("white_engine_choice", "unknown_id").commit()
+        assertEquals(EngineChoice.CLASSIC, SettingsStorage(context).loadWhiteEngineChoice())
+
+        // Saving separate toggle and per-side choices persists independently from defaultEngineChoice.
+        storage.saveSeparateEnginesEnabled(true)
+        storage.saveWhiteEngineChoice(EngineChoice.CLASSIC)
+        storage.saveBlackEngineChoice(EngineChoice.STRONG)
+        storage.saveDefaultEngineChoice(EngineChoice.CLASSIC)
+
+        val reloaded = SettingsStorage(context)
+        assertTrue(reloaded.loadSeparateEnginesEnabled())
+        assertEquals(EngineChoice.CLASSIC, reloaded.loadDefaultEngineChoice())
+        assertEquals(EngineChoice.CLASSIC, reloaded.loadWhiteEngineChoice())
+        assertEquals(EngineChoice.STRONG, reloaded.loadBlackEngineChoice())
 
         // Clear and re-init EngineLearning mistake memory.
         val learningPrefs = context.getSharedPreferences("accessible_chess_engine_learning", Context.MODE_PRIVATE)
@@ -887,14 +909,15 @@ class SettingsAccessibilityRobolectricTest {
     }
 
     @Test
-    fun settingsScreenEngineSettingsScreenAndDemoPerSideDropdownsWorkAndMeetAccessibility() {
+    fun settingsScreenEngineSettingsScreenAndDemoSetupMeetV116Accessibility() {
         var defaultEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var separateEnginesEnabled by mutableStateOf(false)
+        var whiteEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var blackEngine by mutableStateOf(EngineChoice.CLASSIC)
         var openedEngineSettings = false
         var backFromEngineSettings = false
 
         var screenMode by mutableStateOf("settings") // "settings", "engine", "demo"
-        var whiteEngine by mutableStateOf(EngineChoice.CLASSIC)
-        var blackEngine by mutableStateOf(EngineChoice.CLASSIC)
 
         composeRule.setContent {
             when (screenMode) {
@@ -905,6 +928,9 @@ class SettingsAccessibilityRobolectricTest {
                     selectedVoiceName = "en-us-1",
                     availableVoices = listOf(TtsVoiceOption("en-us-1", "English US · Voice 1", "en-US", false)),
                     defaultEngine = defaultEngine,
+                    separateEnginesEnabled = separateEnginesEnabled,
+                    whiteEngineChoice = whiteEngine,
+                    blackEngineChoice = blackEngine,
                     onSelectLanguage = {},
                     onSelectEngine = {},
                     onSelectVoice = {},
@@ -918,7 +944,13 @@ class SettingsAccessibilityRobolectricTest {
                 )
                 "engine" -> EngineSettingsScreen(
                     selectedEngine = defaultEngine,
+                    separateEnginesEnabled = separateEnginesEnabled,
+                    selectedWhiteEngine = whiteEngine,
+                    selectedBlackEngine = blackEngine,
                     onSelectEngine = { defaultEngine = it },
+                    onToggleSeparateEngines = { separateEnginesEnabled = it },
+                    onSelectWhiteEngine = { whiteEngine = it },
+                    onSelectBlackEngine = { blackEngine = it },
                     onBack = {
                         backFromEngineSettings = true
                         screenMode = "settings"
@@ -927,12 +959,8 @@ class SettingsAccessibilityRobolectricTest {
                 else -> DemoSetupScreen(
                     selectedSide = PieceColor.WHITE,
                     selectedLevel = 5,
-                    selectedWhiteEngine = whiteEngine,
-                    selectedBlackEngine = blackEngine,
                     onSelectSide = {},
                     onSelectLevel = {},
-                    onSelectWhiteEngine = { whiteEngine = it },
-                    onSelectBlackEngine = { blackEngine = it },
                     onStartDemo = {},
                     onStartPatternDemo = {},
                     onBack = {}
@@ -958,71 +986,104 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.waitForIdle()
         assertTrue(openedEngineSettings)
 
-        // 2. EngineSettingsScreen: help text, Default engine heading, two single-stop Role.RadioButton rows, NO Save/Reset buttons.
+        // 2. EngineSettingsScreen: help text, Default engine dropdown, secondary note, separate switch, NO Save/Reset buttons.
         composeRule.onNodeWithText(
             "The strong engine searches deeper and remembers positions where it went wrong in earlier games, so it plays a little better each time."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "This engine plays for both sides unless you turn on separate engines below."
         ).assertIsDisplayed()
         composeRule.onNodeWithText("Default engine").assertIsDisplayed()
         composeRule.onNodeWithText("Save").assertDoesNotExist()
         composeRule.onNodeWithText("Reset").assertDoesNotExist()
 
-        val classicNode = composeRule.onNodeWithTag("engine_option_classic").fetchSemanticsNode()
-        val strongNode = composeRule.onNodeWithTag("engine_option_strong").fetchSemanticsNode()
-        assertEquals(Role.RadioButton, classicNode.config.getOrNull(SemanticsProperties.Role))
-        assertEquals(Role.RadioButton, strongNode.config.getOrNull(SemanticsProperties.Role))
-        assertEquals("Selected", classicNode.config.getOrNull(SemanticsProperties.StateDescription))
-        assertEquals("Not selected", strongNode.config.getOrNull(SemanticsProperties.StateDescription))
+        // When separate switch is OFF, White engine and Black engine dropdowns are completely absent.
+        composeRule.onNodeWithTag("engine_white_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithText("White engine").assertDoesNotExist()
+        composeRule.onNodeWithText("Black engine").assertDoesNotExist()
 
-        val engineStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
-        assertEquals("Classic option must be a single focus stop", 1, engineStops.count { it == "engine_option_classic" })
-        assertEquals("Strong option must be a single focus stop", 1, engineStops.count { it == "engine_option_strong" })
+        val defaultDropNode = composeRule.onNodeWithTag("engine_default_dropdown").fetchSemanticsNode()
+        val defaultDesc = defaultDropNode.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") ?: ""
+        assertTrue("Default dropdown TalkBack desc should read heading + selection: $defaultDesc",
+            defaultDesc.contains("Default engine") && defaultDesc.contains("Classic engine"))
 
-        composeRule.onNodeWithTag("engine_option_strong").performClick()
+        val separateSwitchNode = composeRule.onNodeWithTag("engine_separate_switch").fetchSemanticsNode()
+        assertEquals(Role.Switch, separateSwitchNode.config.getOrNull(SemanticsProperties.Role))
+        composeRule.onNodeWithTag("engine_separate_switch").assertIsOff()
+
+        val initialStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        assertEquals(1, initialStops.count { it == "engine_default_dropdown" })
+        assertEquals(1, initialStops.count { it == "engine_separate_switch" })
+        assertFalse(initialStops.contains("engine_white_dropdown"))
+        assertFalse(initialStops.contains("engine_black_dropdown"))
+
+        // Change default engine to Strong via dropdown.
+        composeRule.onNodeWithTag("engine_default_dropdown").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_default_strong").performClick()
         composeRule.waitForIdle()
         assertEquals(EngineChoice.STRONG, defaultEngine)
-        assertEquals(
-            "Selected",
-            composeRule.onNodeWithTag("engine_option_strong").fetchSemanticsNode()
-                .config.getOrNull(SemanticsProperties.StateDescription)
-        )
-        assertEquals(
-            "Not selected",
-            composeRule.onNodeWithTag("engine_option_classic").fetchSemanticsNode()
-                .config.getOrNull(SemanticsProperties.StateDescription)
+
+        // Toggle separate engines ON -> White and Black dropdowns appear below the switch.
+        composeRule.onNodeWithTag("engine_separate_switch").performClick()
+        composeRule.waitForIdle()
+        assertTrue(separateEnginesEnabled)
+
+        val expandedStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val switchIdx = expandedStops.indexOf("engine_separate_switch")
+        val whiteDropIdx = expandedStops.indexOf("engine_white_dropdown")
+        val blackDropIdx = expandedStops.indexOf("engine_black_dropdown")
+        assertTrue(
+            "White and Black dropdowns must follow switch in focus order: $expandedStops",
+            switchIdx >= 0 && whiteDropIdx > switchIdx && blackDropIdx > whiteDropIdx
         )
 
-        // Back button returns to Settings displaying updated engine name.
-        composeRule.onNodeWithTag("engine_settings_back").performClick()
+        // Choose Strong for both sides first (same engine on both sides is allowed), then Classic for White.
+        composeRule.onNodeWithTag("engine_white_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_strong").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_black_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_black_strong").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.STRONG, whiteEngine)
+        assertEquals(EngineChoice.STRONG, blackEngine)
+
+        composeRule.onNodeWithTag("engine_white_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_classic").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.CLASSIC, whiteEngine)
+
+        // Back button returns to Settings displaying per-side summary subtitle.
+        composeRule.onNodeWithTag("engine_settings_back").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(backFromEngineSettings)
         val updatedBtnText = composeRule.onNodeWithTag("settings_engine_settings").performScrollTo()
             .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
-        assertTrue(updatedBtnText.contains("Strong engine"))
+        assertTrue(
+            "Settings button must show White & Black engines when separate mode is on: $updatedBtnText",
+            updatedBtnText.contains("White: Classic engine, Black: Strong engine")
+        )
 
-        // 3. DemoSetupScreen: White engine & Black engine dropdowns between Level and Start game.
+        // 3. DemoSetupScreen: NO per-side engine dropdowns; keeps side, level, Start game, patterns.
         screenMode = "demo"
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("demo_white_engine_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithTag("demo_black_engine_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithText("White engine").assertDoesNotExist()
+        composeRule.onNodeWithText("Black engine").assertDoesNotExist()
+
         val demoStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         val levelIdx = demoStops.indexOf("demo_level_dropdown")
-        val whiteDropIdx = demoStops.indexOf("demo_white_engine_dropdown")
-        val blackDropIdx = demoStops.indexOf("demo_black_engine_dropdown")
         val startIdx = demoStops.indexOf("demo_start_button")
-        assertTrue("Expected Level, White engine, Black engine, and Start button in demo stops: $demoStops",
-            levelIdx >= 0 && whiteDropIdx > levelIdx && blackDropIdx > whiteDropIdx && startIdx > blackDropIdx)
-
-        composeRule.onNodeWithTag("demo_white_engine_dropdown").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("demo_white_engine_strong").performClick()
-        composeRule.waitForIdle()
-        assertEquals(EngineChoice.STRONG, whiteEngine)
-        assertEquals(EngineChoice.CLASSIC, blackEngine)
-
-        composeRule.onNodeWithTag("demo_black_engine_dropdown").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("demo_black_engine_strong").performClick()
-        composeRule.waitForIdle()
-        assertEquals(EngineChoice.STRONG, blackEngine)
+        assertTrue(
+            "Expected Level and Start button in demo stops: $demoStops",
+            levelIdx >= 0 && startIdx > levelIdx
+        )
     }
 }
 

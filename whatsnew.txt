@@ -1,2 +1,2 @@
-New Strong engine can be picked in Settings under Chess engine, and it remembers its past mistakes so it plays better each game.
-Computer vs Computer now lets you choose the engine for White and for Black separately.
+Engine choice now lives in Settings under Chess engine, where you pick a default engine or turn on separate engines for White and Black.
+Computer vs Computer setup now shows only your side and the level, and the engines come from Settings.

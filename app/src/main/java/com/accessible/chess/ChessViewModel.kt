@@ -86,8 +86,9 @@ data class ChessUiState(
     val setupDemoSide: PieceColor = PieceColor.WHITE,
     val setupDemoLevel: Int = 1,
     val defaultEngine: EngineChoice = EngineChoice.CLASSIC,
-    val setupDemoWhiteEngine: EngineChoice = EngineChoice.CLASSIC,
-    val setupDemoBlackEngine: EngineChoice = EngineChoice.CLASSIC,
+    val separateEnginesEnabled: Boolean = false,
+    val whiteEngineChoice: EngineChoice = EngineChoice.CLASSIC,
+    val blackEngineChoice: EngineChoice = EngineChoice.CLASSIC,
     val selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     val selectedEnginePackage: String? = null,
     val availableEngines: List<TtsEngineOption> = emptyList(),
@@ -334,6 +335,9 @@ class ChessViewModel @JvmOverloads constructor(
         bgMusicSelectedTrackId: String? = null,
         bgMusicDuckingEnabled: Boolean = true,
         defaultEngine: EngineChoice = EngineChoice.CLASSIC,
+        separateEnginesEnabled: Boolean = false,
+        whiteEngineChoice: EngineChoice = EngineChoice.CLASSIC,
+        blackEngineChoice: EngineChoice = EngineChoice.CLASSIC,
         settingsStorage: SettingsStorage? = this.settingsStorage
     ) {
         this.settingsStorage = settingsStorage
@@ -364,8 +368,9 @@ class ChessViewModel @JvmOverloads constructor(
                 selectedEnginePackage = enginePackage,
                 selectedVoiceName = voiceName,
                 defaultEngine = defaultEngine,
-                setupDemoWhiteEngine = defaultEngine,
-                setupDemoBlackEngine = defaultEngine,
+                separateEnginesEnabled = separateEnginesEnabled,
+                whiteEngineChoice = whiteEngineChoice,
+                blackEngineChoice = blackEngineChoice,
                 soundChoices = normalizedChoices,
                 soundEnabled = normalizedEnabled,
                 customSounds = normalizedCustom,
@@ -456,6 +461,29 @@ class ChessViewModel @JvmOverloads constructor(
     fun selectDefaultEngine(choice: EngineChoice) {
         _uiState.update { it.copy(defaultEngine = choice) }
         settingsStorage?.saveDefaultEngineChoice(choice)
+    }
+
+    fun setSeparateEnginesEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(separateEnginesEnabled = enabled) }
+        settingsStorage?.saveSeparateEnginesEnabled(enabled)
+    }
+
+    fun selectWhiteEngine(choice: EngineChoice) {
+        _uiState.update { it.copy(whiteEngineChoice = choice) }
+        settingsStorage?.saveWhiteEngineChoice(choice)
+    }
+
+    fun selectBlackEngine(choice: EngineChoice) {
+        _uiState.update { it.copy(blackEngineChoice = choice) }
+        settingsStorage?.saveBlackEngineChoice(choice)
+    }
+
+    fun effectiveWhiteEngine(): EngineChoice = with(_uiState.value) {
+        if (separateEnginesEnabled) whiteEngineChoice else defaultEngine
+    }
+
+    fun effectiveBlackEngine(): EngineChoice = with(_uiState.value) {
+        if (separateEnginesEnabled) blackEngineChoice else defaultEngine
     }
 
     fun openSoundSettings() {
@@ -989,8 +1017,6 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 screen = AppScreen.DemoSetup,
-                setupDemoWhiteEngine = it.defaultEngine,
-                setupDemoBlackEngine = it.defaultEngine,
                 showLeaveConfirmDialog = false,
                 returnFocusMode = null,
                 isComputerThinking = false,
@@ -1020,14 +1046,6 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(setupDemoLevel = level.coerceIn(1, 10)) }
     }
 
-    fun selectSetupDemoWhiteEngine(choice: EngineChoice) {
-        _uiState.update { it.copy(setupDemoWhiteEngine = choice) }
-    }
-
-    fun selectSetupDemoBlackEngine(choice: EngineChoice) {
-        _uiState.update { it.copy(setupDemoBlackEngine = choice) }
-    }
-
     fun confirmStartVsComputer() {
         val cur = _uiState.value
         startVsComputerGame(cur.setupHumanColor, cur.setupDifficulty)
@@ -1037,9 +1055,7 @@ class ChessViewModel @JvmOverloads constructor(
         val cur = _uiState.value
         startComputerDemo(
             level = cur.setupDemoLevel,
-            userSide = cur.setupDemoSide,
-            whiteEngine = cur.setupDemoWhiteEngine,
-            blackEngine = cur.setupDemoBlackEngine
+            userSide = cur.setupDemoSide
         )
     }
 
@@ -1106,18 +1122,18 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Starts an unscripted live AI-vs-AI demo game at [level] with the user's chosen [userSide] and per-side engines. */
+    /** Starts an unscripted live AI-vs-AI demo game at [level] with the user's chosen [userSide] using the configured engines. */
     fun startComputerDemo(
         level: Int = _uiState.value.setupDemoLevel,
-        userSide: PieceColor = _uiState.value.setupDemoSide,
-        whiteEngine: EngineChoice = _uiState.value.setupDemoWhiteEngine,
-        blackEngine: EngineChoice = _uiState.value.setupDemoBlackEngine
+        userSide: PieceColor = _uiState.value.setupDemoSide
     ) {
         cancelEngineJob()
         EngineLearning.beginNewGame()
         activeEnPassantDemoPlan = null
         enPassantDemoStep = 0
         val clampedLevel = level.coerceIn(1, 10)
+        val whiteEngine = effectiveWhiteEngine()
+        val blackEngine = effectiveBlackEngine()
         val initial = ChessEngine.initialState()
         demoPositionCounts.clear()
         demoPositionCounts[initial.positionKey()] = 1
@@ -1135,8 +1151,6 @@ class ChessViewModel @JvmOverloads constructor(
                 ),
                 setupDemoLevel = clampedLevel,
                 setupDemoSide = userSide,
-                setupDemoWhiteEngine = whiteEngine,
-                setupDemoBlackEngine = blackEngine,
                 gameState = initial,
                 selectedSquare = null,
                 legalMovesForSelection = emptyList(),
@@ -1170,13 +1184,13 @@ class ChessViewModel @JvmOverloads constructor(
     fun startPatternDemo(
         pattern: DemoPattern,
         userSide: PieceColor = _uiState.value.setupDemoSide,
-        level: Int = _uiState.value.setupDemoLevel,
-        whiteEngine: EngineChoice = _uiState.value.setupDemoWhiteEngine,
-        blackEngine: EngineChoice = _uiState.value.setupDemoBlackEngine
+        level: Int = _uiState.value.setupDemoLevel
     ) {
         cancelEngineJob()
         EngineLearning.beginNewGame()
         val clampedLevel = level.coerceIn(1, 10)
+        val whiteEngine = effectiveWhiteEngine()
+        val blackEngine = effectiveBlackEngine()
         val epPlan = if (pattern == DemoPattern.EN_PASSANT) {
             ChessDemoPositions.enPassantDemoPlan(userSide)
         } else {

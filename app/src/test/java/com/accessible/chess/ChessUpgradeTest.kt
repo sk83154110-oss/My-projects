@@ -2832,25 +2832,54 @@ class ChessUpgradeTest {
     fun viewModelWiresDefaultEnginePerSideDemoEnginesAndMistakeMemory() = runTest(testDispatcher) {
         val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
         assertEquals(EngineChoice.CLASSIC, vm.uiState.value.defaultEngine)
+        assertFalse(vm.uiState.value.separateEnginesEnabled)
+        assertEquals(EngineChoice.CLASSIC, vm.uiState.value.whiteEngineChoice)
+        assertEquals(EngineChoice.CLASSIC, vm.uiState.value.blackEngineChoice)
 
         vm.openEngineSettings()
         assertEquals(AppScreen.EngineSettings, vm.uiState.value.screen)
 
+        // Changing Default engine updates both effective sides when separate engines is OFF,
+        // without overwriting stored per-side choices.
         vm.selectDefaultEngine(EngineChoice.STRONG)
         assertEquals(EngineChoice.STRONG, vm.uiState.value.defaultEngine)
+        assertEquals(EngineChoice.STRONG, vm.effectiveWhiteEngine())
+        assertEquals(EngineChoice.STRONG, vm.effectiveBlackEngine())
+        assertEquals(EngineChoice.CLASSIC, vm.uiState.value.whiteEngineChoice)
+        assertEquals(EngineChoice.CLASSIC, vm.uiState.value.blackEngineChoice)
 
-        // Opening Demo setup initializes White and Black engines from defaultEngine.
+        // Turning separate engines ON and configuring White=Classic, Black=Strong.
+        vm.setSeparateEnginesEnabled(true)
+        vm.selectWhiteEngine(EngineChoice.CLASSIC)
+        vm.selectBlackEngine(EngineChoice.STRONG)
+        assertEquals(EngineChoice.CLASSIC, vm.effectiveWhiteEngine())
+        assertEquals(EngineChoice.STRONG, vm.effectiveBlackEngine())
+
+        // Changing Default engine never overwrites stored White/Black choices.
+        vm.selectDefaultEngine(EngineChoice.CLASSIC)
+        assertEquals(EngineChoice.CLASSIC, vm.uiState.value.whiteEngineChoice)
+        assertEquals(EngineChoice.STRONG, vm.uiState.value.blackEngineChoice)
+
+        // Demo uses effective White and Black engines at game start.
         vm.openDemoSetup()
-        assertEquals(EngineChoice.STRONG, vm.uiState.value.setupDemoWhiteEngine)
-        assertEquals(EngineChoice.STRONG, vm.uiState.value.setupDemoBlackEngine)
-
-        vm.selectSetupDemoWhiteEngine(EngineChoice.CLASSIC)
-        vm.selectSetupDemoBlackEngine(EngineChoice.STRONG)
         vm.confirmStartDemo()
-
         val demoMode = vm.uiState.value.mode as GameMode.Demo
         assertEquals(EngineChoice.CLASSIC, demoMode.whiteEngine)
         assertEquals(EngineChoice.STRONG, demoMode.blackEngine)
+
+        // Changing separate engine setting mid-game keeps the active Demo game on its starting engines.
+        vm.setSeparateEnginesEnabled(false)
+        val runningDemoMode = vm.uiState.value.mode as GameMode.Demo
+        assertEquals(EngineChoice.CLASSIC, runningDemoMode.whiteEngine)
+        assertEquals(EngineChoice.STRONG, runningDemoMode.blackEngine)
+        vm.stopDemo()
+        advanceUntilIdle()
+
+        // Starting a new Demo or pattern Demo picks up the updated engine settings (Classic on both sides).
+        vm.startPatternDemo(DemoPattern.CHECKMATE)
+        val patternDemoMode = vm.uiState.value.mode as GameMode.Demo
+        assertEquals(EngineChoice.CLASSIC, patternDemoMode.whiteEngine)
+        assertEquals(EngineChoice.CLASSIC, patternDemoMode.blackEngine)
         vm.stopDemo()
         advanceUntilIdle()
 
