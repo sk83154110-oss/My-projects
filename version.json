@@ -1,6 +1,6 @@
 {
-  "versionCode": 25,
-  "versionName": "1.25",
-  "whatsNew": "Maia now plays its own moves from the model you downloaded.\nMaia's model is loaded when you start a game with it and freed when you leave.\nIf Maia's model or runtime is not ready, the app says so once and plays with the strong engine.",
+  "versionCode": 26,
+  "versionName": "1.26",
+  "whatsNew": "- Stockfish is warmed up before your first move, gets more time to answer, and is tried twice before the app falls back.\n- The app now says whether Stockfish was missing, failed to start, or did not answer in time.\n- Move sounds now start instantly and stay in step with the spoken move.\n- Background music loads without holding up the game, and the computer's thinking never holds up sound or speech.\n- Nothing else changes.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
