@@ -265,6 +265,7 @@ class ChessViewModel @JvmOverloads constructor(
     private var settingsStorage: SettingsStorage? = initialSettingsStorage
     private var engineJob: Job? = null
     private var warmupJob: Job? = null
+    private var maiaWarmupJob: Job? = null
     private var hintJob: Job? = null
     private var updateJob: Job? = null
     private var voiceListenJob: Job? = null
@@ -485,6 +486,7 @@ class ChessViewModel @JvmOverloads constructor(
                 downloadedMaiaModels = downloadedMaiaModels
             )
         }
+        MaiaEngine.setActiveModel(MaiaModel.fromId(maiaActiveModelId))
     }
 
     fun updateTtsState(
@@ -557,24 +559,28 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(defaultEngine = choice) }
         settingsStorage?.saveDefaultEngineChoice(choice)
         shutdownStockfishIfUnused()
+        shutdownMaiaIfUnused()
     }
 
     fun setSeparateEnginesEnabled(enabled: Boolean) {
         _uiState.update { it.copy(separateEnginesEnabled = enabled) }
         settingsStorage?.saveSeparateEnginesEnabled(enabled)
         shutdownStockfishIfUnused()
+        shutdownMaiaIfUnused()
     }
 
     fun selectWhiteEngine(choice: EngineChoice) {
         _uiState.update { it.copy(whiteEngineChoice = choice) }
         settingsStorage?.saveWhiteEngineChoice(choice)
         shutdownStockfishIfUnused()
+        shutdownMaiaIfUnused()
     }
 
     fun selectBlackEngine(choice: EngineChoice) {
         _uiState.update { it.copy(blackEngineChoice = choice) }
         settingsStorage?.saveBlackEngineChoice(choice)
         shutdownStockfishIfUnused()
+        shutdownMaiaIfUnused()
     }
 
     fun setVsComputerUseRatingSlider(enabled: Boolean) {
@@ -650,6 +656,38 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun isMaiaConfiguredOrActiveInDemo(): Boolean {
+        val state = _uiState.value
+        val configured = if (state.separateEnginesEnabled) {
+            state.whiteEngineChoice == EngineChoice.MAIA ||
+                state.blackEngineChoice == EngineChoice.MAIA
+        } else {
+            state.defaultEngine == EngineChoice.MAIA
+        }
+        val activeDemo = (state.screen == AppScreen.Board) &&
+            (state.mode as? GameMode.Demo)?.let {
+                it.whiteEngine == EngineChoice.MAIA || it.blackEngine == EngineChoice.MAIA
+            } == true
+        val activeVsComputer = (state.screen == AppScreen.Board) &&
+            (state.mode as? GameMode.VsComputer)?.engine == EngineChoice.MAIA
+        return configured || activeDemo || activeVsComputer
+    }
+
+    private fun shutdownMaiaIfUnused() {
+        if (!isMaiaConfiguredOrActiveInDemo()) {
+            maiaWarmupJob?.cancel()
+            maiaWarmupJob = null
+            MaiaEngine.shutdown()
+        }
+    }
+
+    private fun warmupMaiaInBackground() {
+        maiaWarmupJob?.cancel()
+        maiaWarmupJob = viewModelScope.launch(computeDispatcher) {
+            MaiaEngine.ensureLoaded()
+        }
+    }
+
     fun openMaiaModelScreen() {
         _uiState.update {
             it.copy(
@@ -669,6 +707,7 @@ class ChessViewModel @JvmOverloads constructor(
         val id = model?.id.orEmpty()
         _uiState.update { it.copy(maiaActiveModelId = id) }
         settingsStorage?.saveMaiaActiveModelId(id)
+        MaiaEngine.setActiveModel(model)
     }
 
     fun updateDownloadedMaiaModels(models: Set<MaiaModel>) {
@@ -717,6 +756,7 @@ class ChessViewModel @JvmOverloads constructor(
             )
         }
         settingsStorage?.saveMaiaActiveModelId(model.id)
+        MaiaEngine.setActiveModel(model)
         emitFeedback(message, null, forceRepeat = true)
     }
 
@@ -727,9 +767,12 @@ class ChessViewModel @JvmOverloads constructor(
             ChessStrings.maiaModelDeletedAndSwitched(model.label, nextInUse.label, lang)
         }
         var updatedActiveId = _uiState.value.maiaActiveModelId
+        var activeModelChanged = false
         _uiState.update { state ->
             val remaining = state.downloadedMaiaModels - model
-            val nextId = if (nextInUse != null || state.maiaActiveModelId == model.id) {
+            val changed = nextInUse != null || state.maiaActiveModelId == model.id
+            activeModelChanged = changed
+            val nextId = if (changed) {
                 nextInUse?.id.orEmpty()
             } else {
                 state.maiaActiveModelId
@@ -742,6 +785,9 @@ class ChessViewModel @JvmOverloads constructor(
             )
         }
         settingsStorage?.saveMaiaActiveModelId(updatedActiveId)
+        if (activeModelChanged) {
+            MaiaEngine.setActiveModel(MaiaModel.fromId(updatedActiveId))
+        }
         emitFeedback(message, null, forceRepeat = true)
     }
 
@@ -764,6 +810,7 @@ class ChessViewModel @JvmOverloads constructor(
         }
         if (savedId != null) {
             settingsStorage?.saveMaiaActiveModelId(savedId)
+            MaiaEngine.setActiveModel(model)
         }
         emitFeedback(message, null, forceRepeat = true)
     }
@@ -1501,6 +1548,8 @@ class ChessViewModel @JvmOverloads constructor(
 
         if (opponentEngine == EngineChoice.STOCKFISH) {
             warmupStockfishInBackground()
+        } else if (opponentEngine == EngineChoice.MAIA) {
+            warmupMaiaInBackground()
         }
 
         if (humanColor == PieceColor.BLACK) {
@@ -1580,6 +1629,9 @@ class ChessViewModel @JvmOverloads constructor(
         emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START), restartBackgroundMusic = true)
         if (whiteEngine == EngineChoice.STOCKFISH || blackEngine == EngineChoice.STOCKFISH) {
             warmupStockfishInBackground()
+        }
+        if (whiteEngine == EngineChoice.MAIA || blackEngine == EngineChoice.MAIA) {
+            warmupMaiaInBackground()
         }
         launchLiveDemoLoop(
             level = clampedLevel,
@@ -3128,8 +3180,11 @@ class ChessViewModel @JvmOverloads constructor(
         cancelEngineJob()
         warmupJob?.cancel()
         warmupJob = null
+        maiaWarmupJob?.cancel()
+        maiaWarmupJob = null
         updateJob?.cancel()
         StockfishEngine.shutdown()
+        MaiaEngine.shutdown()
         super.onCleared()
     }
 

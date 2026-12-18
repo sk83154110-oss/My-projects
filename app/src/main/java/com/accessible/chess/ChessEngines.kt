@@ -263,7 +263,7 @@ object StockfishMoveEngine : MoveEngine {
     }
 }
 
-/** Placeholder move engine for Maia that falls back to [StrongChessEngine] until ONNX inference arrives. */
+/** Delegates to [MaiaEngine] ONNX inference and falls back cleanly to [StrongChessEngine]. */
 object MaiaMoveEngine : MoveEngine {
     override val choice: EngineChoice = EngineChoice.MAIA
 
@@ -272,24 +272,24 @@ object MaiaMoveEngine : MoveEngine {
         difficulty: AiDifficulty,
         recentPositionKeys: Map<String, Int>,
         random: Random
-    ): ChessMove? = StrongChessEngine.chooseMoveVsComputer(
+    ): ChessMove? = chooseMoveVsComputerWithFallback(
         state = state,
         difficulty = difficulty,
         recentPositionKeys = recentPositionKeys,
         random = random
-    )
+    ).move
 
     override fun chooseMoveForDemo(
         state: ChessState,
         level: Int,
         recentPositionKeys: Map<String, Int>,
         random: Random
-    ): ChessMove? = StrongChessEngine.chooseMoveForDemo(
+    ): ChessMove? = chooseMoveForDemoWithFallback(
         state = state,
         level = level,
         recentPositionKeys = recentPositionKeys,
         random = random
-    )
+    ).move
 
     fun chooseMoveVsComputerWithFallback(
         state: ChessState,
@@ -297,20 +297,12 @@ object MaiaMoveEngine : MoveEngine {
         recentPositionKeys: Map<String, Int> = emptyMap(),
         random: Random = Random.Default,
         maiaRating: Int? = null
-    ): EngineMoveSelection {
-        if (state.status.isGameOver) return EngineMoveSelection(null, false)
-        val move = StrongChessEngine.chooseMoveVsComputer(
-            state = state,
-            difficulty = difficulty,
-            recentPositionKeys = recentPositionKeys,
-            random = random
-        )
-        return EngineMoveSelection(
-            move = move,
-            usedStockfishFallback = false,
-            usedMaiaFallback = true
-        )
-    }
+    ): EngineMoveSelection = MaiaEngine.chooseMoveVsComputerWithFallback(
+        state = state,
+        difficulty = difficulty,
+        recentPositionKeys = recentPositionKeys,
+        maiaRating = maiaRating
+    )
 
     fun chooseMoveForDemoWithFallback(
         state: ChessState,
@@ -318,20 +310,12 @@ object MaiaMoveEngine : MoveEngine {
         recentPositionKeys: Map<String, Int> = emptyMap(),
         random: Random = Random.Default,
         maiaRating: Int? = null
-    ): EngineMoveSelection {
-        if (state.status.isGameOver) return EngineMoveSelection(null, false)
-        val move = StrongChessEngine.chooseMoveForDemo(
-            state = state,
-            level = level,
-            recentPositionKeys = recentPositionKeys,
-            random = random
-        )
-        return EngineMoveSelection(
-            move = move,
-            usedStockfishFallback = false,
-            usedMaiaFallback = true
-        )
-    }
+    ): EngineMoveSelection = MaiaEngine.chooseMoveForDemoWithFallback(
+        state = state,
+        level = level,
+        recentPositionKeys = recentPositionKeys,
+        maiaRating = maiaRating
+    )
 }
 
 object ChessEngines {

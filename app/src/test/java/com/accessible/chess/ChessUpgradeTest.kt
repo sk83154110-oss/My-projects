@@ -19,6 +19,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 import kotlin.random.Random
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -3188,86 +3189,307 @@ class ChessUpgradeTest {
     }
 
     @Test
-    fun maiaPlaysTheStrongEngineMoveAndAnnouncesFallbackOnce() = runTest(testDispatcher) {
-        EngineLearning.beginNewGame()
-        val afterE4 = ChessEngine.applyMove(
-            ChessEngine.initialState(),
-            ChessEngine.legalMovesFrom(ChessEngine.initialState(), sq("e2")).first { it.to == sq("e4") }
-        )
-        val keysAfterE4 = mapOf(
-            ChessEngine.initialState().positionKey() to 1,
-            afterE4.positionKey() to 1
-        )
-        val expectedStrongMove = StrongChessEngine.chooseMoveVsComputer(
-            state = afterE4,
-            difficulty = AiDifficulty.EASY,
-            recentPositionKeys = keysAfterE4,
-            random = Random(42)
-        )
-        val maiaSelection = MaiaMoveEngine.chooseMoveVsComputerWithFallback(
-            state = afterE4,
-            difficulty = AiDifficulty.EASY,
-            recentPositionKeys = keysAfterE4,
-            random = Random(42)
-        )
-        assertNotNull(expectedStrongMove)
-        assertEquals(expectedStrongMove, maiaSelection.move)
-        assertTrue(maiaSelection.usedMaiaFallback)
-        assertFalse(maiaSelection.usedStockfishFallback)
+    fun maiaEngineEncodesBoardAndDecodesPolicyExactly() {
+        val capturedTokens = mutableListOf<FloatArray>()
+        val capturedElos = mutableListOf<Pair<Float, Float>>()
+        var nextLogits = FloatArray(MaiaEngine.NUM_MOVE_LOGITS) { -10f }
 
-        EngineLearning.beginNewGame()
-        val vm = ChessViewModel(
-            computeDispatcher = testDispatcher,
-            aiDelayMs = 0L,
-            demoMoveIntervalOverrideMs = 50L
-        )
-        val emitted = mutableListOf<AudioFeedbackEvent>()
-        val collector = launch { vm.audioEvents.collect { emitted.add(it) } }
-        advanceUntilIdle()
+        try {
+            MaiaEngine.resetForTest(
+                testModelDir = File("/fake/maia"),
+                activeModel = MaiaModel.M5
+            ) { _, _ ->
+                object : MaiaSession {
+                    override fun moveLogits(tokens: FloatArray, eloSelf: Float, eloOppo: Float): FloatArray {
+                        capturedTokens.add(tokens.copyOf())
+                        capturedElos.add(eloSelf to eloOppo)
+                        return nextLogits.copyOf()
+                    }
+                    override fun close() {}
+                }
+            }
 
-        vm.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
-        vm.selectDefaultEngine(EngineChoice.MAIA)
-        vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY)
-        advanceUntilIdle()
+            // 1. White to move in starting position: highest logit at 796 -> e2e4.
+            nextLogits = FloatArray(MaiaEngine.NUM_MOVE_LOGITS) { -10f }.apply { this[796] = 5f }
+            val whiteStart = ChessEngine.initialState()
+            val whiteSel = MaiaMoveEngine.chooseMoveVsComputerWithFallback(whiteStart, AiDifficulty.EASY)
+            assertFalse(whiteSel.usedMaiaFallback)
+            assertEquals(sq("e2"), whiteSel.move?.from)
+            assertEquals(sq("e4"), whiteSel.move?.to)
+            assertEquals(1500f to 1500f, capturedElos.last())
 
-        vm.onSquareTapped(sq("e2"))
-        vm.onSquareTapped(sq("e4"))
-        advanceUntilIdle()
+            val whiteTokens = capturedTokens.last()
+            assertEquals(32, whiteTokens.count { it == 1f })
+            assertEquals(1f, whiteTokens[12 * 12 + 0], 0f) // White pawn on e2
+            assertEquals(1f, whiteTokens[52 * 12 + 6], 0f) // Black pawn on e7
+            assertEquals(1f, whiteTokens[3 * 12 + 4], 0f)  // White queen on d1 -> channel 4
+            assertEquals(1f, whiteTokens[57 * 12 + 7], 0f) // Black knight on b8 -> channel 7
+            assertEquals(1f, whiteTokens[0 * 12 + 3], 0f)  // White rook on a1 -> channel 3
+            assertEquals(1f, whiteTokens[2 * 12 + 2], 0f)  // White bishop on c1 -> channel 2
+            assertEquals(1f, whiteTokens[4 * 12 + 5], 0f)  // White king on e1 -> channel 5
 
-        assertEquals(2, vm.uiState.value.moveHistory.size)
-        val fallbackCountAfterFirst = emitted.count {
-            it.speech.contains(ChessStrings.maiaFallbackAnnouncement(AppLanguage.HINDI))
+            // 2. Same starting piece layout with Black to move mirrors squares vertically without swapping colors.
+            val blackSameLayout = ChessEngine.initialState().copy(turn = PieceColor.BLACK)
+            MaiaMoveEngine.chooseMoveVsComputerWithFallback(blackSameLayout, AiDifficulty.EASY)
+            val blackMirrorTokens = capturedTokens.last()
+            assertEquals(1f, blackMirrorTokens[12 * 12 + 6], 0f) // Black pawn on e7 -> square 12, channel 6
+            assertEquals(1f, blackMirrorTokens[52 * 12 + 0], 0f) // White pawn on e2 -> square 52, channel 0
+            assertEquals(1f, blackMirrorTokens[59 * 12 + 4], 0f) // White queen on d1 -> square 59, channel 4
+            assertEquals(1f, blackMirrorTokens[1 * 12 + 7], 0f)  // Black knight on b8 -> square 1, channel 7
+
+            // 3. After 1. e4, Black to move with highest logit at 796 returns e7e5.
+            val afterE4 = ChessEngine.applyMove(whiteStart, whiteSel.move!!)
+            val blackSel = MaiaMoveEngine.chooseMoveVsComputerWithFallback(afterE4, AiDifficulty.EASY)
+            assertFalse(blackSel.usedMaiaFallback)
+            assertEquals(sq("e7"), blackSel.move?.from)
+            assertEquals(sq("e5"), blackSel.move?.to)
+
+            // 4. Pawn on a7 with highest logit at 4096 returns a8 queen promotion; check h7g8n = 4347 too.
+            val promoBoard = MutableList<Piece?>(64) { null }.apply {
+                this[sq("e1").index] = Piece(PieceColor.WHITE, PieceType.KING)
+                this[sq("h8").index] = Piece(PieceColor.BLACK, PieceType.KING)
+                this[sq("a7").index] = Piece(PieceColor.WHITE, PieceType.PAWN)
+            }
+            val promoState = ChessState(board = promoBoard, turn = PieceColor.WHITE)
+            nextLogits = FloatArray(MaiaEngine.NUM_MOVE_LOGITS) { -10f }.apply { this[4096] = 8f }
+            val promoSel = MaiaMoveEngine.chooseMoveVsComputerWithFallback(promoState, AiDifficulty.HARD)
+            assertFalse(promoSel.usedMaiaFallback)
+            assertEquals(sq("a7"), promoSel.move?.from)
+            assertEquals(sq("a8"), promoSel.move?.to)
+            assertEquals(PieceType.QUEEN, promoSel.move?.promotion)
+
+            val knightUnderpromo = ChessMove(
+                from = sq("h7"),
+                to = sq("g8"),
+                piece = Piece(PieceColor.WHITE, PieceType.PAWN),
+                promotion = PieceType.KNIGHT
+            )
+            assertEquals(4347, MaiaEngine.movePolicyIndex(knightUnderpromo, PieceColor.WHITE))
+        } finally {
+            MaiaEngine.resetForTest()
         }
-        assertEquals("Maia fallback must be announced once on first Maia move", 1, fallbackCountAfterFirst)
+    }
 
-        // Advance to move 4 (fullMoveNumber >= 4), where StrongChessEngine has zero opening randomness,
-        // and verify Maia plays the exact StrongChessEngine move without repeating the fallback speech.
-        repeat(2) {
-            val whiteMove = ChessEngine.allLegalMoves(vm.uiState.value.gameState).first()
-            vm.onSquareTapped(whiteMove.from)
-            vm.onSquareTapped(whiteMove.to)
+    @Test
+    fun maiaEngineLoadsTheSessionOnceAndFallsBackOnFailure() {
+        var factoryCalls = 0
+        var closeCalls = 0
+        var returnNullSession = false
+        var returnNullLogits = false
+        val loadedModels = mutableListOf<MaiaModel>()
+
+        val deterministicMidgame = run {
+            var s = ChessEngine.initialState()
+            listOf("e2" to "e4", "e7" to "e5", "g1" to "f3", "b8" to "c6", "f1" to "c4", "g8" to "f6")
+                .forEach { (fromStr, toStr) ->
+                    val mv = ChessEngine.legalMovesFrom(s, sq(fromStr)).first { it.to == sq(toStr) }
+                    s = ChessEngine.applyMove(s, mv)
+                }
+            s
+        }
+
+        try {
+            MaiaEngine.resetForTest(
+                testModelDir = File("/fake/maia"),
+                activeModel = MaiaModel.M5
+            ) { _, model ->
+                factoryCalls++
+                loadedModels.add(model)
+                if (returnNullSession) {
+                    null
+                } else {
+                    object : MaiaSession {
+                        override fun moveLogits(tokens: FloatArray, eloSelf: Float, eloOppo: Float): FloatArray? {
+                            if (returnNullLogits) return null
+                            return FloatArray(MaiaEngine.NUM_MOVE_LOGITS) { 0f }.apply { this[796] = 1f }
+                        }
+                        override fun close() {
+                            closeCalls++
+                        }
+                    }
+                }
+            }
+
+            // 1. Multiple calls with the same active model load the session only once.
+            repeat(3) {
+                val sel = MaiaMoveEngine.chooseMoveVsComputerWithFallback(ChessEngine.initialState(), AiDifficulty.EASY)
+                assertFalse(sel.usedMaiaFallback)
+                assertNotNull(sel.move)
+            }
+            assertEquals(1, factoryCalls)
+            assertEquals(listOf(MaiaModel.M5), loadedModels)
+            assertEquals(0, closeCalls)
+
+            // 2. Switching active model closes the old session and lazily loads the new model on next move.
+            MaiaEngine.setActiveModel(MaiaModel.M23)
+            assertEquals(1, closeCalls)
+            assertEquals(1, factoryCalls)
+
+            val sel23 = MaiaMoveEngine.chooseMoveVsComputerWithFallback(ChessEngine.initialState(), AiDifficulty.EASY)
+            assertFalse(sel23.usedMaiaFallback)
+            assertEquals(2, factoryCalls)
+            assertEquals(listOf(MaiaModel.M5, MaiaModel.M23), loadedModels)
+
+            // 3. Factory returning null falls back to StrongChessEngine for the same position.
+            returnNullSession = true
+            MaiaEngine.setActiveModel(MaiaModel.M79)
+            val expectedStrong = StrongChessEngine.chooseMoveVsComputer(deterministicMidgame, AiDifficulty.EASY)
+            val nullFactorySel = MaiaMoveEngine.chooseMoveVsComputerWithFallback(deterministicMidgame, AiDifficulty.EASY)
+            assertTrue(nullFactorySel.usedMaiaFallback)
+            assertEquals(expectedStrong, nullFactorySel.move)
+
+            // 4. Session whose moveLogits returns null falls back to StrongChessEngine as well.
+            returnNullSession = false
+            returnNullLogits = true
+            val nullLogitsSel = MaiaMoveEngine.chooseMoveVsComputerWithFallback(deterministicMidgame, AiDifficulty.EASY)
+            assertTrue(nullLogitsSel.usedMaiaFallback)
+            assertEquals(expectedStrong, nullLogitsSel.move)
+        } finally {
+            MaiaEngine.resetForTest()
+        }
+    }
+
+    @Test
+    fun viewModelPlaysMaiaMoveAndFallsBackOnceWhenMaiaIsNotReady() = runTest(testDispatcher) {
+        var sessionCloses = 0
+        var failInference = false
+
+        try {
+            MaiaEngine.resetForTest(
+                testModelDir = File("/fake/maia"),
+                activeModel = MaiaModel.M5
+            ) { _, _ ->
+                object : MaiaSession {
+                    override fun moveLogits(tokens: FloatArray, eloSelf: Float, eloOppo: Float): FloatArray? {
+                        if (failInference) return null
+                        return FloatArray(MaiaEngine.NUM_MOVE_LOGITS) { -10f }.apply { this[796] = 10f }
+                    }
+                    override fun close() {
+                        sessionCloses++
+                    }
+                }
+            }
+
+            // 1. Working fake session plays e2e4 (for Maia as White) with NO fallback announcement,
+            // and switching away from Maia shuts down the session.
+            val vmOk = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 50L
+            )
+            val emittedOk = mutableListOf<AudioFeedbackEvent>()
+            val collectorOk = launch { vmOk.audioEvents.collect { emittedOk.add(it) } }
             advanceUntilIdle()
-        }
-        val move4 = ChessEngine.allLegalMoves(vm.uiState.value.gameState).first()
-        val stateBeforeBlackMove4 = ChessEngine.applyMove(vm.uiState.value.gameState, move4)
-        val expectedDeterministicMove = StrongChessEngine.chooseMoveVsComputer(
-            state = stateBeforeBlackMove4,
-            difficulty = AiDifficulty.EASY,
-            recentPositionKeys = (vm.uiState.value.history + vm.uiState.value.gameState + stateBeforeBlackMove4)
-                .groupingBy { it.positionKey() }
-                .eachCount()
-        )
-        vm.onSquareTapped(move4.from)
-        vm.onSquareTapped(move4.to)
-        advanceUntilIdle()
 
-        assertEquals(expectedDeterministicMove, vm.uiState.value.moveHistory.lastOrNull())
-        val fallbackCountAfterFourth = emitted.count {
-            it.speech.contains(ChessStrings.maiaFallbackAnnouncement(AppLanguage.HINDI))
-        }
-        assertEquals("Maia fallback must NOT repeat on subsequent moves", 1, fallbackCountAfterFourth)
+            vmOk.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+            vmOk.setMaiaActiveModel(MaiaModel.M5)
+            vmOk.selectDefaultEngine(EngineChoice.MAIA)
+            vmOk.startVsComputerGame(PieceColor.BLACK, AiDifficulty.EASY)
+            advanceUntilIdle()
 
-        collector.cancel()
+            val firstMaiaMove = vmOk.uiState.value.moveHistory.firstOrNull()
+            assertEquals(sq("e2"), firstMaiaMove?.from)
+            assertEquals(sq("e4"), firstMaiaMove?.to)
+            assertEquals(
+                0,
+                emittedOk.count { it.speech.contains(ChessStrings.maiaFallbackAnnouncement(AppLanguage.HINDI)) }
+            )
+
+            vmOk.openEngineSettings()
+            vmOk.selectDefaultEngine(EngineChoice.CLASSIC)
+            assertTrue("Switching away from Maia must shut down its session", sessionCloses >= 1)
+            collectorOk.cancel()
+
+            // 2. Failing fake session falls back to StrongChessEngine and announces fallback ONCE across moves.
+            failInference = true
+            EngineLearning.beginNewGame()
+            val vmFail = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 50L
+            )
+            val emittedFail = mutableListOf<AudioFeedbackEvent>()
+            val collectorFail = launch { vmFail.audioEvents.collect { emittedFail.add(it) } }
+            advanceUntilIdle()
+
+            vmFail.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+            vmFail.setMaiaActiveModel(MaiaModel.M5)
+            vmFail.selectDefaultEngine(EngineChoice.MAIA)
+            vmFail.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY)
+            advanceUntilIdle()
+
+            repeat(3) {
+                val whiteMove = ChessEngine.allLegalMoves(vmFail.uiState.value.gameState).first()
+                vmFail.onSquareTapped(whiteMove.from)
+                vmFail.onSquareTapped(whiteMove.to)
+                advanceUntilIdle()
+            }
+            val move4 = ChessEngine.allLegalMoves(vmFail.uiState.value.gameState).first()
+            val beforeBlack4 = ChessEngine.applyMove(vmFail.uiState.value.gameState, move4)
+            val expectedMove4 = StrongChessEngine.chooseMoveVsComputer(
+                state = beforeBlack4,
+                difficulty = AiDifficulty.EASY,
+                recentPositionKeys = (vmFail.uiState.value.history + vmFail.uiState.value.gameState + beforeBlack4)
+                    .groupingBy { it.positionKey() }
+                    .eachCount()
+            )
+            vmFail.onSquareTapped(move4.from)
+            vmFail.onSquareTapped(move4.to)
+            advanceUntilIdle()
+
+            assertEquals(expectedMove4, vmFail.uiState.value.moveHistory.lastOrNull())
+            assertEquals(
+                1,
+                emittedFail.count { it.speech.contains(ChessStrings.maiaFallbackAnnouncement(AppLanguage.HINDI)) }
+            )
+            collectorFail.cancel()
+
+            // 3. No model in use also falls back to StrongChessEngine and announces fallback ONCE across moves.
+            failInference = false
+            EngineLearning.beginNewGame()
+            val vmNoModel = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 50L
+            )
+            val emittedNoModel = mutableListOf<AudioFeedbackEvent>()
+            val collectorNoModel = launch { vmNoModel.audioEvents.collect { emittedNoModel.add(it) } }
+            advanceUntilIdle()
+
+            vmNoModel.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+            vmNoModel.setMaiaActiveModel(null)
+            vmNoModel.selectDefaultEngine(EngineChoice.MAIA)
+            vmNoModel.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY)
+            advanceUntilIdle()
+
+            repeat(3) {
+                val whiteMove = ChessEngine.allLegalMoves(vmNoModel.uiState.value.gameState).first()
+                vmNoModel.onSquareTapped(whiteMove.from)
+                vmNoModel.onSquareTapped(whiteMove.to)
+                advanceUntilIdle()
+            }
+            val noModelMove4 = ChessEngine.allLegalMoves(vmNoModel.uiState.value.gameState).first()
+            val noModelBefore4 = ChessEngine.applyMove(vmNoModel.uiState.value.gameState, noModelMove4)
+            val expectedNoModelMove4 = StrongChessEngine.chooseMoveVsComputer(
+                state = noModelBefore4,
+                difficulty = AiDifficulty.EASY,
+                recentPositionKeys = (vmNoModel.uiState.value.history + vmNoModel.uiState.value.gameState + noModelBefore4)
+                    .groupingBy { it.positionKey() }
+                    .eachCount()
+            )
+            vmNoModel.onSquareTapped(noModelMove4.from)
+            vmNoModel.onSquareTapped(noModelMove4.to)
+            advanceUntilIdle()
+
+            assertEquals(expectedNoModelMove4, vmNoModel.uiState.value.moveHistory.lastOrNull())
+            assertEquals(
+                1,
+                emittedNoModel.count { it.speech.contains(ChessStrings.maiaFallbackAnnouncement(AppLanguage.HINDI)) }
+            )
+            collectorNoModel.cancel()
+        } finally {
+            MaiaEngine.resetForTest()
+        }
     }
 
     @Test

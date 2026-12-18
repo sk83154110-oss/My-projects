@@ -1,5 +1,3 @@
-Maia joins Classic engine, Strong engine and Stockfish as an engine you can choose.
-In Chess engine settings, open Maia model to download the 5M, 23M or 79M model, keep more than one downloaded, and choose which one Maia uses.
-Downloaded Maia models stay after an app update, and you can delete any of them at any time.
-Maia does not play its own moves yet: it says so once and plays with the strong engine, and the Maia engine itself comes in the next update.
-In Voice input settings, a downloaded voice pack now reads one line, Hindi voice pack downloaded or English voice pack downloaded.
+Maia now plays its own moves from the model you downloaded.
+Maia's model is loaded when you start a game with it and freed when you leave.
+If Maia's model or runtime is not ready, the app says so once and plays with the strong engine.

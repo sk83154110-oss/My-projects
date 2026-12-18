@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
         EngineLearning.init(applicationContext)
         StockfishEngine.init(applicationContext)
+        MaiaEngine.init(applicationContext)
         voiceModelManager = VoiceModelManager(applicationContext)
         voiceMoveRecognizer = VoiceMoveRecognizer(applicationContext, voiceModelManager)
         maiaModelStore = MaiaModelStore(applicationContext)
@@ -803,6 +804,7 @@ class MainActivity : ComponentActivity() {
         }
         if (!isChangingConfigurations) {
             StockfishEngine.shutdown()
+            MaiaEngine.shutdown()
         }
     }
 }
