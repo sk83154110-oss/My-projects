@@ -1,6 +1,6 @@
 {
-  "versionCode": 22,
-  "versionName": "1.22",
-  "whatsNew": "Added three customizable sound events in Sound settings for voice moves: Listening start, Listening success, and Listening error.\nAdded Listening announcement and Recognised move announcement switches in Announcement settings.\nIn Play vs Computer, the computer now waits for your spoken move announcement to finish before playing its reply.",
+  "versionCode": 23,
+  "versionName": "1.23",
+  "whatsNew": "With Turn announcement off, the app no longer says whose turn it is after a move, in any mode.\nIn Voice input settings, a downloaded voice pack now shows Hindi model downloaded or English model downloaded, and tapping it opens a popup with Cancel and Delete model.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
