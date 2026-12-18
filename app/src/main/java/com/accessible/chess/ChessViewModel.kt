@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 import java.util.UUID
+import kotlin.math.roundToInt
 
 sealed interface AppScreen {
     data object Start : AppScreen
@@ -28,6 +29,7 @@ sealed interface AppScreen {
     data object DemoSetup : AppScreen
     data object Settings : AppScreen
     data object EngineSettings : AppScreen
+    data object MaiaModel : AppScreen
     data object VoiceInputSettings : AppScreen
     data object AnnouncementSettings : AppScreen
     data object SoundSettings : AppScreen
@@ -85,6 +87,11 @@ data class BgMusicTrackPreviewAction(
     val shouldPlayPreview: Boolean,
     val trackUri: String?,
     val turnedOffBackgroundMusic: Boolean
+)
+
+data class MaiaDownloadState(
+    val model: MaiaModel,
+    val progress: Float
 )
 
 data class ChessUiState(
@@ -159,7 +166,10 @@ data class ChessUiState(
     val hasMicPermission: Boolean = false,
     val downloadingVoicePack: VoiceInputLanguage? = null,
     val voicePackDownloadProgress: Float = 0f,
-    val downloadedVoicePacks: Set<VoiceInputLanguage> = emptySet()
+    val downloadedVoicePacks: Set<VoiceInputLanguage> = emptySet(),
+    val maiaActiveModelId: String = "",
+    val downloadedMaiaModels: Set<MaiaModel> = emptySet(),
+    val maiaDownload: MaiaDownloadState? = null
 ) {
     fun isSoundEnabled(event: SoundEvent): Boolean = soundEnabled[event] ?: true
 
@@ -260,6 +270,8 @@ class ChessViewModel @JvmOverloads constructor(
     private var voiceListenJob: Job? = null
     private var hasRunLaunchUpdateCheck: Boolean = false
     private var hasAnnouncedStockfishFallback: Boolean = false
+    private var hasAnnouncedMaiaFallback: Boolean = false
+    private var lastAnnouncedMaiaDownloadStep: Int = 0
     private var nextSpeechCompletionId: Long = 1L
     private val pendingSpeechCompletions = mutableMapOf<Long, CompletableDeferred<Unit>>()
     private val demoPositionCounts = mutableMapOf<String, Int>()
@@ -406,6 +418,8 @@ class ChessViewModel @JvmOverloads constructor(
         voiceInputLanguage: VoiceInputLanguage = VoiceInputLanguage.HINDI,
         hasMicPermission: Boolean = false,
         downloadedVoicePacks: Set<VoiceInputLanguage> = emptySet(),
+        maiaActiveModelId: String = "",
+        downloadedMaiaModels: Set<MaiaModel> = emptySet(),
         settingsStorage: SettingsStorage? = this.settingsStorage
     ) {
         this.settingsStorage = settingsStorage
@@ -466,7 +480,9 @@ class ChessViewModel @JvmOverloads constructor(
                 isBgMusicPreviewPlaying = bgMusicEnabled && validBgTrackId != null,
                 voiceInputLanguage = voiceInputLanguage,
                 hasMicPermission = hasMicPermission,
-                downloadedVoicePacks = downloadedVoicePacks
+                downloadedVoicePacks = downloadedVoicePacks,
+                maiaActiveModelId = maiaActiveModelId,
+                downloadedMaiaModels = downloadedMaiaModels
             )
         }
     }
@@ -632,6 +648,136 @@ class ChessViewModel @JvmOverloads constructor(
         warmupJob = viewModelScope.launch(computeDispatcher) {
             StockfishEngine.ensureStarted()
         }
+    }
+
+    fun openMaiaModelScreen() {
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.MaiaModel,
+                draftSoundChoice = null,
+                playingSoundPreviewKey = null,
+                previewingBgMusicTrackId = null
+            )
+        }
+    }
+
+    fun backFromMaiaModelScreen() {
+        _uiState.update { it.copy(screen = AppScreen.EngineSettings) }
+    }
+
+    fun setMaiaActiveModel(model: MaiaModel?) {
+        val id = model?.id.orEmpty()
+        _uiState.update { it.copy(maiaActiveModelId = id) }
+        settingsStorage?.saveMaiaActiveModelId(id)
+    }
+
+    fun updateDownloadedMaiaModels(models: Set<MaiaModel>) {
+        _uiState.update { it.copy(downloadedMaiaModels = models) }
+    }
+
+    fun setMaiaDownloading(model: MaiaModel?, progress: Float = 0f) {
+        if (model == null) {
+            lastAnnouncedMaiaDownloadStep = 0
+            _uiState.update { it.copy(maiaDownload = null) }
+            return
+        }
+        val clamped = progress.coerceIn(0f, 1f)
+        val percent = (clamped * 100f).roundToInt().coerceIn(0, 100)
+        val prev = _uiState.value.maiaDownload
+        val isStarting = prev == null || prev.model != model
+        val spokenMessage: String? = if (isStarting) {
+            lastAnnouncedMaiaDownloadStep = 0
+            ChessStrings.maiaDownloadStarted(model.label, lang)
+        } else {
+            val step = (percent / 10) * 10
+            if (step >= 10 && step < 100 && step > lastAnnouncedMaiaDownloadStep) {
+                lastAnnouncedMaiaDownloadStep = step
+                ChessStrings.maiaDownloadProgress(model.label, percent, lang)
+            } else {
+                null
+            }
+        }
+        _uiState.update {
+            it.copy(
+                maiaDownload = MaiaDownloadState(model, clamped),
+                lastAnnouncement = spokenMessage ?: it.lastAnnouncement
+            )
+        }
+        if (spokenMessage != null) {
+            emitFeedback(spokenMessage, null, forceRepeat = true)
+        }
+    }
+
+    fun useMaiaModel(model: MaiaModel) {
+        val message = ChessStrings.maiaModelInUse(model.label, lang)
+        _uiState.update {
+            it.copy(
+                maiaActiveModelId = model.id,
+                lastAnnouncement = message
+            )
+        }
+        settingsStorage?.saveMaiaActiveModelId(model.id)
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
+    fun onMaiaModelDeleted(model: MaiaModel, nextInUse: MaiaModel?) {
+        val message = if (nextInUse == null) {
+            ChessStrings.maiaModelDeleted(model.label, lang)
+        } else {
+            ChessStrings.maiaModelDeletedAndSwitched(model.label, nextInUse.label, lang)
+        }
+        var updatedActiveId = _uiState.value.maiaActiveModelId
+        _uiState.update { state ->
+            val remaining = state.downloadedMaiaModels - model
+            val nextId = if (nextInUse != null || state.maiaActiveModelId == model.id) {
+                nextInUse?.id.orEmpty()
+            } else {
+                state.maiaActiveModelId
+            }
+            updatedActiveId = nextId
+            state.copy(
+                downloadedMaiaModels = remaining,
+                maiaActiveModelId = nextId,
+                lastAnnouncement = message
+            )
+        }
+        settingsStorage?.saveMaiaActiveModelId(updatedActiveId)
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
+    fun onMaiaDownloadReady(model: MaiaModel) {
+        val message = ChessStrings.maiaDownloadReady(model.label, lang)
+        var savedId: String? = null
+        _uiState.update { state ->
+            val noModelInUse = state.maiaActiveModelId.isBlank() ||
+                MaiaModel.fromId(state.maiaActiveModelId) == null
+            val nextActiveId = if (noModelInUse) {
+                savedId = model.id
+                model.id
+            } else {
+                state.maiaActiveModelId
+            }
+            state.copy(
+                maiaActiveModelId = nextActiveId,
+                lastAnnouncement = message
+            )
+        }
+        if (savedId != null) {
+            settingsStorage?.saveMaiaActiveModelId(savedId)
+        }
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
+    fun onMaiaDownloadFailed(model: MaiaModel) {
+        val message = ChessStrings.maiaDownloadFailed(model.label, lang)
+        _uiState.update { it.copy(lastAnnouncement = message) }
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
+    fun onMaiaDownloadCancelled() {
+        val message = ChessStrings.maiaDownloadCancelled(lang)
+        _uiState.update { it.copy(lastAnnouncement = message) }
+        emitFeedback(message, null, forceRepeat = true)
     }
 
     fun openAnnouncementSettings() {
@@ -2538,22 +2684,24 @@ class ChessViewModel @JvmOverloads constructor(
                 val engineChoice = vsMode?.engine
                     ?: snapshot.effectiveVsComputerEngine(snapshot.setupHumanColor)
                 val stockfishRating = vsMode?.stockfishRating
-                val engine = ChessEngines.engineFor(engineChoice)
-                if (engine is StockfishMoveEngine) {
-                    engine.chooseMoveVsComputerWithFallback(
+                when (val engine = ChessEngines.engineFor(engineChoice)) {
+                    is StockfishMoveEngine -> engine.chooseMoveVsComputerWithFallback(
                         state = snapshot.gameState,
                         difficulty = difficulty,
                         recentPositionKeys = recentPositionKeys,
                         stockfishRating = stockfishRating
                     )
-                } else {
-                    EngineMoveSelection(
+                    is MaiaMoveEngine -> engine.chooseMoveVsComputerWithFallback(
+                        state = snapshot.gameState,
+                        difficulty = difficulty,
+                        recentPositionKeys = recentPositionKeys
+                    )
+                    else -> EngineMoveSelection(
                         move = engine.chooseMoveVsComputer(
                             state = snapshot.gameState,
                             difficulty = difficulty,
                             recentPositionKeys = recentPositionKeys
-                        ),
-                        usedStockfishFallback = false
+                        )
                     )
                 }
             }
@@ -2562,11 +2710,16 @@ class ChessViewModel @JvmOverloads constructor(
                 _uiState.update { it.copy(isComputerThinking = false) }
                 return@launch
             }
-            val fallbackPrefix = if (selection.usedStockfishFallback && !hasAnnouncedStockfishFallback) {
-                hasAnnouncedStockfishFallback = true
-                ChessStrings.stockfishFallbackAnnouncement(lang)
-            } else {
-                null
+            val fallbackPrefix = when {
+                selection.usedStockfishFallback && !hasAnnouncedStockfishFallback -> {
+                    hasAnnouncedStockfishFallback = true
+                    ChessStrings.stockfishFallbackAnnouncement(lang)
+                }
+                selection.usedMaiaFallback && !hasAnnouncedMaiaFallback -> {
+                    hasAnnouncedMaiaFallback = true
+                    ChessStrings.maiaFallbackAnnouncement(lang)
+                }
+                else -> null
             }
             _uiState.update { it.copy(isComputerThinking = false) }
             commitMove(chosen, extraAnnouncementPrefix = fallbackPrefix)
@@ -2610,7 +2763,8 @@ class ChessViewModel @JvmOverloads constructor(
                 // In the En Passant demo, play the preset setup push (step 0) and en passant capture (step 1),
                 // then continue seamlessly with live AI moves.
                 var extraSuffix: String? = null
-                var fallbackUsedForMove = false
+                var stockfishFallbackUsedForMove = false
+                var maiaFallbackUsedForMove = false
                 val chosen: ChessMove? = run {
                     val epPlan = activeEnPassantDemoPlan
                     if (pattern == DemoPattern.EN_PASSANT && epPlan != null && enPassantDemoStep < 2) {
@@ -2656,21 +2810,33 @@ class ChessViewModel @JvmOverloads constructor(
                         } else {
                             blackStockfishRating
                         }
-                        if (engine is StockfishMoveEngine) {
-                            val result = engine.chooseMoveForDemoWithFallback(
-                                state = snapshot.gameState,
-                                level = level,
-                                recentPositionKeys = demoPositionCounts.toMap(),
-                                stockfishRating = sideRating
-                            )
-                            fallbackUsedForMove = result.usedStockfishFallback
-                            result.move
-                        } else {
-                            engine.chooseMoveForDemo(
-                                state = snapshot.gameState,
-                                level = level,
-                                recentPositionKeys = demoPositionCounts.toMap()
-                            )
+                        when (engine) {
+                            is StockfishMoveEngine -> {
+                                val result = engine.chooseMoveForDemoWithFallback(
+                                    state = snapshot.gameState,
+                                    level = level,
+                                    recentPositionKeys = demoPositionCounts.toMap(),
+                                    stockfishRating = sideRating
+                                )
+                                stockfishFallbackUsedForMove = result.usedStockfishFallback
+                                result.move
+                            }
+                            is MaiaMoveEngine -> {
+                                val result = engine.chooseMoveForDemoWithFallback(
+                                    state = snapshot.gameState,
+                                    level = level,
+                                    recentPositionKeys = demoPositionCounts.toMap()
+                                )
+                                maiaFallbackUsedForMove = result.usedMaiaFallback
+                                result.move
+                            }
+                            else -> {
+                                engine.chooseMoveForDemo(
+                                    state = snapshot.gameState,
+                                    level = level,
+                                    recentPositionKeys = demoPositionCounts.toMap()
+                                )
+                            }
                         }
                     }
                 }
@@ -2684,11 +2850,16 @@ class ChessViewModel @JvmOverloads constructor(
                     break
                 }
 
-                val fallbackPrefix = if (fallbackUsedForMove && !hasAnnouncedStockfishFallback) {
-                    hasAnnouncedStockfishFallback = true
-                    ChessStrings.stockfishFallbackAnnouncement(lang)
-                } else {
-                    null
+                val fallbackPrefix = when {
+                    stockfishFallbackUsedForMove && !hasAnnouncedStockfishFallback -> {
+                        hasAnnouncedStockfishFallback = true
+                        ChessStrings.stockfishFallbackAnnouncement(lang)
+                    }
+                    maiaFallbackUsedForMove && !hasAnnouncedMaiaFallback -> {
+                        hasAnnouncedMaiaFallback = true
+                        ChessStrings.maiaFallbackAnnouncement(lang)
+                    }
+                    else -> null
                 }
                 val (nextState, _, speechDone) = commitMoveWithSpeechTracking(
                     chosen,

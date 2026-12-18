@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var backgroundMusicPlayer: BackgroundMusicPlayer
     private lateinit var voiceModelManager: VoiceModelManager
     private lateinit var voiceMoveRecognizer: VoiceMoveRecognizer
+    private lateinit var maiaModelStore: MaiaModelStore
 
     private var receiversRegistered = false
 
@@ -89,7 +90,10 @@ class MainActivity : ComponentActivity() {
         StockfishEngine.init(applicationContext)
         voiceModelManager = VoiceModelManager(applicationContext)
         voiceMoveRecognizer = VoiceMoveRecognizer(applicationContext, voiceModelManager)
+        maiaModelStore = MaiaModelStore(applicationContext)
         val downloadedVoicePacks = voiceModelManager.downloadedLanguages()
+        val downloadedMaiaModels = maiaModelStore.installedModels()
+        val savedMaiaActiveModelId = settingsStorage.loadMaiaActiveModelId()
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
@@ -122,6 +126,8 @@ class MainActivity : ComponentActivity() {
             voiceInputLanguage = savedVoiceInputLanguage,
             hasMicPermission = hasMicPermission,
             downloadedVoicePacks = downloadedVoicePacks,
+            maiaActiveModelId = savedMaiaActiveModelId,
+            downloadedMaiaModels = downloadedMaiaModels,
             settingsStorage = settingsStorage
         )
         if (savedVoiceInputLanguage in downloadedVoicePacks) {
@@ -366,6 +372,55 @@ class MainActivity : ComponentActivity() {
                         viewModel.setBlackStockfishRatingEnabled(enabled)
                     },
                     onBackFromEngineSettings = viewModel::openSettings,
+                    onOpenMaiaModel = viewModel::openMaiaModelScreen,
+                    onBackFromMaiaModel = viewModel::backFromMaiaModelScreen,
+                    onUseMaiaModel = { model ->
+                        viewModel.useMaiaModel(model)
+                    },
+                    onDeleteMaiaModel = { model ->
+                        val wasInUse = viewModel.uiState.value.maiaActiveModelId == model.id
+                        maiaModelStore.delete(model)
+                        val remaining = maiaModelStore.installedModels()
+                        viewModel.updateDownloadedMaiaModels(remaining)
+                        val nextInUse = if (wasInUse) {
+                            MaiaModel.entries.firstOrNull { it in remaining }
+                        } else {
+                            null
+                        }
+                        viewModel.onMaiaModelDeleted(model, nextInUse)
+                    },
+                    onDownloadMaiaModel = { model ->
+                        if (viewModel.uiState.value.maiaDownload == null &&
+                            !maiaModelStore.isInstalled(model)
+                        ) {
+                            lifecycleScope.launch {
+                                viewModel.setMaiaDownloading(model, 0f)
+                                val succeeded = maiaModelStore.download(model) { progress ->
+                                    runOnUiThread {
+                                        if (viewModel.uiState.value.maiaDownload?.model == model) {
+                                            viewModel.setMaiaDownloading(model, progress)
+                                        }
+                                    }
+                                }
+                                viewModel.updateDownloadedMaiaModels(maiaModelStore.installedModels())
+                                if (viewModel.uiState.value.maiaDownload?.model == model) {
+                                    if (succeeded) {
+                                        viewModel.onMaiaDownloadReady(model)
+                                    } else {
+                                        viewModel.onMaiaDownloadFailed(model)
+                                    }
+                                    if (viewModel.uiState.value.maiaDownload?.model == model) {
+                                        viewModel.setMaiaDownloading(null, 0f)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onCancelMaiaDownload = {
+                        maiaModelStore.cancelDownload()
+                        viewModel.setMaiaDownloading(null, 0f)
+                        viewModel.onMaiaDownloadCancelled()
+                    },
                     onOpenVoiceInputSettings = viewModel::openVoiceInputSettings,
                     onSelectVoiceInputLanguage = { language ->
                         settingsStorage.saveVoiceInputLanguage(language)
@@ -650,6 +705,9 @@ class MainActivity : ComponentActivity() {
         viewModel.setHasMicPermission(micGranted)
         if (::voiceModelManager.isInitialized) {
             viewModel.updateDownloadedVoicePacks(voiceModelManager.downloadedLanguages())
+        }
+        if (::maiaModelStore.isInitialized) {
+            viewModel.updateDownloadedMaiaModels(maiaModelStore.installedModels())
         }
     }
 

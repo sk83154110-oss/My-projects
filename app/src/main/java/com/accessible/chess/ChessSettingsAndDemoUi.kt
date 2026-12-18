@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.roundToInt
 
 // ============================================================================
@@ -2012,6 +2013,9 @@ internal fun EngineSettingsScreen(
     blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     whiteStockfishRatingEnabled: Boolean = true,
     blackStockfishRatingEnabled: Boolean = true,
+    downloadedMaiaModels: Set<MaiaModel> = emptySet(),
+    maiaActiveModelId: String = "",
+    maiaDownload: MaiaDownloadState? = null,
     language: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectEngine: (EngineChoice) -> Unit,
     onToggleSeparateEngines: (Boolean) -> Unit,
@@ -2021,6 +2025,7 @@ internal fun EngineSettingsScreen(
     onBlackStockfishRatingChange: (Int) -> Unit = {},
     onToggleWhiteStockfishRating: (Boolean) -> Unit = {},
     onToggleBlackStockfishRating: (Boolean) -> Unit = {},
+    onOpenMaiaModel: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -2125,6 +2130,14 @@ internal fun EngineSettingsScreen(
                             sliderTag = "engine_black_rating_slider",
                             onRatingChange = onBlackStockfishRatingChange
                         )
+                    } else if (selectedEngine == EngineChoice.MAIA) {
+                        Text(
+                            text = ChessStrings.MAIA_LICENCE_LINE,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("engine_maia_licence")
+                        )
                     }
                 } else {
                     AccessibleDropdownSection(
@@ -2182,6 +2195,14 @@ internal fun EngineSettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("engine_white_stockfish_licence")
                         )
+                    } else if (selectedWhiteEngine == EngineChoice.MAIA) {
+                        Text(
+                            text = ChessStrings.MAIA_LICENCE_LINE,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("engine_white_maia_licence")
+                        )
                     }
 
                     AccessibleDropdownSection(
@@ -2238,6 +2259,460 @@ internal fun EngineSettingsScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("engine_black_stockfish_licence")
+                        )
+                    } else if (selectedBlackEngine == EngineChoice.MAIA) {
+                        Text(
+                            text = ChessStrings.MAIA_LICENCE_LINE,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("engine_black_maia_licence")
+                        )
+                    }
+                }
+
+                val showMaiaModelRow = if (separateEnginesEnabled) {
+                    selectedWhiteEngine == EngineChoice.MAIA || selectedBlackEngine == EngineChoice.MAIA
+                } else {
+                    selectedEngine == EngineChoice.MAIA
+                }
+                if (showMaiaModelRow) {
+                    val activeMaiaModel = MaiaModel.fromId(maiaActiveModelId)?.takeIf { it in downloadedMaiaModels }
+                    val maiaRowText = when {
+                        maiaDownload != null -> {
+                            val pct = (maiaDownload.progress * 100f).roundToInt().coerceIn(0, 100)
+                            "Maia model, downloading ${maiaDownload.model.label}, $pct percent"
+                        }
+                        downloadedMaiaModels.isEmpty() -> "Maia model, no model downloaded"
+                        activeMaiaModel != null -> "Maia model, ${activeMaiaModel.label} in use"
+                        else -> "Maia model, no model in use"
+                    }
+                    Button(
+                        onClick = onOpenMaiaModel,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.Border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighContrastPalette.Surface,
+                            contentColor = HighContrastPalette.TextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 62.dp)
+                            .testTag("engine_maia_model_row")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = maiaRowText,
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = HighContrastPalette.TextSecondary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Maia Model Management Screen
+// ============================================================================
+
+@Composable
+internal fun MaiaModelScreen(
+    downloadedModels: Set<MaiaModel>,
+    activeModelId: String,
+    download: MaiaDownloadState?,
+    onUseModel: (MaiaModel) -> Unit,
+    onDeleteModel: (MaiaModel) -> Unit,
+    onDownloadModel: (MaiaModel) -> Unit,
+    onCancelDownload: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    var actionTargetModel by remember { mutableStateOf<MaiaModel?>(null) }
+    var showDownloadPicker by remember { mutableStateOf(false) }
+
+    val activeModel = MaiaModel.fromId(activeModelId)?.takeIf { it in downloadedModels }
+    val orderedDownloaded = MaiaModel.entries.filter { it in downloadedModels }
+    val orderedAvailable = MaiaModel.entries.filter { it !in downloadedModels && it != download?.model }
+    val remainingToDownload = MaiaModel.entries.filter { it !in downloadedModels }
+    val canDownload = remainingToDownload.isNotEmpty() && download == null
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ScreenBackHeader(
+                    title = "Maia model",
+                    backTag = "maia_model_back",
+                    onBack = onBack
+                )
+
+                Text(
+                    text = "Downloaded models",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .testTag("maia_downloaded_heading")
+                        .semantics { heading() }
+                )
+
+                if (orderedDownloaded.isEmpty()) {
+                    Text(
+                        text = "No models downloaded.",
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("maia_no_downloads")
+                    )
+                } else {
+                    for (model in orderedDownloaded) {
+                        val isInUse = model == activeModel
+                        val rowText = buildString {
+                            append(model.rowLine)
+                            append(", downloaded")
+                            if (isInUse) append(", in use")
+                        }
+                        Button(
+                            onClick = { actionTargetModel = model },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                width = 2.dp,
+                                color = if (isInUse) HighContrastPalette.AccentGold else HighContrastPalette.Border
+                            ),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HighContrastPalette.SurfaceElevated,
+                                contentColor = HighContrastPalette.TextPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 60.dp)
+                                .testTag("maia_downloaded_${model.label.lowercase(Locale.ROOT)}")
+                        ) {
+                            Text(
+                                text = rowText,
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                if (download != null) {
+                    val percent = (download.progress * 100f).roundToInt().coerceIn(0, 100)
+                    val progressText = "Downloading ${download.model.label}, $percent percent"
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = HighContrastPalette.SurfaceElevated,
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("maia_download_progress")
+                            .semantics(mergeDescendants = true) {
+                                stateDescription = progressText
+                            }
+                    ) {
+                        Text(
+                            text = progressText,
+                            color = HighContrastPalette.AccentGold,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onCancelDownload,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .testTag("maia_cancel_download")
+                    ) {
+                        Text(
+                            text = "Cancel download",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Available models",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .testTag("maia_available_heading")
+                        .semantics { heading() }
+                )
+
+                if (MaiaModel.entries.all { it in downloadedModels }) {
+                    Text(
+                        text = "All models downloaded.",
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("maia_all_downloaded")
+                    )
+                } else {
+                    for (model in orderedAvailable) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = HighContrastPalette.Surface,
+                            border = BorderStroke(2.dp, HighContrastPalette.Border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("maia_available_${model.label.lowercase(Locale.ROOT)}")
+                                .semantics(mergeDescendants = true) {}
+                        ) {
+                            Text(
+                                text = "${model.rowLine}, not downloaded",
+                                color = HighContrastPalette.TextSecondary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = { showDownloadPicker = true },
+                    enabled = canDownload,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.AccentGold,
+                        contentColor = HighContrastPalette.Background,
+                        disabledContainerColor = HighContrastPalette.Surface,
+                        disabledContentColor = Color(0xFF7B879D)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .testTag("maia_download_button")
+                ) {
+                    Text(
+                        text = "Download model",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+
+    val targetModel = actionTargetModel
+    if (targetModel != null) {
+        Dialog(
+            onDismissRequest = { actionTargetModel = null },
+            properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = HighContrastPalette.Surface,
+                border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("maia_model_actions_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = targetModel.rowLine,
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("maia_model_actions_title")
+                            .semantics { heading() }
+                    )
+
+                    Button(
+                        onClick = {
+                            actionTargetModel = null
+                            onUseModel(targetModel)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighContrastPalette.AccentGold,
+                            contentColor = HighContrastPalette.Background
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .testTag("maia_use_model")
+                    ) {
+                        Text(
+                            text = "Use this model",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            actionTargetModel = null
+                            onDeleteModel(targetModel)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentDanger),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .testTag("maia_delete_model")
+                    ) {
+                        Text(
+                            text = "Delete model",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { actionTargetModel = null },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .testTag("maia_cancel_model_actions")
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDownloadPicker) {
+        Dialog(
+            onDismissRequest = { showDownloadPicker = false },
+            properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = HighContrastPalette.Surface,
+                border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("maia_download_picker_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Download model",
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("maia_download_picker_title")
+                            .semantics { heading() }
+                    )
+
+                    for (model in remainingToDownload) {
+                        Button(
+                            onClick = {
+                                showDownloadPicker = false
+                                onDownloadModel(model)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(2.dp, HighContrastPalette.Border),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HighContrastPalette.SurfaceElevated,
+                                contentColor = HighContrastPalette.TextPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .testTag("maia_pick_${model.label.lowercase(Locale.ROOT)}")
+                        ) {
+                            Text(
+                                text = model.rowLine,
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showDownloadPicker = false },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .testTag("maia_download_picker_cancel")
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
                 }
@@ -2356,19 +2831,29 @@ internal fun VoiceInputSettingsScreen(
                             tint = if (packButtonEnabled) HighContrastPalette.AccentCyan else HighContrastPalette.AccentGold,
                             modifier = Modifier.size(22.dp)
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                        if (isDownloaded) {
                             Text(
-                                text = "${selectedLanguage.displayLabel} voice pack",
+                                text = "${selectedLanguage.displayLabel} voice pack downloaded",
                                 color = HighContrastPalette.TextPrimary,
                                 fontSize = 18.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = packStatusLabel,
-                                color = HighContrastPalette.TextSecondary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        } else {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${selectedLanguage.displayLabel} voice pack",
+                                    color = HighContrastPalette.TextPrimary,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = packStatusLabel,
+                                    color = HighContrastPalette.TextSecondary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }

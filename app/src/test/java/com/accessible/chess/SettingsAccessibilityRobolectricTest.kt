@@ -1378,6 +1378,468 @@ class SettingsAccessibilityRobolectricTest {
     }
 
     @Test
+    fun maiaRowAppearsFourthInAllEnginePickersWithEnglishNameAndSummary() {
+        var defaultEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var separateEnginesEnabled by mutableStateOf(false)
+        var whiteEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var blackEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var appLang by mutableStateOf(AppLanguage.ENGLISH_US)
+
+        composeRule.setContent {
+            EngineSettingsScreen(
+                selectedEngine = defaultEngine,
+                separateEnginesEnabled = separateEnginesEnabled,
+                selectedWhiteEngine = whiteEngine,
+                selectedBlackEngine = blackEngine,
+                language = appLang,
+                onSelectEngine = { defaultEngine = it },
+                onToggleSeparateEngines = { separateEnginesEnabled = it },
+                onSelectWhiteEngine = { whiteEngine = it },
+                onSelectBlackEngine = { blackEngine = it },
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Classic/Strong show no licence lines.
+        composeRule.onNodeWithTag("engine_maia_licence").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_white_maia_licence").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_maia_licence").assertDoesNotExist()
+
+        // Single mode picker lists Classic, Strong, Stockfish, Maia in order.
+        composeRule.onNodeWithTag("engine_default_dropdown").performClick()
+        composeRule.waitForIdle()
+
+        val classicRow = composeRule.onNodeWithTag("engine_default_classic").fetchSemanticsNode()
+        val strongRow = composeRule.onNodeWithTag("engine_default_strong").fetchSemanticsNode()
+        val stockfishRow = composeRule.onNodeWithTag("engine_default_stockfish").fetchSemanticsNode()
+        val maiaRow = composeRule.onNodeWithTag("engine_default_maia").fetchSemanticsNode()
+
+        assertTrue(strongRow.boundsInRoot.top >= classicRow.boundsInRoot.bottom)
+        assertTrue(stockfishRow.boundsInRoot.top >= strongRow.boundsInRoot.bottom)
+        assertTrue(maiaRow.boundsInRoot.top >= stockfishRow.boundsInRoot.bottom)
+
+        assertTrue(maiaRow.config.isMergingSemanticsOfDescendants)
+        assertNull(maiaRow.config.getOrNull(SemanticsProperties.ContentDescription))
+        val maiaEnglishTexts = maiaRow.config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        assertEquals(
+            listOf("Maia", "Plays like a human at the rating you choose. Needs a downloaded model."),
+            maiaEnglishTexts
+        )
+
+        composeRule.onNodeWithTag("engine_default_maia").performClick()
+        composeRule.waitForIdle()
+        assertEquals(EngineChoice.MAIA, defaultEngine)
+
+        composeRule.onNodeWithTag("engine_maia_licence").performScrollTo().assertIsDisplayed()
+        val licenceText = composeRule.onNodeWithTag("engine_maia_licence")
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        assertEquals(listOf(ChessStrings.MAIA_LICENCE_LINE), licenceText)
+
+        // Single mode swipe order: dropdown -> description -> licence -> model row.
+        val singleStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val dropIdx = singleStops.indexOf("engine_default_dropdown")
+        val descIdx = singleStops.indexOf("engine_single_description")
+        val licIdx = singleStops.indexOf("engine_maia_licence")
+        val modelIdx = singleStops.indexOf("engine_maia_model_row")
+        assertTrue(
+            "Single Maia swipe order invalid: $singleStops",
+            dropIdx >= 0 && descIdx == dropIdx + 1 && licIdx == descIdx + 1 && modelIdx == licIdx + 1
+        )
+
+        // Same English name, summary, and licence in Hindi.
+        appLang = AppLanguage.HINDI
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_default_dropdown").performClick()
+        composeRule.waitForIdle()
+        val maiaHindiTexts = composeRule.onNodeWithTag("engine_default_maia")
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        assertEquals(maiaEnglishTexts, maiaHindiTexts)
+        composeRule.onNodeWithTag("engine_default_maia").performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(ChessStrings.MAIA_LICENCE_LINE),
+            composeRule.onNodeWithTag("engine_maia_licence")
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        // Dual mode pickers also include Maia 4th and show licence only under sides choosing Maia.
+        separateEnginesEnabled = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_maia_licence").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_maia_licence").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("engine_white_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val wStockfish = composeRule.onNodeWithTag("engine_white_stockfish").fetchSemanticsNode()
+        val wMaia = composeRule.onNodeWithTag("engine_white_maia").fetchSemanticsNode()
+        assertTrue(wMaia.boundsInRoot.top >= wStockfish.boundsInRoot.bottom)
+        composeRule.onNodeWithTag("engine_white_maia").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_maia_licence").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("engine_black_maia_licence").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("engine_black_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val bStockfish = composeRule.onNodeWithTag("engine_black_stockfish").fetchSemanticsNode()
+        val bMaia = composeRule.onNodeWithTag("engine_black_maia").fetchSemanticsNode()
+        assertTrue(bMaia.boundsInRoot.top >= bStockfish.boundsInRoot.bottom)
+        composeRule.onNodeWithTag("engine_black_maia").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_black_maia_licence").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun engineSettingsScreenShowsMaiaModelRowOnlyWhenMaiaIsChosen() {
+        var defaultEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var separateEngines by mutableStateOf(false)
+        var whiteEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var blackEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var downloadedModels by mutableStateOf(emptySet<MaiaModel>())
+        var activeModelId by mutableStateOf("")
+        var maiaDownload by mutableStateOf<MaiaDownloadState?>(null)
+        var openedMaiaCount by mutableIntStateOf(0)
+
+        composeRule.setContent {
+            EngineSettingsScreen(
+                selectedEngine = defaultEngine,
+                separateEnginesEnabled = separateEngines,
+                selectedWhiteEngine = whiteEngine,
+                selectedBlackEngine = blackEngine,
+                downloadedMaiaModels = downloadedModels,
+                maiaActiveModelId = activeModelId,
+                maiaDownload = maiaDownload,
+                language = AppLanguage.ENGLISH_US,
+                onSelectEngine = { defaultEngine = it },
+                onToggleSeparateEngines = { separateEngines = it },
+                onSelectWhiteEngine = { whiteEngine = it },
+                onSelectBlackEngine = { blackEngine = it },
+                onOpenMaiaModel = { openedMaiaCount++ },
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Classic, Strong, Stockfish in Single mode show no Maia model row.
+        for (choice in listOf(EngineChoice.CLASSIC, EngineChoice.STRONG, EngineChoice.STOCKFISH)) {
+            defaultEngine = choice
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("engine_maia_model_row").assertDoesNotExist()
+        }
+
+        // Single mode with Maia shows all 4 row states cleanly.
+        defaultEngine = EngineChoice.MAIA
+        composeRule.waitForIdle()
+        val rowNode = composeRule.onNodeWithTag("engine_maia_model_row")
+        rowNode.performScrollTo().assertIsDisplayed()
+        assertEquals(Role.Button, rowNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+        assertEquals(
+            listOf("Maia model, no model downloaded"),
+            rowNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        downloadedModels = setOf(MaiaModel.M23)
+        activeModelId = MaiaModel.M23.id
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf("Maia model, 23M in use"),
+            rowNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        maiaDownload = MaiaDownloadState(MaiaModel.M79, 0.45f)
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf("Maia model, downloading 79M, 45 percent"),
+            rowNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        maiaDownload = null
+        activeModelId = ""
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf("Maia model, no model in use"),
+            rowNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        rowNode.performClick()
+        assertEquals(1, openedMaiaCount)
+
+        // Dual mode with Classic / Strong / Stockfish shows no Maia row; Maia only on White shows it last.
+        separateEngines = true
+        whiteEngine = EngineChoice.STOCKFISH
+        blackEngine = EngineChoice.STRONG
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_maia_model_row").assertDoesNotExist()
+
+        whiteEngine = EngineChoice.MAIA
+        blackEngine = EngineChoice.CLASSIC
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_maia_model_row").performScrollTo().assertIsDisplayed()
+        val dualStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        assertEquals("engine_maia_model_row", dualStops.last())
+        val wDrop = dualStops.indexOf("engine_white_dropdown")
+        val wDesc = dualStops.indexOf("engine_white_description")
+        val wLic = dualStops.indexOf("engine_white_maia_licence")
+        val bHeading = dualStops.indexOf("Black engine")
+        val bDrop = dualStops.indexOf("engine_black_dropdown")
+        val bDesc = dualStops.indexOf("engine_black_description")
+        val modelStop = dualStops.indexOf("engine_maia_model_row")
+        assertTrue(
+            "Dual Maia focus order invalid: $dualStops",
+            wDrop >= 0 && wDesc == wDrop + 1 && wLic == wDesc + 1 &&
+                bHeading == wLic + 1 && bDrop == bHeading + 1 &&
+                bDesc == bDrop + 1 && modelStop == bDesc + 1
+        )
+    }
+
+    @Test
+    fun maiaModelScreenListsDownloadedAndAvailableModelsInEnglish() {
+        var downloadedModels by mutableStateOf(setOf(MaiaModel.M23))
+        var activeModelId by mutableStateOf(MaiaModel.M23.id)
+
+        composeRule.setContent {
+            MaiaModelScreen(
+                downloadedModels = downloadedModels,
+                activeModelId = activeModelId,
+                download = null,
+                onUseModel = {},
+                onDeleteModel = {},
+                onDownloadModel = {},
+                onCancelDownload = {},
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        val row23m = composeRule.onNodeWithTag("maia_downloaded_23m")
+        val row5m = composeRule.onNodeWithTag("maia_available_5m")
+        val row79m = composeRule.onNodeWithTag("maia_available_79m")
+        val dlBtn = composeRule.onNodeWithTag("maia_download_button")
+
+        assertEquals(
+            listOf("Maia 3, 23 million parameters, 91 MB, about half a second per move, downloaded, in use"),
+            row23m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+        assertEquals(Role.Button, row23m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+        assertNull(row23m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription))
+
+        assertEquals(
+            listOf("Maia 3, 5 million parameters, 21 MB, about a quarter of a second per move, not downloaded"),
+            row5m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+        assertNull(row5m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+        assertFalse(row5m.fetchSemanticsNode().config.contains(SemanticsActions.OnClick))
+
+        assertEquals(
+            listOf("Maia 3, 79 million parameters, 312 MB, about one and a half seconds per move, not downloaded"),
+            row79m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+        dlBtn.assertIsEnabled()
+
+        val stops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val expectedOrder = listOf(
+            "maia_model_back",
+            "Maia model",
+            "maia_downloaded_heading",
+            "maia_downloaded_23m",
+            "maia_available_heading",
+            "maia_available_5m",
+            "maia_available_79m",
+            "maia_download_button"
+        )
+        var lastIdx = -1
+        for (tag in expectedOrder) {
+            val idx = stops.indexOf(tag)
+            assertTrue("Expected $tag in order inside $stops", idx > lastIdx)
+            lastIdx = idx
+        }
+
+        // All models downloaded shows All models downloaded. and disables Download model.
+        downloadedModels = MaiaModel.entries.toSet()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("maia_all_downloaded").performScrollTo().assertIsDisplayed()
+        dlBtn.assertIsNotEnabled()
+    }
+
+    @Test
+    fun maiaDownloadPopupListsRemainingModelsAndStartsOneDownload() {
+        var download by mutableStateOf<MaiaDownloadState?>(null)
+        val downloadCalls = mutableListOf<MaiaModel>()
+        var cancelCalls by mutableIntStateOf(0)
+
+        composeRule.setContent {
+            MaiaModelScreen(
+                downloadedModels = emptySet(),
+                activeModelId = "",
+                download = download,
+                onUseModel = {},
+                onDeleteModel = {},
+                onDownloadModel = { downloadCalls.add(it) },
+                onCancelDownload = { cancelCalls++ },
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("maia_no_downloads").assertIsDisplayed()
+        composeRule.onNodeWithTag("maia_download_progress").assertDoesNotExist()
+        composeRule.onNodeWithTag("maia_cancel_download").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("maia_download_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("maia_download_picker_dialog").assertIsDisplayed()
+        assertEquals(
+            listOf("Download model"),
+            composeRule.onNodeWithTag("maia_download_picker_title")
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        val pick5 = composeRule.onNodeWithTag("maia_pick_5m").fetchSemanticsNode()
+        val pick23 = composeRule.onNodeWithTag("maia_pick_23m").fetchSemanticsNode()
+        val pick79 = composeRule.onNodeWithTag("maia_pick_79m").fetchSemanticsNode()
+        val pickCancel = composeRule.onNodeWithTag("maia_download_picker_cancel").fetchSemanticsNode()
+        assertEquals(listOf(MaiaModel.M5.rowLine), pick5.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertEquals(listOf(MaiaModel.M23.rowLine), pick23.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertEquals(listOf(MaiaModel.M79.rowLine), pick79.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertTrue(pick23.boundsInRoot.top >= pick5.boundsInRoot.bottom)
+        assertTrue(pick79.boundsInRoot.top >= pick23.boundsInRoot.bottom)
+        assertTrue(pickCancel.boundsInRoot.top >= pick79.boundsInRoot.bottom)
+
+        composeRule.onNodeWithTag("maia_pick_79m").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("maia_download_picker_dialog").assertDoesNotExist()
+        assertEquals(listOf(MaiaModel.M79), downloadCalls)
+
+        download = MaiaDownloadState(MaiaModel.M79, 0.45f)
+        composeRule.waitForIdle()
+
+        val progressNode = composeRule.onNodeWithTag("maia_download_progress").fetchSemanticsNode()
+        assertEquals(
+            listOf("Downloading 79M, 45 percent"),
+            progressNode.config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+        assertEquals(
+            "Downloading 79M, 45 percent",
+            progressNode.config.getOrNull(SemanticsProperties.StateDescription)
+        )
+        composeRule.onNodeWithTag("maia_available_79m").assertDoesNotExist()
+        composeRule.onNodeWithTag("maia_download_button").assertIsNotEnabled()
+
+        composeRule.onNodeWithTag("maia_cancel_download").performScrollTo().performClick()
+        assertEquals(1, cancelCalls)
+    }
+
+    @Test
+    fun maiaModelActionsPopupOffersUseDeleteCancelAndUsesModel() {
+        var downloadedModels by mutableStateOf(setOf(MaiaModel.M23, MaiaModel.M79))
+        var activeModelId by mutableStateOf(MaiaModel.M23.id)
+        val useCalls = mutableListOf<MaiaModel>()
+        val deleteCalls = mutableListOf<MaiaModel>()
+
+        composeRule.setContent {
+            MaiaModelScreen(
+                downloadedModels = downloadedModels,
+                activeModelId = activeModelId,
+                download = null,
+                onUseModel = {
+                    useCalls.add(it)
+                    activeModelId = it.id
+                },
+                onDeleteModel = { deleteCalls.add(it) },
+                onDownloadModel = {},
+                onCancelDownload = {},
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Tapping downloaded 79M row opens actions popup.
+        composeRule.onNodeWithTag("maia_downloaded_79m").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("maia_model_actions_dialog").assertIsDisplayed()
+        val titleNode = composeRule.onNodeWithTag("maia_model_actions_title").fetchSemanticsNode()
+        assertEquals(listOf(MaiaModel.M79.rowLine), titleNode.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertTrue(titleNode.config.contains(SemanticsProperties.Heading))
+
+        val useNode = composeRule.onNodeWithTag("maia_use_model").fetchSemanticsNode()
+        val delNode = composeRule.onNodeWithTag("maia_delete_model").fetchSemanticsNode()
+        val cancelNode = composeRule.onNodeWithTag("maia_cancel_model_actions").fetchSemanticsNode()
+        assertEquals(listOf("Use this model"), useNode.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertEquals(listOf("Delete model"), delNode.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertEquals(listOf("Cancel"), cancelNode.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertTrue(useNode.boundsInRoot.top >= titleNode.boundsInRoot.bottom)
+        assertTrue(delNode.boundsInRoot.top >= useNode.boundsInRoot.bottom)
+        assertTrue(cancelNode.boundsInRoot.top >= delNode.boundsInRoot.bottom)
+
+        // Cancel closes without calling use or delete.
+        composeRule.onNodeWithTag("maia_cancel_model_actions").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("maia_model_actions_dialog").assertDoesNotExist()
+        assertTrue(useCalls.isEmpty())
+        assertTrue(deleteCalls.isEmpty())
+
+        // Use this model switches active model and closes dialog.
+        composeRule.onNodeWithTag("maia_downloaded_79m").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("maia_use_model").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("maia_model_actions_dialog").assertDoesNotExist()
+        assertEquals(listOf(MaiaModel.M79), useCalls)
+        assertEquals(
+            listOf("${MaiaModel.M79.rowLine}, downloaded, in use"),
+            composeRule.onNodeWithTag("maia_downloaded_79m")
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        // Delete model invokes delete callback and closes dialog.
+        composeRule.onNodeWithTag("maia_downloaded_79m").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("maia_delete_model").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("maia_model_actions_dialog").assertDoesNotExist()
+        assertEquals(listOf(MaiaModel.M79), deleteCalls)
+    }
+
+    @Test
+    fun maiaRatingsStopsAndModelTableAreExact() {
+        val expectedStops = (0..20).map { 600 + it * 100 }
+        assertEquals(21, MaiaRatings.STOPS.size)
+        assertEquals(expectedStops, MaiaRatings.STOPS)
+        assertEquals(1500, MaiaRatings.DEFAULT_RATING)
+        assertEquals(20, MaiaRatings.MAX_INDEX)
+        assertEquals(19, MaiaRatings.SLIDER_STEPS)
+
+        assertEquals(1500, MaiaRatings.normalize(null))
+        assertEquals(1500, MaiaRatings.normalize(1550))
+        for ((idx, stop) in expectedStops.withIndex()) {
+            assertEquals(stop, MaiaRatings.normalize(stop))
+            assertEquals(idx, MaiaRatings.indexFor(stop))
+            assertEquals(stop, MaiaRatings.ratingForIndex(idx))
+        }
+
+        assertEquals(listOf(MaiaModel.M5, MaiaModel.M23, MaiaModel.M79), MaiaModel.entries)
+        assertEquals("maia3-5m", MaiaModel.M5.id)
+        assertEquals("5M", MaiaModel.M5.label)
+        assertEquals(21, MaiaModel.M5.megabytes)
+        assertEquals(20_968_519L, MaiaModel.M5.byteSize)
+        assertEquals("https://huggingface.co/bqrio/maia3-onnx/resolve/main/maia3-5m.fp32.onnx", MaiaModel.M5.url)
+
+        assertEquals("maia3-23m", MaiaModel.M23.id)
+        assertEquals("23M", MaiaModel.M23.label)
+        assertEquals(91, MaiaModel.M23.megabytes)
+        assertEquals(91_018_126L, MaiaModel.M23.byteSize)
+        assertEquals("https://huggingface.co/bqrio/maia3-onnx/resolve/main/maia3-23m.fp32.onnx", MaiaModel.M23.url)
+
+        assertEquals("maia3-79m", MaiaModel.M79.id)
+        assertEquals("79M", MaiaModel.M79.label)
+        assertEquals(312, MaiaModel.M79.megabytes)
+        assertEquals(311_720_935L, MaiaModel.M79.byteSize)
+        assertEquals("https://huggingface.co/bqrio/maia3-onnx/resolve/main/maia3-79m.fp32.onnx", MaiaModel.M79.url)
+    }
+
+    @Test
     fun stockfishRatingsStopsStorageAndUciConfigAreExact() {
         val expectedStops = listOf(
             1320, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200,
@@ -2114,13 +2576,13 @@ class SettingsAccessibilityRobolectricTest {
             packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
         )
 
-        // State 3: Downloaded -> "Hindi model downloaded" (enabled, tappable)
+        // State 3: Downloaded -> single line "Hindi voice pack downloaded" (enabled, tappable)
         downloadingPack = null
         downloadedPacks = setOf(VoiceInputLanguage.HINDI)
         composeRule.waitForIdle()
         packBtn.assertIsEnabled()
         assertEquals(
-            listOf("Hindi voice pack", "Hindi model downloaded"),
+            listOf("Hindi voice pack downloaded"),
             packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
         )
 
@@ -2177,12 +2639,12 @@ class SettingsAccessibilityRobolectricTest {
             packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
         )
 
-        // With English selected and downloaded -> "English model downloaded" (enabled)
+        // With English selected and downloaded -> single line "English voice pack downloaded" (enabled)
         downloadedPacks = setOf(VoiceInputLanguage.ENGLISH)
         composeRule.waitForIdle()
         packBtn.assertIsEnabled()
         assertEquals(
-            listOf("English voice pack", "English model downloaded"),
+            listOf("English voice pack downloaded"),
             packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
         )
     }

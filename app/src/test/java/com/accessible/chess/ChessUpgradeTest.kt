@@ -2687,11 +2687,14 @@ class ChessUpgradeTest {
         assertEquals(EngineChoice.STRONG, EngineChoice.fromId(" STRONG "))
         assertEquals(EngineChoice.STOCKFISH, EngineChoice.fromId("stockfish"))
         assertEquals(EngineChoice.STOCKFISH, EngineChoice.fromId(" STOCKFISH "))
+        assertEquals(EngineChoice.MAIA, EngineChoice.fromId("maia"))
+        assertEquals(EngineChoice.MAIA, EngineChoice.fromId(" MAIA "))
 
-        assertEquals(listOf(ClassicMoveEngine, StrongMoveEngine, StockfishMoveEngine), ChessEngines.all)
+        assertEquals(listOf(ClassicMoveEngine, StrongMoveEngine, StockfishMoveEngine, MaiaMoveEngine), ChessEngines.all)
         assertEquals(ClassicMoveEngine, ChessEngines.engineFor(EngineChoice.CLASSIC))
         assertEquals(StrongMoveEngine, ChessEngines.engineFor(EngineChoice.STRONG))
         assertEquals(StockfishMoveEngine, ChessEngines.engineFor(EngineChoice.STOCKFISH))
+        assertEquals(MaiaMoveEngine, ChessEngines.engineFor(EngineChoice.MAIA))
 
         val initial = ChessEngine.initialState()
         ChessAi.resetOpeningHistory()
@@ -3182,6 +3185,89 @@ class ChessUpgradeTest {
         } finally {
             StockfishEngine.resetForTest()
         }
+    }
+
+    @Test
+    fun maiaPlaysTheStrongEngineMoveAndAnnouncesFallbackOnce() = runTest(testDispatcher) {
+        EngineLearning.beginNewGame()
+        val afterE4 = ChessEngine.applyMove(
+            ChessEngine.initialState(),
+            ChessEngine.legalMovesFrom(ChessEngine.initialState(), sq("e2")).first { it.to == sq("e4") }
+        )
+        val keysAfterE4 = mapOf(
+            ChessEngine.initialState().positionKey() to 1,
+            afterE4.positionKey() to 1
+        )
+        val expectedStrongMove = StrongChessEngine.chooseMoveVsComputer(
+            state = afterE4,
+            difficulty = AiDifficulty.EASY,
+            recentPositionKeys = keysAfterE4,
+            random = Random(42)
+        )
+        val maiaSelection = MaiaMoveEngine.chooseMoveVsComputerWithFallback(
+            state = afterE4,
+            difficulty = AiDifficulty.EASY,
+            recentPositionKeys = keysAfterE4,
+            random = Random(42)
+        )
+        assertNotNull(expectedStrongMove)
+        assertEquals(expectedStrongMove, maiaSelection.move)
+        assertTrue(maiaSelection.usedMaiaFallback)
+        assertFalse(maiaSelection.usedStockfishFallback)
+
+        EngineLearning.beginNewGame()
+        val vm = ChessViewModel(
+            computeDispatcher = testDispatcher,
+            aiDelayMs = 0L,
+            demoMoveIntervalOverrideMs = 50L
+        )
+        val emitted = mutableListOf<AudioFeedbackEvent>()
+        val collector = launch { vm.audioEvents.collect { emitted.add(it) } }
+        advanceUntilIdle()
+
+        vm.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+        vm.selectDefaultEngine(EngineChoice.MAIA)
+        vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY)
+        advanceUntilIdle()
+
+        vm.onSquareTapped(sq("e2"))
+        vm.onSquareTapped(sq("e4"))
+        advanceUntilIdle()
+
+        assertEquals(2, vm.uiState.value.moveHistory.size)
+        val fallbackCountAfterFirst = emitted.count {
+            it.speech.contains(ChessStrings.maiaFallbackAnnouncement(AppLanguage.HINDI))
+        }
+        assertEquals("Maia fallback must be announced once on first Maia move", 1, fallbackCountAfterFirst)
+
+        // Advance to move 4 (fullMoveNumber >= 4), where StrongChessEngine has zero opening randomness,
+        // and verify Maia plays the exact StrongChessEngine move without repeating the fallback speech.
+        repeat(2) {
+            val whiteMove = ChessEngine.allLegalMoves(vm.uiState.value.gameState).first()
+            vm.onSquareTapped(whiteMove.from)
+            vm.onSquareTapped(whiteMove.to)
+            advanceUntilIdle()
+        }
+        val move4 = ChessEngine.allLegalMoves(vm.uiState.value.gameState).first()
+        val stateBeforeBlackMove4 = ChessEngine.applyMove(vm.uiState.value.gameState, move4)
+        val expectedDeterministicMove = StrongChessEngine.chooseMoveVsComputer(
+            state = stateBeforeBlackMove4,
+            difficulty = AiDifficulty.EASY,
+            recentPositionKeys = (vm.uiState.value.history + vm.uiState.value.gameState + stateBeforeBlackMove4)
+                .groupingBy { it.positionKey() }
+                .eachCount()
+        )
+        vm.onSquareTapped(move4.from)
+        vm.onSquareTapped(move4.to)
+        advanceUntilIdle()
+
+        assertEquals(expectedDeterministicMove, vm.uiState.value.moveHistory.lastOrNull())
+        val fallbackCountAfterFourth = emitted.count {
+            it.speech.contains(ChessStrings.maiaFallbackAnnouncement(AppLanguage.HINDI))
+        }
+        assertEquals("Maia fallback must NOT repeat on subsequent moves", 1, fallbackCountAfterFourth)
+
+        collector.cancel()
     }
 
     @Test

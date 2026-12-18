@@ -407,6 +407,13 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString(KEY_VOICE_INPUT_LANGUAGE, language.code).apply()
     }
 
+    fun loadMaiaActiveModelId(): String =
+        prefs.getString(KEY_MAIA_ACTIVE_MODEL_ID, "").orEmpty()
+
+    fun saveMaiaActiveModelId(id: String?) {
+        prefs.edit().putString(KEY_MAIA_ACTIVE_MODEL_ID, id.orEmpty()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
@@ -436,6 +443,7 @@ class SettingsStorage(context: Context) {
         private const val KEY_WHITE_STOCKFISH_RATING_ENABLED = "white_stockfish_rating_enabled"
         private const val KEY_BLACK_STOCKFISH_RATING_ENABLED = "black_stockfish_rating_enabled"
         private const val KEY_VOICE_INPUT_LANGUAGE = "voice_input_language"
+        private const val KEY_MAIA_ACTIVE_MODEL_ID = "maia_active_model_id"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }
@@ -1262,6 +1270,7 @@ object ChessStrings {
     }
 
     const val STOCKFISH_LICENCE_LINE = "Stockfish 19, GPLv3 licence, stockfishchess.org"
+    const val MAIA_LICENCE_LINE = "Maia 3, AGPLv3 licence, CSSLab, University of Toronto"
 
     fun engineName(choice: EngineChoice, lang: AppLanguage): String = choice.displayName
 
@@ -1270,6 +1279,51 @@ object ChessStrings {
     fun stockfishFallbackAnnouncement(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "इस फ़ोन पर स्टॉकफ़िश उपलब्ध नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"
         else -> "Stockfish is not available on this phone. Using the strong engine."
+    }
+
+    fun maiaFallbackAnnouncement(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "माया तैयार नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"
+        else -> "Maia is not ready. Using the strong engine."
+    }
+
+    fun maiaDownloadStarted(model: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "माया $model डाउनलोड हो रहा है।"
+        else -> "Downloading Maia $model."
+    }
+
+    fun maiaDownloadProgress(model: String, percent: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "माया $model डाउनलोड हो रहा है, $percent प्रतिशत।"
+        else -> "Downloading Maia $model, $percent percent."
+    }
+
+    fun maiaDownloadReady(model: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "माया $model तैयार है।"
+        else -> "Maia $model is ready."
+    }
+
+    fun maiaDownloadFailed(model: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "माया $model डाउनलोड नहीं हो सका। कनेक्शन जांचें।"
+        else -> "Maia $model could not be downloaded. Check your connection."
+    }
+
+    fun maiaDownloadCancelled(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "डाउनलोड रद्द किया गया।"
+        else -> "Download cancelled."
+    }
+
+    fun maiaModelDeleted(model: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "माया $model हटा दिया गया।"
+        else -> "Maia $model deleted."
+    }
+
+    fun maiaModelDeletedAndSwitched(deleted: String, next: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "माया $deleted हटा दिया गया। माया $next अब उपयोग में है।"
+        else -> "Maia $deleted deleted. Maia $next is in use."
+    }
+
+    fun maiaModelInUse(model: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "माया $model उपयोग में है।"
+        else -> "Maia $model is in use."
     }
 
     // ------------------------------------------------------------------------

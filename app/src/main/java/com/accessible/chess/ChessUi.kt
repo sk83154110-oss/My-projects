@@ -207,6 +207,12 @@ fun AccessibleChessApp(
     onToggleWhiteStockfishRating: (Boolean) -> Unit = {},
     onToggleBlackStockfishRating: (Boolean) -> Unit = {},
     onBackFromEngineSettings: () -> Unit = {},
+    onOpenMaiaModel: () -> Unit = {},
+    onBackFromMaiaModel: () -> Unit = {},
+    onUseMaiaModel: (MaiaModel) -> Unit = {},
+    onDeleteMaiaModel: (MaiaModel) -> Unit = {},
+    onDownloadMaiaModel: (MaiaModel) -> Unit = {},
+    onCancelMaiaDownload: () -> Unit = {},
     onOpenVoiceInputSettings: () -> Unit = {},
     onSelectVoiceInputLanguage: (VoiceInputLanguage) -> Unit = {},
     onDownloadVoicePack: (VoiceInputLanguage) -> Unit = {},
@@ -343,6 +349,9 @@ fun AccessibleChessApp(
             blackStockfishRating = uiState.blackStockfishRating,
             whiteStockfishRatingEnabled = uiState.whiteStockfishRatingEnabled,
             blackStockfishRatingEnabled = uiState.blackStockfishRatingEnabled,
+            downloadedMaiaModels = uiState.downloadedMaiaModels,
+            maiaActiveModelId = uiState.maiaActiveModelId,
+            maiaDownload = uiState.maiaDownload,
             language = uiState.selectedLanguage,
             onSelectEngine = onSelectDefaultEngine,
             onToggleSeparateEngines = onToggleSeparateEngines,
@@ -352,7 +361,18 @@ fun AccessibleChessApp(
             onBlackStockfishRatingChange = onBlackStockfishRatingChange,
             onToggleWhiteStockfishRating = onToggleWhiteStockfishRating,
             onToggleBlackStockfishRating = onToggleBlackStockfishRating,
+            onOpenMaiaModel = onOpenMaiaModel,
             onBack = onBackFromEngineSettings
+        )
+        AppScreen.MaiaModel -> MaiaModelScreen(
+            downloadedModels = uiState.downloadedMaiaModels,
+            activeModelId = uiState.maiaActiveModelId,
+            download = uiState.maiaDownload,
+            onUseModel = onUseMaiaModel,
+            onDeleteModel = onDeleteMaiaModel,
+            onDownloadModel = onDownloadMaiaModel,
+            onCancelDownload = onCancelMaiaDownload,
+            onBack = onBackFromMaiaModel
         )
         AppScreen.VoiceInputSettings -> VoiceInputSettingsScreen(
             selectedLanguage = uiState.voiceInputLanguage,

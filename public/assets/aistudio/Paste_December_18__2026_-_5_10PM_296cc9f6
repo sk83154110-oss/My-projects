@@ -1,0 +1,219 @@
+Step 1 of 3: Maia becomes a fourth engine you can choose and its models can be downloaded. Maia does not play its own moves yet. It says so once and plays with the strong engine, and the real Maia engine comes in the next update.
+
+Make these changes to the Accessible Chess app. Do not change anything else about how the app looks, speaks or plays.
+
+The app is at versionCode 23 / "1.23". Everything 1.23 does must keep working exactly as it does now, including the Turn announcement switch being respected by every message builder, and the Voice input settings voice pack row opening its Cancel / Delete model popup. This change bumps to versionCode 24 / "1.24".
+
+A) Voice input settings: a downloaded pack row reads one line.
+In `ChessSettingsAndDemoUi.kt`, in `VoiceInputSettingsScreen`, when the selected language's pack is installed the row must show one line of text and nothing else, reading exactly "Hindi voice pack downloaded", or "English voice pack downloaded" for English. Drop the separate "<language> voice pack" name line and the separate status line in that state, so the row holds one `Text`, has no `contentDescription`, and TalkBack reads that one phrase once in one focus stop.
+Keep the mic icon, the colours, the height, the test tag `voice_input_pack_button`, the row enabled and tappable, and the Cancel / Delete model popup it opens.
+The other two states stay exactly as they are today: not installed reads the two lines "Hindi voice pack" and "Download, 42 MB" ("English voice pack" and "Download, 40 MB" for English); downloading reads "Hindi voice pack" and "Downloading, 37 percent". No other text on that screen changes.
+
+B) A fourth engine: Maia.
+In `ChessEngines.kt`, add `MAIA` to the `EngineChoice` enum as the fourth entry, after `STOCKFISH`:
+- id = "maia"
+- displayName = "Maia"
+- summary = "Plays like a human at the rating you choose. Needs a downloaded model."
+`EngineChoice.fromId` must map "maia" to `MAIA` and keep falling back to `CLASSIC` for anything unknown.
+`EngineMoveSelection` gains `val usedMaiaFallback: Boolean = false`, after `usedStockfishFallback`.
+Add `object MaiaMoveEngine : MoveEngine` with `choice = EngineChoice.MAIA`:
+- Its interface methods `chooseMoveVsComputer` and `chooseMoveForDemo` delegate to `StrongChessEngine.chooseMoveVsComputer` and `StrongChessEngine.chooseMoveForDemo` with the same arguments, so the interface compiles and nothing can crash through them.
+- Add `fun chooseMoveVsComputerWithFallback(state: ChessState, difficulty: AiDifficulty, recentPositionKeys: Map<String, Int> = emptyMap(), random: Random = Random.Default, maiaRating: Int? = null): EngineMoveSelection` and `fun chooseMoveForDemoWithFallback(state: ChessState, level: Int, recentPositionKeys: Map<String, Int> = emptyMap(), random: Random = Random.Default, maiaRating: Int? = null): EngineMoveSelection`, the same shape as the two `StockfishMoveEngine` fallback methods.
+- Both return `EngineMoveSelection(null, false)` when `state.status.isGameOver`, exactly like the Stockfish versions.
+- Otherwise both return the strong engine's move for the same arguments with `usedMaiaFallback = true`. In this step Maia has no engine of its own, so every move it makes is the strong engine's move and every move reports the fallback.
+- `maiaRating` is accepted and ignored in this step. It exists so the next step can pass Maia's playing rating through the same call. Do not read it, and do not add any rating state or slider in this step.
+`ChessEngines.all` becomes Classic, Strong, Stockfish, Maia in that order, and `ChessEngines.engineFor` gains `EngineChoice.MAIA -> MaiaMoveEngine` so the `when` stays exhaustive. Every engine picker already reads `ChessEngines.all`, so Maia then appears in Single engine mode, in both Dual engine side pickers, and in Play vs Computer.
+Maia's name and summary stay in English in every language, exactly like Stockfish's: `ChessStrings.engineName` and `engineSummary` already return `displayName` and `summary`, so change nothing there.
+Add to `ChessStrings.kt`, next to `STOCKFISH_LICENCE_LINE`: `const val MAIA_LICENCE_LINE = "Maia 3, AGPLv3 licence, CSSLab, University of Toronto"`.
+Show it under a Maia engine row exactly where `STOCKFISH_LICENCE_LINE` shows today: in Single engine mode as a `Text` with tag `engine_maia_licence` directly after the engine description, and in Dual engine mode with tags `engine_white_maia_licence` and `engine_black_maia_licence`, each after that side's description. Same size, colour and weight as the Stockfish licence line, and it never changes with the app language.
+
+C) The ONNX runtime inside the app.
+In `gradle/libs.versions.toml` add `onnxruntimeAndroid = "1.32.0"` under `[versions]` and `onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntimeAndroid" }` under `[libraries]`.
+In `app/build.gradle.kts` add `implementation(libs.onnxruntime.android)` to the dependencies block. The `defaultConfig` block already contains `ndk { abiFilters += "arm64-v8a" }`: leave it exactly as it is and do not add a second one. Expect the APK to grow by about 14 MB.
+Nothing uses this dependency in this step. It is added now so the next step only adds code. Do not import it anywhere, do not create a session, and never bundle a model file in the APK. No other dependency changes.
+
+D) The model table, in a new file `MaiaModels.kt`, exactly these values:
+
+```kotlin
+enum class MaiaModel(
+    val id: String,
+    val label: String,
+    val parameters: String,
+    val megabytes: Int,
+    val byteSize: Long,
+    val moveTime: String,
+    val url: String
+) {
+    M5(
+        id = "maia3-5m",
+        label = "5M",
+        parameters = "5 million",
+        megabytes = 21,
+        byteSize = 20_968_519L,
+        moveTime = "about a quarter of a second per move",
+        url = "https://huggingface.co/bqrio/maia3-onnx/resolve/main/maia3-5m.fp32.onnx"
+    ),
+    M23(
+        id = "maia3-23m",
+        label = "23M",
+        parameters = "23 million",
+        megabytes = 91,
+        byteSize = 91_018_126L,
+        moveTime = "about half a second per move",
+        url = "https://huggingface.co/bqrio/maia3-onnx/resolve/main/maia3-23m.fp32.onnx"
+    ),
+    M79(
+        id = "maia3-79m",
+        label = "79M",
+        parameters = "79 million",
+        megabytes = 312,
+        byteSize = 311_720_935L,
+        moveTime = "about one and a half seconds per move",
+        url = "https://huggingface.co/bqrio/maia3-onnx/resolve/main/maia3-79m.fp32.onnx"
+    );
+
+    val fileName: String get() = "$id.fp32.onnx"
+
+    /** The one English line a model row reads, the same in every language. */
+    val rowLine: String
+        get() = "Maia 3, $parameters parameters, $megabytes MB, $moveTime"
+
+    companion object {
+        fun fromId(id: String?): MaiaModel? = entries.firstOrNull { it.id == id }
+    }
+}
+
+object MaiaRatings {
+    const val DEFAULT_RATING: Int = 1500
+
+    /** Maia's own rating range: 600 to 2600 in steps of 100, 21 stops. */
+    val STOPS: List<Int> = (0..20).map { 600 + it * 100 }
+
+    val MAX_INDEX: Int get() = STOPS.lastIndex
+    val SLIDER_STEPS: Int get() = (STOPS.size - 2).coerceAtLeast(0)
+
+    fun normalize(rating: Int?): Int =
+        if (rating != null && rating in STOPS) rating else DEFAULT_RATING
+
+    fun indexFor(rating: Int?): Int =
+        STOPS.indexOf(normalize(rating)).coerceAtLeast(0)
+
+    fun ratingForIndex(index: Int): Int =
+        STOPS[index.coerceIn(0, STOPS.lastIndex)]
+}
+```
+
+There is no 3M entry: that size is the paper's ablation, not a playable release. Three sizes only, in the order 5M, 23M, 79M.
+`MaiaRatings` is only a table in this step. Nothing reads a rating yet, and there is no slider anywhere.
+
+E) The Maia model screen, the model store and the downloads.
+Add `AppScreen.MaiaModel` to the `AppScreen` sealed interface in `ChessViewModel.kt`.
+
+E1) The row in Chess engine settings.
+In `EngineSettingsScreen`, add one row at the very end of the column, after the whole Single or Dual engine block: label "Maia model", tag `engine_maia_model_row`, one focus stop with role Button, label and value in the same merged text, in exactly one of these forms:
+- "Maia model, no model downloaded" when no model file is downloaded
+- "Maia model, downloading 79M, 45 percent" while a download runs
+- "Maia model, 23M in use" when a model is downloaded and is the model in use
+- "Maia model, no model in use" when models are downloaded but none is in use
+The row exists only when Maia is the Single engine, or when either Dual engine side is Maia. Tapping it opens the Maia model screen.
+
+E2) The screen `MaiaModelScreen`, in `ChessSettingsAndDemoUi.kt`.
+It takes `downloadedModels: Set<MaiaModel>`, `activeModelId: String`, `download: MaiaDownloadState?`, `onUseModel: (MaiaModel) -> Unit`, `onDeleteModel: (MaiaModel) -> Unit`, `onDownloadModel: (MaiaModel) -> Unit`, `onCancelDownload: () -> Unit` and `onBack: () -> Unit`. Both popups are local `remember { mutableStateOf(...) }` state inside this screen, exactly like the voice pack delete popup, and neither is a new `AppScreen`.
+- `ScreenBackHeader` with title "Maia model" and tag `maia_model_back`.
+- Heading "Downloaded models", tag `maia_downloaded_heading`.
+- One row per downloaded model, in the order 5M, 23M, 79M, tags `maia_downloaded_5m`, `maia_downloaded_23m`, `maia_downloaded_79m`. Each row is one focus stop that merges its children, role Button, no `contentDescription`, and reads its text once: the model's `rowLine`, then ", downloaded", then ", in use" when it is the model in use. So a downloaded 23M that is in use reads exactly "Maia 3, 23 million parameters, 91 MB, about half a second per move, downloaded, in use", and a downloaded 79M that is not in use reads "Maia 3, 79 million parameters, 312 MB, about one and a half seconds per move, downloaded". Tapping a downloaded row opens the model actions popup (E3).
+- When no model is downloaded, one plain text row, tag `maia_no_downloads`, reading "No models downloaded."
+- While a download runs: one progress row, tag `maia_download_progress`, one focus stop, text and `stateDescription` both "Downloading 79M, 45 percent", followed by a "Cancel download" button, tag `maia_cancel_download`. Neither exists when no download runs.
+- Heading "Available models", tag `maia_available_heading`.
+- One row per model that is neither downloaded nor currently downloading, in the order 5M, 23M, 79M, tags `maia_available_5m`, `maia_available_23m`, `maia_available_79m`. Each is one plain focus stop, not clickable and with no role, reading its text once: the model's `rowLine`, then ", not downloaded". A model being downloaded is in neither list until its download finishes.
+- When every model is downloaded, one plain text row, tag `maia_all_downloaded`, reading "All models downloaded."
+- A "Download model" button, tag `maia_download_button`, at the end of the screen. It is enabled only when at least one model is not downloaded and no download is running, and disabled otherwise. Tapping it opens the download popup (E4).
+- No other text on this screen, and no paragraph explaining Maia.
+
+E3) The model actions popup, opened by tapping a downloaded row.
+A `Dialog` with tag `maia_model_actions_dialog`, `dismissOnClickOutside = false`, back press acts as Cancel, built like the voice pack delete popup in the same file. Inside: a heading with tag `maia_model_actions_title` and heading semantics reading the model's `rowLine`, for example "Maia 3, 23 million parameters, 91 MB, about half a second per move". Then three full width buttons stacked vertically in exactly this order:
+- "Use this model", tag `maia_use_model`
+- "Delete model", tag `maia_delete_model`
+- "Cancel", tag `maia_cancel_model_actions`
+Use this model makes that model the model in use, closes the popup and speaks "Maia 23M is in use." Choosing it for the model already in use closes the popup and speaks the same line, and changes nothing else.
+Delete model deletes that model's file, closes the popup and speaks the deleted line from section F. If the deleted model was the model in use, the next downloaded model in the 5M, 23M, 79M order becomes the model in use and the same announcement names it; if no model remains downloaded, no model is in use.
+Cancel closes the popup and changes nothing.
+
+E4) The download popup, opened by the Download model button.
+A `Dialog` with tag `maia_download_picker_dialog`, heading "Download model" with tag `maia_download_picker_title`, then one full width button per model that is not downloaded, in the order 5M, 23M, 79M, tags `maia_pick_5m`, `maia_pick_23m`, `maia_pick_79m`, each reading its model's `rowLine` once, for example "Maia 3, 5 million parameters, 21 MB, about a quarter of a second per move". Then a "Cancel" button, tag `maia_download_picker_cancel`. Choosing a model closes the popup and starts that download.
+
+E5) All visible text on this screen and in both popups is English in every language.
+Write every label, heading and row line in E1 to E4 as a plain English literal in the composable, exactly as the engine settings labels are written today. Do not add any of this text to `ChessStrings` and do not translate it. Only the spoken announcements in section F follow the app's announcement language.
+
+E6) The store and the download, in a new file `MaiaModelStore.kt`.
+- `class MaiaModelStore(context: Context)` with `val modelDir: File = File(context.filesDir, "maia")`. Files there survive app updates and are never in the cache directory.
+- `fun installedModels(): Set<MaiaModel>` treats a model as installed only when its file exists and its length equals `byteSize`; a file with any other length is deleted and the model is reported as not installed.
+- `fun isInstalled(model: MaiaModel): Boolean` and `fun delete(model: MaiaModel)`.
+- `suspend fun download(model: MaiaModel, onProgress: (Float) -> Unit): Boolean` runs on `Dispatchers.IO`, uses `HttpURLConnection` with 15 second connect and read timeouts, follows redirects, writes to `<fileName>.part` in the model directory, and renames to the final name only after the byte count equals `model.byteSize`. On a short read, a network error, a cancellation or a size mismatch it deletes the part file and returns false. It reports progress every 256 KB and caps reported progress at 0.98 until the rename succeeds, like `VoiceModelManager` does.
+- `fun cancelDownload()` sets a `@Volatile` flag that `download` checks at every chunk, so a cancel stops the loop, deletes the part file and returns false. `download` clears the flag when it starts.
+- Only one download runs at a time. MainActivity starts a download only when `viewModel.uiState.value.maiaDownload == null`, the same guard the voice pack download uses.
+- Add `<exclude domain="file" path="maia"/>` inside `<full-backup-content>` in `res/xml/backup_rules.xml` and inside `<cloud-backup>` in `res/xml/data_extraction_rules.xml`, so a downloaded model is never uploaded to Google backup.
+
+F) Wiring in the ViewModel, MainActivity and the UI.
+- `ChessUiState` gains `val maiaActiveModelId: String = ""`, `val downloadedMaiaModels: Set<MaiaModel> = emptySet()` and `val maiaDownload: MaiaDownloadState? = null`. Add `data class MaiaDownloadState(val model: MaiaModel, val progress: Float)` next to `ChessUiState`.
+- Add the setters for `maiaActiveModelId` and `downloadedMaiaModels`, the `applyInitialSettings` parameters `maiaActiveModelId: String = ""` and `downloadedMaiaModels: Set<MaiaModel> = emptySet()`, and load and save them in `MainActivity` the same way as the existing engine settings.
+- `SettingsStorage` gains `loadMaiaActiveModelId(): String` and `saveMaiaActiveModelId(id: String?)`, keyed `maia_active_model_id` with the empty string meaning no model in use, declared next to the existing engine keys.
+- Add the ViewModel actions the screen needs, mirroring the voice pack actions:
+  - `setMaiaDownloading(model: MaiaModel?, progress: Float = 0f)` stores `MaiaDownloadState(model, progress.coerceIn(0f, 1f))`, or clears it when `model` is null. It speaks `ChessStrings.maiaDownloadStarted(model.label, lang)` once when a download begins, and `ChessStrings.maiaDownloadProgress(model.label, percent, lang)` at each 10 percent step it crosses.
+  - `updateDownloadedMaiaModels(models: Set<MaiaModel>)`.
+  - `setMaiaActiveModel(model: MaiaModel?)` sets the state and saves `maia_active_model_id`. This one says nothing.
+  - `useMaiaModel(model: MaiaModel)` sets the active model, saves it and speaks `ChessStrings.maiaModelInUse(model.label, lang)`.
+  - `onMaiaModelDeleted(model: MaiaModel, nextInUse: MaiaModel?)` sets the active model to `nextInUse`, saves it and speaks `ChessStrings.maiaModelDeleted(model.label, lang)` when `nextInUse` is null, or `ChessStrings.maiaModelDeletedAndSwitched(model.label, nextInUse.label, lang)` when it is not.
+  - `onMaiaDownloadReady(model: MaiaModel)` speaks `ChessStrings.maiaDownloadReady(model.label, lang)` and, when no model is in use yet, makes `model` the model in use.
+  - `onMaiaDownloadFailed(model: MaiaModel)` speaks `ChessStrings.maiaDownloadFailed(model.label, lang)` and keeps the previous model in use.
+  - `onMaiaDownloadCancelled()` speaks `ChessStrings.maiaDownloadCancelled(lang)`.
+  - `openMaiaModelScreen()` sets `screen = AppScreen.MaiaModel`, and `backFromMaiaModelScreen()` returns to `AppScreen.EngineSettings`.
+- `MainActivity`: create `maiaModelStore = MaiaModelStore(applicationContext)` next to `voiceModelManager`, pass `maiaActiveModelId = settingsStorage.loadMaiaActiveModelId()` and `downloadedMaiaModels = maiaModelStore.installedModels()` into `applyInitialSettings`, and save the active model id in the matching callback.
+- `MainActivity` starts the download in `lifecycleScope` exactly like the voice pack download, in this order: guard on `viewModel.uiState.value.maiaDownload == null` and `!maiaModelStore.isInstalled(model)`; call `viewModel.setMaiaDownloading(model, 0f)`; run `maiaModelStore.download(model) { progress -> runOnUiThread { viewModel.setMaiaDownloading(model, progress) } }`; refresh with `viewModel.updateDownloadedMaiaModels(maiaModelStore.installedModels())`; then, while the download state still names this model, call `viewModel.onMaiaDownloadReady(model)` when the download returned true and `viewModel.onMaiaDownloadFailed(model)` when it returned false; then, again only while the download state still names this model, clear it with `viewModel.setMaiaDownloading(null, 0f)`. A cancel has already cleared the state, so a cancelled download says nothing more.
+- `MainActivity` cancel: `onCancelMaiaDownload = { maiaModelStore.cancelDownload(); viewModel.setMaiaDownloading(null, 0f); viewModel.onMaiaDownloadCancelled() }`.
+- `MainActivity` delete: delete the file with `maiaModelStore.delete(model)`, refresh `viewModel.updateDownloadedMaiaModels(maiaModelStore.installedModels())`, work out `nextInUse` as the next installed model in 5M, 23M, 79M order when the deleted model was in use and `null` when none remains, and call `viewModel.onMaiaModelDeleted(model, nextInUse)`.
+- `AccessibleChessApp` in `ChessUi.kt` gains the callbacks `onOpenMaiaModel`, `onBackFromMaiaModel`, `onUseMaiaModel: (MaiaModel) -> Unit`, `onDeleteMaiaModel: (MaiaModel) -> Unit`, `onDownloadMaiaModel: (MaiaModel) -> Unit`, `onCancelMaiaDownload`, and composes `AppScreen.MaiaModel -> MaiaModelScreen(...)`. `EngineSettingsScreen` gains the matching parameters, including `downloadedMaiaModels`, `maiaActiveModelId`, `maiaDownload` and `onOpenMaiaModel`, and opens the Maia model screen from its row. `MainActivity` passes them all through.
+- Add these strings in `ChessStrings.kt`, English and Hindi, spoken only. `model` here means the model's `label`, so the spoken lines say 5M, 23M or 79M, never "Maia 3":
+  - `maiaFallbackAnnouncement(lang)`: "Maia is not ready. Using the strong engine." and "माया तैयार नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"
+  - `maiaDownloadStarted(model, lang)`: "Downloading Maia 23M." and "माया 23M डाउनलोड हो रहा है।"
+  - `maiaDownloadProgress(model, percent, lang)`: "Downloading Maia 23M, 45 percent." and "माया 23M डाउनलोड हो रहा है, 45 प्रतिशत।"
+  - `maiaDownloadReady(model, lang)`: "Maia 23M is ready." and "माया 23M तैयार है।"
+  - `maiaDownloadFailed(model, lang)`: "Maia 23M could not be downloaded. Check your connection." and "माया 23M डाउनलोड नहीं हो सका। कनेक्शन जांचें।"
+  - `maiaDownloadCancelled(lang)`: "Download cancelled." and "डाउनलोड रद्द किया गया।"
+  - `maiaModelDeleted(model, lang)`: "Maia 23M deleted." and "माया 23M हटा दिया गया।"
+  - `maiaModelDeletedAndSwitched(deleted, next, lang)`: "Maia 79M deleted. Maia 23M is in use." and "माया 79M हटा दिया गया। माया 23M अब उपयोग में है।"
+  - `maiaModelInUse(model, lang)`: "Maia 23M is in use." and "माया 23M उपयोग में है।"
+- Speak all of these through the existing announcement path (`emitFeedback` / `_audioEvents`), the same way other in app messages are spoken, with `forceRepeat = true` like the voice pack delete line. Speak download progress at each 10 percent step, not through TalkBack live regions.
+- `scheduleComputerTurn`: when the engine is `MaiaMoveEngine`, call `MaiaMoveEngine.chooseMoveVsComputerWithFallback(state = snapshot.gameState, difficulty = difficulty, recentPositionKeys = recentPositionKeys)` instead of the plain `chooseMoveVsComputer` branch. When it reports `usedMaiaFallback` and the fallback has not been announced yet in this session, prefix the move announcement with `ChessStrings.maiaFallbackAnnouncement(lang)` once, through a new `hasAnnouncedMaiaFallback` flag next to `hasAnnouncedStockfishFallback`. In this step that happens on Maia's first move of every session, which is what the whatsnew line tells the user.
+- `launchLiveDemoLoop`: a side whose engine is `MaiaMoveEngine` uses `MaiaMoveEngine.chooseMoveForDemoWithFallback(state = snapshot.gameState, level = level, recentPositionKeys = demoPositionCounts.toMap())`, and the same `hasAnnouncedMaiaFallback` flag announces the fallback once.
+- Do not add a Maia warm-up, a Maia shutdown or any engine lifetime handling in this step: there is no Maia engine yet.
+
+G) Accessibility, unchanged rules.
+Every new row is one focus stop with merged semantics, its label read once, no `contentDescription` repeating visible text, and no extra paragraph explaining anything. Swipe order follows the visible order:
+- Chess engine settings, Single engine mode with Maia: engine dropdown, Maia description, Maia licence line, Maia model row.
+- Chess engine settings, Dual engine mode with Maia on White: White engine dropdown, White description, White Maia licence line, then the Black block, then the Maia model row last.
+- Maia model screen: back, "Downloaded models" heading, the downloaded rows in order, then the progress row and Cancel download while a download runs, then "Available models" heading, the available rows, then the Download model button.
+- Both popups: focus lands on the heading first, then the buttons in the order written, and returns to the row that opened the popup when it closes.
+The Maia model screen and both popups never change language: their text is the same English in every app language. Keep every existing tag, focus stop, sound and announcement exactly as it is.
+
+H) Version.
+In `app/build.gradle.kts`: versionCode 24, versionName "1.24". Replace `whatsnew.txt`, one change per line, no heading line:
+Maia joins Classic engine, Strong engine and Stockfish as an engine you can choose.
+In Chess engine settings, open Maia model to download the 5M, 23M or 79M model, keep more than one downloaded, and choose which one Maia uses.
+Downloaded Maia models stay after an app update, and you can delete any of them at any time.
+Maia does not play its own moves yet: it says so once and plays with the strong engine, and the Maia engine itself comes in the next update.
+In Voice input settings, a downloaded voice pack now reads one line, Hindi voice pack downloaded or English voice pack downloaded.
+Do not edit version.json. The GitHub workflow regenerates it from app/build.gradle.kts and whatsnew.txt.
+
+I) Tests.
+Keep every existing test passing, including the 1.23 turn announcement tests. Update only the assertions this change invalidates; in the engine pickers Stockfish stays the third row and Maia becomes the fourth. Screen tests go in `SettingsAccessibilityRobolectricTest.kt` next to the existing engine settings and voice input tests, and the ViewModel test goes in `ChessUpgradeTest.kt` next to the existing Stockfish fallback test.
+- The voice input settings test: the downloaded state now reads `listOf("Hindi voice pack downloaded")`, and after a delete the row reads `listOf("Hindi voice pack", "Download, 42 MB")` again. With English selected and downloaded it reads `listOf("English voice pack downloaded")`. Do not call `collectFocusStops(composeRule.onRoot())` while a dialog is open.
+Add these tests:
+- `maiaRowAppearsFourthInAllEnginePickersWithEnglishNameAndSummary`: the Single mode picker lists Classic, Strong, Stockfish, Maia in that vertical order, Maia's row merges its children and reads exactly "Maia" then the summary, the name and summary are identical in Hindi and English, and the Maia licence line appears only under a Maia row.
+- `engineSettingsScreenShowsMaiaModelRowOnlyWhenMaiaIsChosen`: Single mode with Maia shows the Maia model row, which reads "Maia model, no model downloaded" with no model, "Maia model, 23M in use" when 23M is the model in use, "Maia model, downloading 79M, 45 percent" during a download, and "Maia model, no model in use" when 23M is downloaded but nothing is in use; Dual mode with Maia only on White shows the model row last; Classic, Strong and Stockfish show no Maia row at all.
+- `maiaModelScreenListsDownloadedAndAvailableModelsInEnglish`: with 23M downloaded and in use, the downloaded row reads exactly "Maia 3, 23 million parameters, 91 MB, about half a second per move, downloaded, in use", the available 5M row reads exactly "Maia 3, 5 million parameters, 21 MB, about a quarter of a second per move, not downloaded", the available 79M row reads the same shape with its own numbers, the Download model button is enabled, and every one of those strings is identical when the app language is Hindi.
+- `maiaDownloadPopupListsRemainingModelsAndStartsOneDownload`: with nothing downloaded, the Download model button opens `maia_download_picker_dialog` listing 5M, 23M and 79M in order with their row lines and a Cancel button; choosing 79M closes the popup and calls the download callback once with 79M; the progress row reads "Downloading 79M, 45 percent" with the same `stateDescription`; with a download already running the Download model button is disabled and the Cancel download button calls the cancel callback.
+- `maiaModelActionsPopupOffersUseDeleteCancelAndUsesModel`: tapping the downloaded 79M row opens `maia_model_actions_dialog` whose heading reads the 79M row line, with Use this model, Delete model and Cancel as three focus stops in that order; Use this model calls the use callback with 79M and the row then ends ", downloaded, in use"; Delete model calls the delete callback with 79M; Cancel closes the popup and calls neither.
+- `maiaRatingsStopsAndModelTableAreExact`: `MaiaRatings.STOPS` is the 21 values 600 to 2600 step 100, the default is 1500, normalize and index round trip, and the three `MaiaModel` entries carry exactly the ids, byte sizes, megabytes and URLs written in section D.
+- `maiaPlaysTheStrongEngineMoveAndAnnouncesFallbackOnce` in `ChessUpgradeTest.kt`: with Maia as the Play vs Computer opponent and `aiDelayMs = 0L`, the move Maia plays equals `StrongChessEngine.chooseMoveVsComputer` for the same position and difficulty, and `ChessStrings.maiaFallbackAnnouncement` is part of the announcement exactly once even after several Maia moves.
+Run the whole test suite and fix only the assertions this change invalidates.
