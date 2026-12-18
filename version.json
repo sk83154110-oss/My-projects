@@ -1,6 +1,6 @@
 {
-  "versionCode": 21,
-  "versionName": "1.21",
-  "whatsNew": "Play vs Computer, Two Players and Puzzles have a new Speak your move button: say your move instead of tapping the board.\nVoice input language is its own setting, Hindi or English, separate from the app language.\nVoice recognition works fully offline; the Hindi or English voice pack is downloaded once, with its size and download progress shown.\nVoice commands: say the piece and the square, or just the square; short castle, long castle and undo also work.",
+  "versionCode": 22,
+  "versionName": "1.22",
+  "whatsNew": "Added three customizable sound events in Sound settings for voice moves: Listening start, Listening success, and Listening error.\nAdded Listening announcement and Recognised move announcement switches in Announcement settings.\nIn Play vs Computer, the computer now waits for your spoken move announcement to finish before playing its reply.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
