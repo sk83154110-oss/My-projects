@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
 import kotlin.math.ceil
 import kotlin.math.min
 
@@ -28,6 +29,9 @@ object EngineLearning {
     )
 
     private val lock = Any()
+    private val persistExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "chess-learning-save").apply { isDaemon = true }
+    }
     private var prefs: SharedPreferences? = null
     private val patterns = LinkedHashMap<String, PatternEntry>()
     private val maxCountByResultingKey = HashMap<String, Double>()
@@ -38,6 +42,10 @@ object EngineLearning {
     )
 
     fun init(context: Context) {
+        try {
+            persistExecutor.submit {}.get()
+        } catch (_: Throwable) {
+        }
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         synchronized(lock) {
             prefs = sp
@@ -188,17 +196,20 @@ object EngineLearning {
 
     private fun persistLocked() {
         val sp = prefs ?: return
-        val arr = JSONArray()
-        for (entry in patterns.values) {
-            arr.put(
-                JSONObject().apply {
-                    put("k", entry.key)
-                    put("r", entry.resultingKey)
-                    put("c", entry.count)
-                    put("t", entry.timestamp)
-                }
-            )
+        val snapshot = patterns.values.map { it.copy() }
+        persistExecutor.execute {
+            val arr = JSONArray()
+            for (entry in snapshot) {
+                arr.put(
+                    JSONObject().apply {
+                        put("k", entry.key)
+                        put("r", entry.resultingKey)
+                        put("c", entry.count)
+                        put("t", entry.timestamp)
+                    }
+                )
+            }
+            sp.edit().putString(KEY_BLUNDER_PATTERNS, arr.toString()).apply()
         }
-        sp.edit().putString(KEY_BLUNDER_PATTERNS, arr.toString()).apply()
     }
 }

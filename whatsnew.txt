@@ -1,3 +1,5 @@
-Maia now plays its own moves from the model you downloaded.
-Maia's model is loaded when you start a game with it and freed when you leave.
-If Maia's model or runtime is not ready, the app says so once and plays with the strong engine.
+- Stockfish is warmed up before your first move, gets more time to answer, and is tried twice before the app falls back.
+- The app now says whether Stockfish was missing, failed to start, or did not answer in time.
+- Move sounds now start instantly and stay in step with the spoken move.
+- Background music loads without holding up the game, and the computer's thinking never holds up sound or speech.
+- Nothing else changes.

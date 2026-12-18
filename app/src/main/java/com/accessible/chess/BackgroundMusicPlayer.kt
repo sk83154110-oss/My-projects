@@ -84,6 +84,16 @@ class BackgroundMusicPlayer internal constructor(
         appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val stateLock = Any()
 
+    private val loadExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "chess-music-load").apply { isDaemon = true }
+    }
+
+    @Volatile
+    private var loadGeneration: Long = 0L
+
+    @Volatile
+    private var previewLoadGeneration: Long = 0L
+
     private var mediaPlayer: BgAudioPlayerHandle? = null
     private var loadedUri: String? = null
     private var prepared: Boolean = false
@@ -176,6 +186,7 @@ class BackgroundMusicPlayer internal constructor(
      */
     fun onGameLeft() {
         synchronized(stateLock) {
+            loadGeneration++
             clearDuckingAndAbandonFocusLocked()
         }
     }
@@ -228,6 +239,7 @@ class BackgroundMusicPlayer internal constructor(
     /** Pauses main playback while keeping the current track loaded so Play resumes cleanly. */
     fun pause() {
         synchronized(stateLock) {
+            loadGeneration++
             desiredPlaying = false
             pausedByLifecycle = false
             try {
@@ -246,6 +258,7 @@ class BackgroundMusicPlayer internal constructor(
     /** Stops and releases the main background track completely. */
     fun stop() {
         synchronized(stateLock) {
+            loadGeneration++
             desiredPlaying = false
             pausedByLifecycle = false
             releasePlayerOnlyLocked()
@@ -294,6 +307,7 @@ class BackgroundMusicPlayer internal constructor(
     /** Pauses the preview right where it is without resetting its position. */
     fun pausePreview() {
         synchronized(stateLock) {
+            previewLoadGeneration++
             try {
                 val player = previewPlayer
                 if (player != null && previewPrepared && player.isPlaying) {
@@ -310,6 +324,7 @@ class BackgroundMusicPlayer internal constructor(
     /** Stops and releases the preview player completely (used on Save, Back, or track removal). */
     fun stopPreview() {
         synchronized(stateLock) {
+            previewLoadGeneration++
             releasePreviewOnlyLocked()
             if (!isAnyPlayerActiveLocked()) {
                 clearDuckingAndAbandonFocusLocked()
@@ -368,6 +383,8 @@ class BackgroundMusicPlayer internal constructor(
      */
     fun onAppBackgrounded() {
         synchronized(stateLock) {
+            loadGeneration++
+            previewLoadGeneration++
             appInForeground = false
             clearDuckingAndAbandonFocusLocked()
             try {
@@ -414,6 +431,8 @@ class BackgroundMusicPlayer internal constructor(
 
     fun release() {
         synchronized(stateLock) {
+            loadGeneration++
+            previewLoadGeneration++
             desiredPlaying = false
             pausedByLifecycle = false
             duckedByAudioFocus = false
@@ -541,16 +560,79 @@ class BackgroundMusicPlayer internal constructor(
 
     private fun prepareAndStartLocked(uriString: String) {
         releasePlayerOnlyLocked()
-        var handle: BgAudioPlayerHandle? = null
-        try {
-            handle = createHandle(uriString, looping = true) {
-                synchronized(stateLock) {
-                    releasePlayerOnlyLocked()
-                    if (!isAnyPlayerActiveLocked()) {
-                        clearDuckingAndAbandonFocusLocked()
+        val gen = ++loadGeneration
+        if (playerFactory != null) {
+            val handle = try {
+                createHandle(uriString, looping = true) {
+                    synchronized(stateLock) {
+                        releasePlayerOnlyLocked()
+                        if (!isAnyPlayerActiveLocked()) {
+                            clearDuckingAndAbandonFocusLocked()
+                        }
                     }
                 }
+            } catch (_: Throwable) {
+                mediaPlayer = null
+                loadedUri = null
+                prepared = false
+                if (!isAnyPlayerActiveLocked()) {
+                    clearDuckingAndAbandonFocusLocked()
+                }
+                return
             } ?: return
+            attachAndStartMainLocked(handle, uriString)
+            return
+        }
+
+        try {
+            loadExecutor.execute {
+                var handle: BgAudioPlayerHandle? = null
+                try {
+                    handle = createHandle(uriString, looping = true) {
+                        synchronized(stateLock) {
+                            releasePlayerOnlyLocked()
+                            if (!isAnyPlayerActiveLocked()) {
+                                clearDuckingAndAbandonFocusLocked()
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                    synchronized(stateLock) {
+                        if (gen == loadGeneration) {
+                            mediaPlayer = null
+                            loadedUri = null
+                            prepared = false
+                            if (!isAnyPlayerActiveLocked()) {
+                                clearDuckingAndAbandonFocusLocked()
+                            }
+                        }
+                    }
+                    return@execute
+                }
+                if (handle == null) return@execute
+                synchronized(stateLock) {
+                    if (gen != loadGeneration || !desiredPlaying) {
+                        try {
+                            handle.release()
+                        } catch (_: Throwable) {
+                        }
+                        return@execute
+                    }
+                    attachAndStartMainLocked(handle, uriString)
+                }
+            }
+        } catch (_: Throwable) {
+            mediaPlayer = null
+            loadedUri = null
+            prepared = false
+            if (!isAnyPlayerActiveLocked()) {
+                clearDuckingAndAbandonFocusLocked()
+            }
+        }
+    }
+
+    private fun attachAndStartMainLocked(handle: BgAudioPlayerHandle, uriString: String) {
+        try {
             handle.setOnCompletionListener {
                 synchronized(stateLock) {
                     if (desiredPlaying && handle === mediaPlayer) {
@@ -572,7 +654,7 @@ class BackgroundMusicPlayer internal constructor(
             prepared = true
         } catch (_: Throwable) {
             try {
-                handle?.release()
+                handle.release()
             } catch (_: Throwable) {
             }
             mediaPlayer = null
@@ -586,20 +668,98 @@ class BackgroundMusicPlayer internal constructor(
 
     private fun prepareAndStartPreviewLocked(uriString: String, onCompleted: () -> Unit) {
         releasePreviewOnlyLocked()
-        var handle: BgAudioPlayerHandle? = null
-        try {
-            handle = createHandle(uriString, looping = false) {
-                synchronized(stateLock) {
-                    releasePreviewOnlyLocked()
-                    if (!isAnyPlayerActiveLocked()) {
-                        clearDuckingAndAbandonFocusLocked()
+        val gen = ++previewLoadGeneration
+        if (playerFactory != null) {
+            val handle = try {
+                createHandle(uriString, looping = false) {
+                    synchronized(stateLock) {
+                        releasePreviewOnlyLocked()
+                        if (!isAnyPlayerActiveLocked()) {
+                            clearDuckingAndAbandonFocusLocked()
+                        }
+                        mainHandler.post(onCompleted)
                     }
-                    mainHandler.post(onCompleted)
                 }
+            } catch (_: Throwable) {
+                previewPlayer = null
+                previewLoadedUri = null
+                previewPrepared = false
+                if (!isAnyPlayerActiveLocked()) {
+                    clearDuckingAndAbandonFocusLocked()
+                }
+                mainHandler.post(onCompleted)
+                return
             } ?: run {
                 mainHandler.post(onCompleted)
                 return
             }
+            attachAndStartPreviewLocked(handle, uriString, onCompleted)
+            return
+        }
+
+        try {
+            loadExecutor.execute {
+                var handle: BgAudioPlayerHandle? = null
+                try {
+                    handle = createHandle(uriString, looping = false) {
+                        synchronized(stateLock) {
+                            releasePreviewOnlyLocked()
+                            if (!isAnyPlayerActiveLocked()) {
+                                clearDuckingAndAbandonFocusLocked()
+                            }
+                            mainHandler.post(onCompleted)
+                        }
+                    }
+                } catch (_: Throwable) {
+                    synchronized(stateLock) {
+                        if (gen == previewLoadGeneration) {
+                            previewPlayer = null
+                            previewLoadedUri = null
+                            previewPrepared = false
+                            if (!isAnyPlayerActiveLocked()) {
+                                clearDuckingAndAbandonFocusLocked()
+                            }
+                            mainHandler.post(onCompleted)
+                        }
+                    }
+                    return@execute
+                }
+                if (handle == null) {
+                    synchronized(stateLock) {
+                        if (gen == previewLoadGeneration) {
+                            mainHandler.post(onCompleted)
+                        }
+                    }
+                    return@execute
+                }
+                synchronized(stateLock) {
+                    if (gen != previewLoadGeneration) {
+                        try {
+                            handle.release()
+                        } catch (_: Throwable) {
+                        }
+                        return@execute
+                    }
+                    attachAndStartPreviewLocked(handle, uriString, onCompleted)
+                }
+            }
+        } catch (_: Throwable) {
+            previewPlayer = null
+            previewLoadedUri = null
+            previewPrepared = false
+            if (!isAnyPlayerActiveLocked()) {
+                clearDuckingAndAbandonFocusLocked()
+            }
+            mainHandler.post(onCompleted)
+        }
+    }
+
+    private fun attachAndStartPreviewLocked(
+        handle: BgAudioPlayerHandle,
+        uriString: String,
+        onCompleted: () -> Unit
+    ) {
+        try {
             handle.setOnCompletionListener {
                 handlePreviewCompleted(handle, onCompleted)
             }
@@ -613,7 +773,7 @@ class BackgroundMusicPlayer internal constructor(
             previewPrepared = true
         } catch (_: Throwable) {
             try {
-                handle?.release()
+                handle.release()
             } catch (_: Throwable) {
             }
             previewPlayer = null

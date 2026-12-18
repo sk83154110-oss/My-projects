@@ -1281,6 +1281,16 @@ object ChessStrings {
         else -> "Stockfish is not available on this phone. Using the strong engine."
     }
 
+    fun stockfishTimeoutAnnouncement(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "स्टॉकफ़िश ने समय पर जवाब नहीं दिया। मज़बूत इंजन का उपयोग किया जा रहा है।"
+        else -> "Stockfish did not answer in time. Using the strong engine."
+    }
+
+    fun stockfishStartFailedAnnouncement(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "स्टॉकफ़िश शुरू नहीं हो सका। मज़बूत इंजन का उपयोग किया जा रहा है।"
+        else -> "Stockfish could not start. Using the strong engine."
+    }
+
     fun maiaFallbackAnnouncement(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "माया तैयार नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"
         else -> "Maia is not ready. Using the strong engine."

@@ -27,9 +27,17 @@ internal interface UciProcessSession {
  * "quit" before destroying on engine switch or app exit.
  */
 object StockfishEngine {
-    const val DEFAULT_READ_TIMEOUT_MS = 3_000L
+    const val DEFAULT_READ_TIMEOUT_MS = 8_000L
+    const val DEFAULT_HANDSHAKE_TIMEOUT_MS = 20_000L
+    private const val START_ATTEMPTS = 2
+    private const val RETRY_DELAY_MS = 250L
+
+    internal enum class StockfishFailure {
+        NONE, NO_PATH, FILE_MISSING, START_FAILED, HANDSHAKE_FAILED, MOVE_FAILED
+    }
 
     private val lock = ReentrantLock()
+    private val defaultFactory: (String) -> UciProcessSession? = ::defaultSessionFactory
 
     @Volatile
     private var binaryPath: String? = null
@@ -41,7 +49,14 @@ object StockfishEngine {
     internal var readTimeoutMs: Long = DEFAULT_READ_TIMEOUT_MS
 
     @Volatile
-    internal var sessionFactory: (String) -> UciProcessSession? = ::defaultSessionFactory
+    private var handshakeTimeoutMs: Long = DEFAULT_HANDSHAKE_TIMEOUT_MS
+
+    @Volatile
+    internal var lastFailure: StockfishFailure = StockfishFailure.NONE
+        private set
+
+    @Volatile
+    internal var sessionFactory: (String) -> UciProcessSession? = defaultFactory
 
     fun init(context: Context) {
         binaryPath = context.applicationInfo.nativeLibraryDir + "/libstockfish.so"
@@ -52,39 +67,64 @@ object StockfishEngine {
         ensureSessionLocked() != null
     }
 
+    /** Runs one throwaway search so the engine's first real search is not the one that pays for start-up. */
+    fun warmUp(): Boolean = lock.withLock {
+        val session = ensureSessionLocked() ?: return@withLock false
+        try {
+            session.writeLine("position startpos")
+            session.writeLine("go movetime 1")
+            while (true) {
+                val line = session.readLine(readTimeoutMs) ?: break
+                if (line.trim().startsWith("bestmove ")) return@withLock true
+            }
+            false
+        } catch (_: Throwable) {
+            destroySessionLocked()
+            false
+        }
+    }
+
     /**
      * Sends optional UCI setoption commands, "position fen <fen>", and "go movetime <moveTimeMs>",
      * returning the 4-character (or 5-character promotion) move string, or null on failure/timeout.
+     * Retries once with a fresh session if the move read fails, dies, or returns an unparseable move.
      */
     fun chooseUciMove(
         fen: String,
         optionLines: List<String>,
         moveTimeMs: Long
     ): String? = lock.withLock {
-        val session = ensureSessionLocked() ?: return@withLock null
-        try {
-            for (option in optionLines) {
-                session.writeLine(option)
-            }
-            session.writeLine("position fen $fen")
-            session.writeLine("go movetime $moveTimeMs")
+        lastFailure = StockfishFailure.NONE
+        for (attempt in 0 until 2) {
+            val session = ensureSessionLocked() ?: return@withLock null
+            var moveResult: String? = null
+            try {
+                for (option in optionLines) {
+                    session.writeLine(option)
+                }
+                session.writeLine("position fen $fen")
+                session.writeLine("go movetime $moveTimeMs")
 
-            while (true) {
-                val line = session.readLine(readTimeoutMs)
-                if (line == null) {
-                    destroySessionLocked()
-                    return@withLock null
+                while (true) {
+                    val line = session.readLine(readTimeoutMs) ?: break
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith("bestmove ")) {
+                        moveResult = parseBestMove(trimmed)
+                        break
+                    }
                 }
-                val trimmed = line.trim()
-                if (trimmed.startsWith("bestmove ")) {
-                    return@withLock parseBestMove(trimmed)
-                }
+            } catch (_: Throwable) {
+                moveResult = null
             }
-        } catch (_: Throwable) {
+
+            if (moveResult != null) {
+                return@withLock moveResult
+            }
             destroySessionLocked()
-            return@withLock null
+            if (attempt == 1) {
+                lastFailure = StockfishFailure.MOVE_FAILED
+            }
         }
-        @Suppress("UNREACHABLE_CODE")
         null
     }
 
@@ -115,13 +155,16 @@ object StockfishEngine {
     internal fun resetForTest(
         testBinaryPath: String? = null,
         timeoutMs: Long = DEFAULT_READ_TIMEOUT_MS,
-        factory: (String) -> UciProcessSession? = ::defaultSessionFactory
+        handshakeTimeoutMs: Long = timeoutMs,
+        factory: (String) -> UciProcessSession? = defaultFactory
     ) {
         lock.withLock {
             shutdownLocked()
             binaryPath = testBinaryPath
             readTimeoutMs = timeoutMs
+            this.handshakeTimeoutMs = handshakeTimeoutMs
             sessionFactory = factory
+            lastFailure = StockfishFailure.NONE
         }
     }
 
@@ -143,61 +186,95 @@ object StockfishEngine {
     }
 
     private fun startSessionLocked(): UciProcessSession? {
-        val path = binaryPath?.takeIf { it.isNotBlank() } ?: return null
-        val session = try {
-            sessionFactory(path)
-        } catch (_: Throwable) {
-            null
-        } ?: return null
-
-        try {
-            session.writeLine("uci")
-            var gotUciOk = false
-            while (true) {
-                val line = session.readLine(readTimeoutMs) ?: break
-                if (line.trim() == "uciok") {
-                    gotUciOk = true
-                    break
-                }
-            }
-            if (!gotUciOk) {
-                try {
-                    session.destroy()
-                } catch (_: Throwable) {
-                }
-                return null
-            }
-
-            session.writeLine("setoption name Threads value 1")
-            session.writeLine("setoption name Hash value 32")
-            session.writeLine("setoption name Move Overhead value 300")
-            session.writeLine("isready")
-
-            var gotReadyOk = false
-            while (true) {
-                val line = session.readLine(readTimeoutMs) ?: break
-                if (line.trim() == "readyok") {
-                    gotReadyOk = true
-                    break
-                }
-            }
-            if (!gotReadyOk) {
-                try {
-                    session.destroy()
-                } catch (_: Throwable) {
-                }
-                return null
-            }
-
-            activeSession = session
-            return session
-        } catch (_: Throwable) {
-            try {
-                session.destroy()
-            } catch (_: Throwable) {
-            }
+        val path = binaryPath?.takeIf { it.isNotBlank() } ?: run {
+            lastFailure = StockfishFailure.NO_PATH
             return null
         }
+        if (sessionFactory === defaultFactory && !File(path).exists()) {
+            lastFailure = StockfishFailure.FILE_MISSING
+            return null
+        }
+
+        var attemptFailure = StockfishFailure.START_FAILED
+        for (attempt in 0 until START_ATTEMPTS) {
+            val session = try {
+                sessionFactory(path)
+            } catch (_: Throwable) {
+                null
+            }
+            if (session == null) {
+                attemptFailure = StockfishFailure.START_FAILED
+                if (attempt < START_ATTEMPTS - 1) {
+                    try {
+                        Thread.sleep(RETRY_DELAY_MS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+                continue
+            }
+
+            try {
+                session.writeLine("uci")
+                var gotUciOk = false
+                while (true) {
+                    val line = session.readLine(handshakeTimeoutMs) ?: break
+                    if (line.trim() == "uciok") {
+                        gotUciOk = true
+                        break
+                    }
+                }
+                if (!gotUciOk) {
+                    attemptFailure = StockfishFailure.HANDSHAKE_FAILED
+                    try {
+                        session.destroy()
+                    } catch (_: Throwable) {
+                    }
+                } else {
+                    session.writeLine("setoption name Threads value 1")
+                    session.writeLine("setoption name Hash value 32")
+                    session.writeLine("setoption name Move Overhead value 300")
+                    session.writeLine("isready")
+
+                    var gotReadyOk = false
+                    while (true) {
+                        val line = session.readLine(handshakeTimeoutMs) ?: break
+                        if (line.trim() == "readyok") {
+                            gotReadyOk = true
+                            break
+                        }
+                    }
+                    if (!gotReadyOk) {
+                        attemptFailure = StockfishFailure.HANDSHAKE_FAILED
+                        try {
+                            session.destroy()
+                        } catch (_: Throwable) {
+                        }
+                    } else {
+                        activeSession = session
+                        return session
+                    }
+                }
+            } catch (_: Throwable) {
+                attemptFailure = StockfishFailure.HANDSHAKE_FAILED
+                try {
+                    session.destroy()
+                } catch (_: Throwable) {
+                }
+            }
+
+            if (attempt < START_ATTEMPTS - 1) {
+                try {
+                    Thread.sleep(RETRY_DELAY_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+        }
+        lastFailure = attemptFailure
+        return null
     }
 
     private fun shutdownLocked() {

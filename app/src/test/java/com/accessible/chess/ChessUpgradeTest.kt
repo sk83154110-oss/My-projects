@@ -3154,14 +3154,15 @@ class ChessUpgradeTest {
             vm.onSquareTapped(sq("e4"))
             advanceUntilIdle()
 
-            val firstMoveEvents = emitted.filter { it.speech.contains(ChessStrings.stockfishFallbackAnnouncement(AppLanguage.HINDI)) }
+            val expectedStartFailure = ChessStrings.stockfishStartFailedAnnouncement(AppLanguage.HINDI)
+            val firstMoveEvents = emitted.filter { it.speech.contains(expectedStartFailure) }
             assertEquals("Fallback message must be spoken once on first fallback move", 1, firstMoveEvents.size)
 
             vm.onSquareTapped(sq("d2"))
             vm.onSquareTapped(sq("d4"))
             advanceUntilIdle()
 
-            val totalFallbackEvents = emitted.count { it.speech.contains(ChessStrings.stockfishFallbackAnnouncement(AppLanguage.HINDI)) }
+            val totalFallbackEvents = emitted.count { it.speech.contains(expectedStartFailure) }
             assertEquals("Fallback message must NOT repeat on subsequent moves", 1, totalFallbackEvents)
 
             // 2. When Stockfish binary starts, background warmup happens on game start and shutdown sends quit on engine switch.

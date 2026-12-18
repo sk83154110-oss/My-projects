@@ -26,7 +26,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val viewModel: ChessViewModel by viewModels()
@@ -704,11 +706,30 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         viewModel.setHasMicPermission(micGranted)
-        if (::voiceModelManager.isInitialized) {
-            viewModel.updateDownloadedVoicePacks(voiceModelManager.downloadedLanguages())
-        }
-        if (::maiaModelStore.isInitialized) {
-            viewModel.updateDownloadedMaiaModels(maiaModelStore.installedModels())
+        if (::voiceModelManager.isInitialized || ::maiaModelStore.isInitialized) {
+            val checkVoicePacks = ::voiceModelManager.isInitialized
+            val checkMaiaModels = ::maiaModelStore.isInitialized
+            lifecycleScope.launch {
+                val (packs, models) = withContext(Dispatchers.IO) {
+                    val downloadedPacks = if (checkVoicePacks) {
+                        voiceModelManager.downloadedLanguages()
+                    } else {
+                        null
+                    }
+                    val installedMaia = if (checkMaiaModels) {
+                        maiaModelStore.installedModels()
+                    } else {
+                        null
+                    }
+                    downloadedPacks to installedMaia
+                }
+                if (packs != null) {
+                    viewModel.updateDownloadedVoicePacks(packs)
+                }
+                if (models != null) {
+                    viewModel.updateDownloadedMaiaModels(models)
+                }
+            }
         }
     }
 

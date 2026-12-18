@@ -6,8 +6,11 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.SystemClock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -1014,7 +1017,13 @@ object ChessSoundSynthesizer {
  */
 class ChessSoundPlayer(context: Context) {
     private val appContext = context.applicationContext
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "chess-sound-play").apply { isDaemon = true }
+    }
+    private val releaseScheduler = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "chess-sound-release").apply { isDaemon = true }
+    }
+    private val liveTracks = ConcurrentHashMap.newKeySet<AudioTrack>()
     private val eventCache = ConcurrentHashMap<Pair<SoundEvent, Int>, ShortArray>()
     private val stalemateClip: ShortArray by lazy { ChessSoundSynthesizer.synthesizeStalemate() }
     private val illegalClip: ShortArray by lazy { ChessSoundSynthesizer.synthesizeIllegal() }
@@ -1038,52 +1047,102 @@ class ChessSoundPlayer(context: Context) {
     @Volatile
     private var released = false
 
+    val isIdle: Boolean
+        get() = synchronized(queueLock) { queuedCueCount <= 0 }
+
+    /** Pre-renders built-in PCM clips for the active choices plus stalemate/illegal off the main thread. */
+    fun prewarm(eventChoices: Map<SoundEvent, SoundChoice>) {
+        if (released) return
+        val snapshot = eventChoices.toMap()
+        try {
+            executor.execute {
+                if (released) return@execute
+                for ((event, choice) in snapshot) {
+                    if (released) return@execute
+                    if (choice is SoundChoice.BuiltIn) {
+                        eventCache.getOrPut(event to choice.index) {
+                            ChessSoundSynthesizer.synthesizeEvent(event, choice.index)
+                        }
+                    }
+                }
+                if (!released) {
+                    stalemateClip
+                    illegalClip
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     fun playCue(
         cue: SoundCue,
         eventChoices: Map<SoundEvent, SoundChoice>,
-        eventEnabled: Map<SoundEvent, Boolean> = emptyMap()
+        eventEnabled: Map<SoundEvent, Boolean> = emptyMap(),
+        onStarted: (() -> Unit)? = null
     ): Boolean {
         if (released) return false
         return when (cue) {
             is SoundCue.Event -> {
                 if (eventEnabled[cue.event] == false) return false
                 val choice = eventChoices[cue.event] ?: SoundChoice.DEFAULT
-                playEventChoiceQueued(cue.event, choice)
+                playEventChoiceQueued(cue.event, choice, onStarted)
             }
-            SoundCue.Stalemate -> enqueuePcm(stalemateClip)
-            SoundCue.Illegal -> enqueuePcm(illegalClip)
+            SoundCue.Stalemate -> enqueuePcmProvider(onStarted) { stalemateClip }
+            SoundCue.Illegal -> enqueuePcmProvider(onStarted) { illegalClip }
         }
     }
 
     fun playEventChoice(event: SoundEvent, choice: SoundChoice) {
-        playEventChoiceQueued(event, choice)
+        playEventChoiceQueued(event, choice, onStarted = null)
     }
 
-    private fun playEventChoiceQueued(event: SoundEvent, choice: SoundChoice): Boolean {
+    private fun playEventChoiceQueued(
+        event: SoundEvent,
+        choice: SoundChoice,
+        onStarted: (() -> Unit)? = null
+    ): Boolean {
         if (released) return false
         return when (choice) {
             is SoundChoice.BuiltIn -> {
-                val pcm = eventCache.getOrPut(event to choice.index) {
-                    ChessSoundSynthesizer.synthesizeEvent(event, choice.index)
+                val cached = eventCache[event to choice.index]
+                if (cached != null) {
+                    enqueuePcmProvider(onStarted) { cached }
+                } else {
+                    enqueuePcmProvider(onStarted) {
+                        eventCache.getOrPut(event to choice.index) {
+                            ChessSoundSynthesizer.synthesizeEvent(event, choice.index)
+                        }
+                    }
                 }
-                enqueuePcm(pcm)
             }
             is SoundChoice.CustomFile -> {
+                val queuedAtMs = SystemClock.elapsedRealtime()
                 incrementQueuedCount()
                 try {
                     executor.execute {
-                        try {
-                            if (released) return@execute
-                            val played = playCustomUriBlocking(choice.uri)
-                            if (!played) {
-                                // Fall back to default built-in sound if the custom file was moved or removed.
-                                val fallback = eventCache.getOrPut(event to 0) {
-                                    ChessSoundSynthesizer.synthesizeEvent(event, 0)
-                                }
-                                playPcmBlocking(fallback)
-                            }
-                        } finally {
+                        if (released || isCueLate(queuedAtMs)) {
                             onCueTaskFinished()
+                            return@execute
+                        }
+                        val finishOnce = AtomicBoolean(false)
+                        val onFinished = {
+                            if (finishOnce.compareAndSet(false, true)) {
+                                onCueTaskFinished()
+                            }
+                        }
+                        val started = playCustomUriAsync(
+                            uriString = choice.uri,
+                            onStarted = onStarted,
+                            onFinished = onFinished
+                        )
+                        if (!started && !released) {
+                            // Fall back to default built-in sound if the custom file was moved or removed.
+                            val fallback = eventCache.getOrPut(event to 0) {
+                                ChessSoundSynthesizer.synthesizeEvent(event, 0)
+                            }
+                            playPcm(fallback, onStarted, onFinished)
+                        } else if (!started) {
+                            onFinished()
                         }
                     }
                     true
@@ -1094,6 +1153,9 @@ class ChessSoundPlayer(context: Context) {
             }
         }
     }
+
+    private fun isCueLate(queuedAtMs: Long): Boolean =
+        SystemClock.elapsedRealtime() - queuedAtMs > LATE_CUE_DROP_MS
 
     fun runWhenQueueIdle(action: Runnable): Runnable {
         val wrapper = Runnable { action.run() }
@@ -1311,16 +1373,31 @@ class ChessSoundPlayer(context: Context) {
         }
     }
 
-    private fun enqueuePcm(pcm: ShortArray): Boolean {
+    private fun enqueuePcmProvider(
+        onStarted: (() -> Unit)?,
+        provider: () -> ShortArray
+    ): Boolean {
+        val queuedAtMs = SystemClock.elapsedRealtime()
         incrementQueuedCount()
         return try {
             executor.execute {
-                try {
-                    if (released) return@execute
-                    playPcmBlocking(pcm)
-                } finally {
+                if (released || isCueLate(queuedAtMs)) {
                     onCueTaskFinished()
+                    return@execute
                 }
+                val finishOnce = AtomicBoolean(false)
+                val onFinished = {
+                    if (finishOnce.compareAndSet(false, true)) {
+                        onCueTaskFinished()
+                    }
+                }
+                val pcm = try {
+                    provider()
+                } catch (_: Throwable) {
+                    onFinished()
+                    return@execute
+                }
+                playPcm(pcm, onStarted, onFinished)
             }
             true
         } catch (_: Throwable) {
@@ -1329,9 +1406,33 @@ class ChessSoundPlayer(context: Context) {
         }
     }
 
-    private fun playCustomUriBlocking(uriString: String): Boolean {
+    private fun playCustomUriAsync(
+        uriString: String,
+        onStarted: (() -> Unit)?,
+        onFinished: () -> Unit
+    ): Boolean {
         stopActiveMediaPlayer()
         var player: MediaPlayer? = null
+        val cleanedUp = AtomicBoolean(false)
+        fun releasePlayer() {
+            if (!cleanedUp.compareAndSet(false, true)) return
+            val target = player
+            if (activeMediaPlayer === target) {
+                activeMediaPlayer = null
+            }
+            try {
+                if (target?.isPlaying == true) {
+                    target.stop()
+                }
+            } catch (_: Throwable) {
+            }
+            try {
+                target?.release()
+            } catch (_: Throwable) {
+            }
+            onFinished()
+        }
+
         return try {
             val uri = Uri.parse(uriString)
             player = MediaPlayer().apply {
@@ -1342,24 +1443,47 @@ class ChessSoundPlayer(context: Context) {
                         .build()
                 )
                 setDataSource(appContext, uri)
+                setOnCompletionListener {
+                    releasePlayer()
+                }
+                setOnErrorListener { _, _, _ ->
+                    releasePlayer()
+                    true
+                }
                 prepare()
+            }
+            if (released) {
+                try {
+                    player.release()
+                } catch (_: Throwable) {
+                }
+                return false
             }
             activeMediaPlayer = player
             val durationMs = player.duration.coerceIn(100, 4000).toLong()
             player.start()
-            Thread.sleep(durationMs + 40L)
+            if (onStarted != null) {
+                mainHandler.post(onStarted)
+            }
+            try {
+                releaseScheduler.schedule(
+                    { releasePlayer() },
+                    durationMs + 40L,
+                    TimeUnit.MILLISECONDS
+                )
+            } catch (_: Throwable) {
+                releasePlayer()
+            }
             true
         } catch (_: Throwable) {
-            false
-        } finally {
             try {
                 if (activeMediaPlayer === player) {
                     activeMediaPlayer = null
                 }
-                player?.stop()
                 player?.release()
             } catch (_: Throwable) {
             }
+            false
         }
     }
 
@@ -1373,8 +1497,30 @@ class ChessSoundPlayer(context: Context) {
         }
     }
 
-    private fun playPcmBlocking(pcm: ShortArray) {
+    private fun playPcm(
+        pcm: ShortArray,
+        onStarted: (() -> Unit)?,
+        onFinished: () -> Unit
+    ) {
         var track: AudioTrack? = null
+        val cleanedUp = AtomicBoolean(false)
+        fun releaseTrack() {
+            if (!cleanedUp.compareAndSet(false, true)) return
+            val target = track
+            if (target != null) {
+                liveTracks.remove(target)
+                try {
+                    target.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    target.release()
+                } catch (_: Throwable) {
+                }
+            }
+            onFinished()
+        }
+
         try {
             val byteSize = pcm.size * 2
             val minBuf = AudioTrack.getMinBufferSize(
@@ -1401,18 +1547,29 @@ class ChessSoundPlayer(context: Context) {
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build()
 
+            if (released) {
+                releaseTrack()
+                return
+            }
+            liveTracks.add(track)
             track.write(pcm, 0, pcm.size)
             track.play()
+            if (onStarted != null) {
+                mainHandler.post(onStarted)
+            }
             val durationMs = (pcm.size * 1000L) / ChessSoundSynthesizer.SAMPLE_RATE + 30L
-            Thread.sleep(durationMs)
+            try {
+                releaseScheduler.schedule(
+                    { releaseTrack() },
+                    durationMs,
+                    TimeUnit.MILLISECONDS
+                )
+            } catch (_: Throwable) {
+                releaseTrack()
+            }
         } catch (_: Throwable) {
             // Safely ignore AudioTrack failures on devices without audio hardware.
-        } finally {
-            try {
-                track?.stop()
-                track?.release()
-            } catch (_: Throwable) {
-            }
+            releaseTrack()
         }
     }
 
@@ -1425,6 +1582,22 @@ class ChessSoundPlayer(context: Context) {
         }
         stopPreview()
         stopActiveMediaPlayer()
+        val tracksToRelease = liveTracks.toList()
+        liveTracks.clear()
+        for (track in tracksToRelease) {
+            try {
+                track.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                track.release()
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            releaseScheduler.shutdownNow()
+        } catch (_: Throwable) {
+        }
         try {
             previewExecutor.shutdownNow()
         } catch (_: Throwable) {
@@ -1433,5 +1606,9 @@ class ChessSoundPlayer(context: Context) {
             executor.shutdownNow()
         } catch (_: Throwable) {
         }
+    }
+
+    companion object {
+        private const val LATE_CUE_DROP_MS = 1_500L
     }
 }

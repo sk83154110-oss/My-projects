@@ -2268,6 +2268,10 @@ class SettingsAccessibilityRobolectricTest {
                     line.startsWith("setoption ") || line.startsWith("position ") -> {
                         currentSearch.add(line)
                     }
+                    line == "go movetime 1" -> {
+                        currentSearch.clear()
+                        responseQueue.addLast("bestmove e2e4")
+                    }
                     line.startsWith("go movetime ") -> {
                         currentSearch.add(line)
                         recordedCommands.add(currentSearch.toList())

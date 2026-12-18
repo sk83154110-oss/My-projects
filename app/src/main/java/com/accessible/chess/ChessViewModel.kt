@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -239,7 +240,7 @@ data class ChessUiState(
 }
 
 class ChessViewModel @JvmOverloads constructor(
-    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val computeDispatcher: CoroutineDispatcher = ENGINE_DISPATCHER,
     private val aiDelayMs: Long = 1600L,
     private val demoMoveIntervalOverrideMs: Long? = null,
     private val updateChecker: suspend (Long) -> UpdateCheckResult = { installedCode ->
@@ -653,7 +654,15 @@ class ChessViewModel @JvmOverloads constructor(
         warmupJob?.cancel()
         warmupJob = viewModelScope.launch(computeDispatcher) {
             StockfishEngine.ensureStarted()
+            StockfishEngine.warmUp()
         }
+    }
+
+    private fun stockfishFallbackLine(lang: AppLanguage): String = when (StockfishEngine.lastFailure) {
+        StockfishEngine.StockfishFailure.HANDSHAKE_FAILED,
+        StockfishEngine.StockfishFailure.MOVE_FAILED -> ChessStrings.stockfishTimeoutAnnouncement(lang)
+        StockfishEngine.StockfishFailure.START_FAILED -> ChessStrings.stockfishStartFailedAnnouncement(lang)
+        else -> ChessStrings.stockfishFallbackAnnouncement(lang)
     }
 
     private fun isMaiaConfiguredOrActiveInDemo(): Boolean {
@@ -2765,7 +2774,7 @@ class ChessViewModel @JvmOverloads constructor(
             val fallbackPrefix = when {
                 selection.usedStockfishFallback && !hasAnnouncedStockfishFallback -> {
                     hasAnnouncedStockfishFallback = true
-                    ChessStrings.stockfishFallbackAnnouncement(lang)
+                    stockfishFallbackLine(lang)
                 }
                 selection.usedMaiaFallback && !hasAnnouncedMaiaFallback -> {
                     hasAnnouncedMaiaFallback = true
@@ -2905,7 +2914,7 @@ class ChessViewModel @JvmOverloads constructor(
                 val fallbackPrefix = when {
                     stockfishFallbackUsedForMove && !hasAnnouncedStockfishFallback -> {
                         hasAnnouncedStockfishFallback = true
-                        ChessStrings.stockfishFallbackAnnouncement(lang)
+                        stockfishFallbackLine(lang)
                     }
                     maiaFallbackUsedForMove && !hasAnnouncedMaiaFallback -> {
                         hasAnnouncedMaiaFallback = true
@@ -3189,6 +3198,14 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     companion object {
+        internal val ENGINE_DISPATCHER: CoroutineDispatcher =
+            java.util.concurrent.Executors.newFixedThreadPool(3) { r ->
+                Thread(r, "chess-engine").apply {
+                    isDaemon = true
+                    priority = Thread.NORM_PRIORITY - 1
+                }
+            }.asCoroutineDispatcher()
+
         internal const val SCRIPTED_DEMO_MOVE_GAP_MS = 2500L
         internal const val VOICE_LISTEN_START_CUE_DELAY_MS = 350L
 

@@ -53,6 +53,7 @@ class ChessAudioController(
     private var initGeneration = 0
     private var pendingSpeech: String? = null
     private var pendingRunnable: Runnable? = null
+    private var pendingSafetyRunnable: Runnable? = null
     private var pendingSoundIdleCallback: Runnable? = null
     private var pendingListeningSuccessAudio: Boolean = false
     private var dispatchGeneration: Long = 0L
@@ -65,6 +66,8 @@ class ChessAudioController(
     private val engineSupportedLanguages = mutableMapOf<String, Set<AppLanguage>>()
     private var probeGeneration = 0
     private var activeProbeTts: TextToSpeech? = null
+    private var probePending = false
+    private var pendingProbeRunnable: Runnable? = null
 
     private var selectedLanguage: AppLanguage = initialLanguage
     private var selectedEnginePackage: String? = initialEnginePackage
@@ -73,6 +76,8 @@ class ChessAudioController(
 
     @Volatile
     private var speechRate: Float = SpeechRateConfig.normalize(initialSpeechRate)
+
+    private var appliedSpeechRate: Float = Float.NaN
 
     @Volatile
     private var soundChoices: Map<SoundEvent, SoundChoice> = initialSoundChoices
@@ -84,6 +89,7 @@ class ChessAudioController(
     private var lastSpokenAtMs: Long = 0L
 
     init {
+        soundPlayer.prewarm(initialSoundChoices)
         installedEngines = queryInstalledEnginesFromPackageManager()
         initializeEngine(selectedEnginePackage)
     }
@@ -120,6 +126,7 @@ class ChessAudioController(
             val engine = tts
             if (status == TextToSpeech.SUCCESS && engine != null) {
                 engine.setSpeechRate(speechRate)
+                appliedSpeechRate = speechRate
                 attachUtteranceListener(engine)
                 loadInstalledEngines(engine)
 
@@ -165,6 +172,10 @@ class ChessAudioController(
      * and Activity.onResume() with no manual refresh button needed.
      */
     fun refreshEnginesAndVoices() {
+        val prevEngines = installedEngines
+        val prevVoiceNames = installedVoices.map { it.name }
+        val prevSelectedPkg = selectedEnginePackage
+
         val currentEngine = tts
         val pmEngines = queryInstalledEnginesFromPackageManager()
         val engineList = if (currentEngine != null && ttsReady) {
@@ -192,6 +203,13 @@ class ChessAudioController(
         if (currentEngine != null && ttsReady) {
             // Re-query voices from the active engine in case voices were added or removed.
             loadInstalledVoices(currentEngine)
+            val newVoiceNames = installedVoices.map { it.name }
+            if (installedEngines == prevEngines &&
+                newVoiceNames == prevVoiceNames &&
+                selectedEnginePackage == prevSelectedPkg
+            ) {
+                return
+            }
             if (currentPkg != null) {
                 engineSupportedLanguages[currentPkg] = detectSupportedLanguages(currentEngine)
             }
@@ -266,8 +284,16 @@ class ChessAudioController(
         if (engine != null && ttsReady) {
             try {
                 engine.setSpeechRate(speechRate)
+                appliedSpeechRate = speechRate
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    private fun applySpeechRateIfChanged(engine: TextToSpeech) {
+        if (speechRate != appliedSpeechRate) {
+            engine.setSpeechRate(speechRate)
+            appliedSpeechRate = speechRate
         }
     }
 
@@ -281,6 +307,7 @@ class ChessAudioController(
 
     fun updateSoundChoices(choices: Map<SoundEvent, SoundChoice>) {
         soundChoices = choices
+        soundPlayer.prewarm(choices)
     }
 
     fun updateSoundEnabled(enabledStates: Map<SoundEvent, Boolean>) {
@@ -311,8 +338,13 @@ class ChessAudioController(
             is SoundCue.Event -> if (soundEnabled[cue.event] != false) cue else null
             else -> cue
         }
+        val onSoundStarted = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
         val queuedSound = if (effectiveCue != null) {
-            soundPlayer.playCue(effectiveCue, soundChoices, soundEnabled)
+            soundPlayer.playCue(effectiveCue, soundChoices, soundEnabled) {
+                if (dispatchGeneration == generation) {
+                    onSoundStarted.get()?.invoke()
+                }
+            }
         } else {
             false
         }
@@ -369,16 +401,42 @@ class ChessAudioController(
             }
             // Wait briefly for the short move sound to finish, then speak only the enabled parts
             // in strict order and fire completionId when the LAST actually spoken part finishes.
-            val delayAfterSoundMs = if (effectiveCue != null) 380L else 0L
-            val runnable = Runnable {
-                pendingRunnable = null
-                speakPartsInOrder(parts = speechParts, completionId = completionId)
-            }
-            pendingRunnable = runnable
-            if (delayAfterSoundMs > 0L) {
-                mainHandler.postDelayed(runnable, delayAfterSoundMs)
+            if (queuedSound) {
+                var started = false
+                lateinit var afterSoundRunnable: Runnable
+                lateinit var safetyRunnable: Runnable
+                val runSpeechOnce = {
+                    if (!started && dispatchGeneration == generation) {
+                        started = true
+                        mainHandler.removeCallbacks(afterSoundRunnable)
+                        mainHandler.removeCallbacks(safetyRunnable)
+                        pendingRunnable = null
+                        pendingSafetyRunnable = null
+                        speakPartsInOrder(parts = speechParts, completionId = completionId)
+                    }
+                }
+                afterSoundRunnable = Runnable { runSpeechOnce() }
+                safetyRunnable = Runnable { runSpeechOnce() }
+                pendingRunnable = afterSoundRunnable
+                pendingSafetyRunnable = safetyRunnable
+                onSoundStarted.set {
+                    if (!started && dispatchGeneration == generation) {
+                        mainHandler.postDelayed(afterSoundRunnable, 380L)
+                    }
+                }
+                mainHandler.postDelayed(safetyRunnable, 900L)
             } else {
-                runnable.run()
+                val delayAfterSoundMs = if (effectiveCue != null) 380L else 0L
+                val runnable = Runnable {
+                    pendingRunnable = null
+                    speakPartsInOrder(parts = speechParts, completionId = completionId)
+                }
+                pendingRunnable = runnable
+                if (delayAfterSoundMs > 0L) {
+                    mainHandler.postDelayed(runnable, delayAfterSoundMs)
+                } else {
+                    runnable.run()
+                }
             }
             return
         }
@@ -413,7 +471,7 @@ class ChessAudioController(
         try {
             val engine = tts
             if (ttsReady && engine != null) {
-                engine.setSpeechRate(speechRate)
+                applySpeechRateIfChanged(engine)
                 val utteranceId = "chess_${System.nanoTime()}"
                 replaceQueuedUtterances(listOf(utteranceId))
                 val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
@@ -456,7 +514,7 @@ class ChessAudioController(
         lastSpokenText = parts.last()
         lastSpokenAtMs = System.currentTimeMillis()
         try {
-            engine.setSpeechRate(speechRate)
+            applySpeechRateIfChanged(engine)
             val baseId = System.nanoTime()
             val queuedIds = mutableListOf<String>()
             parts.forEachIndexed { idx, _ ->
@@ -562,6 +620,7 @@ class ChessAudioController(
 
     internal fun handleSpeechUtteranceEnded(utteranceId: String?) {
         val shouldRestore: Boolean
+        val scheduleProbe: Boolean
         synchronized(speechDuckLock) {
             val id = utteranceId?.takeIf { it.isNotBlank() } ?: "__unnamed__"
             liveUtterances.remove(id)
@@ -569,9 +628,22 @@ class ChessAudioController(
             if (shouldRestore) {
                 speechDuckActive = false
             }
+            scheduleProbe = liveUtterances.isEmpty() && probePending
+            if (scheduleProbe) {
+                probePending = false
+            }
         }
         if (shouldRestore) {
             onAppSpeechDuckChanged(false)
+        }
+        if (scheduleProbe) {
+            pendingProbeRunnable?.let { mainHandler.removeCallbacks(it) }
+            val runnable = Runnable {
+                pendingProbeRunnable = null
+                probeOtherInstalledEngines()
+            }
+            pendingProbeRunnable = runnable
+            mainHandler.postDelayed(runnable, 2_000L)
         }
     }
 
@@ -602,6 +674,8 @@ class ChessAudioController(
         dispatchGeneration++
         pendingRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingRunnable = null
+        pendingSafetyRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingSafetyRunnable = null
         pendingSoundIdleCallback?.let { soundPlayer.cancelIdleCallback(it) }
         pendingSoundIdleCallback = null
     }
@@ -617,7 +691,7 @@ class ChessAudioController(
             val resolved = pm.queryIntentServices(intent, 0)
             resolved.mapNotNull { info ->
                 val pkg = info.serviceInfo?.packageName ?: return@mapNotNull null
-                val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+                val label = info.loadLabel(pm).toString().takeIf { it.isNotBlank() } ?: pkg
                 TtsEngineOption(packageName = pkg, label = label)
             }.distinctBy { it.packageName }.sortedBy { it.label.lowercase(Locale.ROOT) }
         } catch (_: Throwable) {
@@ -705,6 +779,16 @@ class ChessAudioController(
     }
 
     private fun probeOtherInstalledEngines() {
+        val isSpeaking = synchronized(speechDuckLock) { liveUtterances.isNotEmpty() }
+        if (isSpeaking || !soundPlayer.isIdle) {
+            synchronized(speechDuckLock) {
+                probePending = true
+            }
+            return
+        }
+        synchronized(speechDuckLock) {
+            probePending = false
+        }
         val pending = installedEngines
             .map { it.packageName }
             .filter { it !in engineSupportedLanguages }
@@ -778,6 +862,7 @@ class ChessAudioController(
             // Re-apply the app's saved speech rate after every language/voice switch.
             try {
                 engine.setSpeechRate(speechRate)
+                appliedSpeechRate = speechRate
             } catch (_: Throwable) {
             }
         }
@@ -876,6 +961,9 @@ class ChessAudioController(
     fun release() {
         initGeneration++
         probeGeneration++
+        pendingProbeRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingProbeRunnable = null
+        probePending = false
         shutdownProbeTts()
         soundPlayer.release()
         shutdownCurrentTts()
