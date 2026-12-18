@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -206,6 +207,10 @@ fun AccessibleChessApp(
     onToggleWhiteStockfishRating: (Boolean) -> Unit = {},
     onToggleBlackStockfishRating: (Boolean) -> Unit = {},
     onBackFromEngineSettings: () -> Unit = {},
+    onOpenVoiceInputSettings: () -> Unit = {},
+    onSelectVoiceInputLanguage: (VoiceInputLanguage) -> Unit = {},
+    onDownloadVoicePack: (VoiceInputLanguage) -> Unit = {},
+    onBackFromVoiceInputSettings: () -> Unit = {},
     onOpenBackgroundMusicSettings: () -> Unit = {},
     onToggleBgMusicEnabled: (Boolean) -> Unit = {},
     onChangeBgMusicVolume: (Int) -> Unit = {},
@@ -247,7 +252,8 @@ fun AccessibleChessApp(
     onToggleTurnAnnouncement: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onUpdateNow: (String) -> Unit = {},
-    onDismissUpdate: () -> Unit = {}
+    onDismissUpdate: () -> Unit = {},
+    onSpeakMove: () -> Unit = {}
 ) {
     when (val screen = uiState.screen) {
         AppScreen.Start -> StartModeScreen(
@@ -290,12 +296,14 @@ fun AccessibleChessApp(
             separateEnginesEnabled = uiState.separateEnginesEnabled,
             whiteEngineChoice = uiState.whiteEngineChoice,
             blackEngineChoice = uiState.blackEngineChoice,
+            voiceInputLanguage = uiState.voiceInputLanguage,
             isCheckingForUpdates = uiState.isCheckingForUpdates,
             focusAnnouncementSettings = uiState.returnFocusToAnnouncementSettings,
             onAnnouncementFocusHandled = onAnnouncementFocusHandled,
             onOpenAnnouncementSettings = onOpenAnnouncementSettings,
             onOpenSoundSettings = onOpenSoundSettings,
             onOpenEngineSettings = onOpenEngineSettings,
+            onOpenVoiceInputSettings = onOpenVoiceInputSettings,
             onCheckForUpdates = onCheckForUpdates,
             onBack = onBackToStart
         )
@@ -338,6 +346,15 @@ fun AccessibleChessApp(
             onToggleWhiteStockfishRating = onToggleWhiteStockfishRating,
             onToggleBlackStockfishRating = onToggleBlackStockfishRating,
             onBack = onBackFromEngineSettings
+        )
+        AppScreen.VoiceInputSettings -> VoiceInputSettingsScreen(
+            selectedLanguage = uiState.voiceInputLanguage,
+            downloadedPacks = uiState.downloadedVoicePacks,
+            downloadingPack = uiState.downloadingVoicePack,
+            downloadProgress = uiState.voicePackDownloadProgress,
+            onSelectLanguage = onSelectVoiceInputLanguage,
+            onDownloadPack = onDownloadVoicePack,
+            onBack = onBackFromVoiceInputSettings
         )
         AppScreen.SoundSettings -> SoundSettingsScreen(
             soundChoices = uiState.soundChoices,
@@ -398,7 +415,8 @@ fun AccessibleChessApp(
             onHint = onHint,
             onGameHint = onGameHint,
             onPreviousPuzzle = onPreviousPuzzle,
-            onNextPuzzle = onNextPuzzle
+            onNextPuzzle = onNextPuzzle,
+            onSpeakMove = onSpeakMove
         )
     }
 
@@ -984,7 +1002,8 @@ internal fun ChessBoardScreen(
     onHint: () -> Unit,
     onGameHint: () -> Unit = {},
     onPreviousPuzzle: () -> Unit = {},
-    onNextPuzzle: () -> Unit
+    onNextPuzzle: () -> Unit,
+    onSpeakMove: () -> Unit = {}
 ) {
     var activeListDialog by remember { mutableStateOf<BoardListDialog?>(null) }
     var pendingFocusReturn by remember { mutableStateOf<BoardListDialog?>(null) }
@@ -1066,23 +1085,37 @@ internal fun ChessBoardScreen(
             val isWideLayout = availableWidth > availableHeight && availableWidth >= 600.dp
 
             if (isWideLayout) {
-                val boardSize = minOf(availableHeight, availableWidth * 0.56f)
+                val showSpeakMove = uiState.mode !is GameMode.Demo
+                val boardSize = if (showSpeakMove) {
+                    minOf((availableHeight - 72.dp).coerceAtLeast(240.dp), availableWidth * 0.56f)
+                } else {
+                    minOf(availableHeight, availableWidth * 0.56f)
+                }
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .weight(1.2f)
                             .fillMaxHeight(),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         ChessBoardGrid(
                             uiState = uiState,
                             boardSize = boardSize,
                             onSquareTap = onSquareTap
                         )
+                        if (showSpeakMove) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            SpeakMoveButton(
+                                isListening = uiState.isListeningForVoiceMove,
+                                onClick = onSpeakMove,
+                                modifier = Modifier.width(boardSize)
+                            )
+                        }
                     }
                     Column(
                         modifier = Modifier
@@ -1153,6 +1186,16 @@ internal fun ChessBoardScreen(
                         boardSize = boardSize,
                         onSquareTap = onSquareTap
                     )
+
+                    if (uiState.mode !is GameMode.Demo) {
+                        SpeakMoveButton(
+                            isListening = uiState.isListeningForVoiceMove,
+                            onClick = onSpeakMove,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 560.dp)
+                        )
+                    }
 
                     ModeSpecificControls(
                         uiState = uiState,
@@ -2226,6 +2269,25 @@ private fun ControlsGrid(
             )
         }
     }
+}
+
+@Composable
+private fun SpeakMoveButton(
+    isListening: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ControlActionButton(
+        label = if (isListening) "Listening" else "Speak your move",
+        icon = Icons.Rounded.Mic,
+        onClick = onClick,
+        enabled = !isListening,
+        containerColor = if (isListening) HighContrastPalette.Surface else HighContrastPalette.AccentCyan,
+        contentColor = if (isListening) Color(0xFF7B879D) else HighContrastPalette.Background,
+        borderColor = HighContrastPalette.AccentCyan,
+        tag = "control_speak_move",
+        modifier = modifier
+    )
 }
 
 @Composable

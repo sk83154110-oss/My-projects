@@ -384,6 +384,13 @@ class SettingsStorage(context: Context) {
         prefs.edit().putBoolean(KEY_BLACK_STOCKFISH_RATING_ENABLED, enabled).apply()
     }
 
+    fun loadVoiceInputLanguage(): VoiceInputLanguage =
+        VoiceInputLanguage.fromCode(prefs.getString(KEY_VOICE_INPUT_LANGUAGE, VoiceInputLanguage.HINDI.code))
+
+    fun saveVoiceInputLanguage(language: VoiceInputLanguage) {
+        prefs.edit().putString(KEY_VOICE_INPUT_LANGUAGE, language.code).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
@@ -410,6 +417,7 @@ class SettingsStorage(context: Context) {
         private const val KEY_BLACK_STOCKFISH_RATING = "black_stockfish_rating"
         private const val KEY_WHITE_STOCKFISH_RATING_ENABLED = "white_stockfish_rating_enabled"
         private const val KEY_BLACK_STOCKFISH_RATING_ENABLED = "black_stockfish_rating_enabled"
+        private const val KEY_VOICE_INPUT_LANGUAGE = "voice_input_language"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }
@@ -1213,5 +1221,102 @@ object ChessStrings {
     fun stockfishFallbackAnnouncement(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "इस फ़ोन पर स्टॉकफ़िश उपलब्ध नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"
         else -> "Stockfish is not available on this phone. Using the strong engine."
+    }
+
+    // ------------------------------------------------------------------------
+    // Voice Move Announcements (always in app announcement language)
+    // ------------------------------------------------------------------------
+
+    fun voiceListening(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "सुन रहा हूं। अपनी चाल बोलिए।"
+        else -> "Listening. Say your move."
+    }
+
+    fun voiceHeard(heard: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "सुना: $heard।"
+        else -> "Heard: $heard."
+    }
+
+    fun voiceNothingHeard(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "कुछ सुनाई नहीं दिया। फिर से बोलिए।"
+        else -> "I did not hear anything. Try again."
+    }
+
+    fun voiceNotUnderstood(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "समझ नहीं आया। ऐसे बोलिए: घोड़ा जी एक से एफ तीन।"
+        else -> "I did not understand that. Say it like: knight g 1 to f 3."
+    }
+
+    fun voiceAmbiguous(
+        target: Square,
+        candidates: List<ChessMove>,
+        lang: AppLanguage
+    ): String {
+        val distinctTypes = candidates.map { it.piece.type }.distinct()
+        val itemLabels = if (distinctTypes.size >= 2) {
+            distinctTypes.map { pieceTypeName(it, lang) }
+        } else {
+            candidates.map { move ->
+                when (lang) {
+                    AppLanguage.HINDI -> "${squareSpokenHindiWords(move.from)} वाला ${pieceTypeName(move.piece.type, lang)}"
+                    else -> "${pieceTypeName(move.piece.type, lang)} on ${squareSpoken(move.from, lang)}"
+                }
+            }
+        }
+        val count = itemLabels.size
+        val pieceList = when (count) {
+            0 -> ""
+            1 -> itemLabels.first()
+            2 -> if (lang == AppLanguage.HINDI) "${itemLabels[0]} और ${itemLabels[1]}" else "${itemLabels[0]} and ${itemLabels[1]}"
+            else -> if (lang == AppLanguage.HINDI) {
+                "${itemLabels.dropLast(1).joinToString(", ")} और ${itemLabels.last()}"
+            } else {
+                "${itemLabels.dropLast(1).joinToString(", ")} and ${itemLabels.last()}"
+            }
+        }
+        return when (lang) {
+            AppLanguage.HINDI -> {
+                val targetSpoken = squareSpokenHindiWords(target)
+                if (count == 2) {
+                    "$targetSpoken पर $pieceList दोनों आ सकते हैं। शुरुआती खाना भी बोलिए।"
+                } else {
+                    "$targetSpoken पर $pieceList आ सकते हैं। शुरुआती खाना भी बोलिए।"
+                }
+            }
+            else -> {
+                val targetSpoken = squareSpoken(target, lang)
+                val capitalizedPieces = pieceList.replaceFirstChar { it.uppercase() }
+                if (count == 2) {
+                    "$capitalizedPieces can both move to $targetSpoken. Say the starting square too."
+                } else {
+                    "$capitalizedPieces can move to $targetSpoken. Say the starting square too."
+                }
+            }
+        }
+    }
+
+    fun voiceNoMove(target: Square, pieceType: PieceType?, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "इस खाने पर कोई मोहरा नहीं जा सकता।"
+        else -> "No piece can move there."
+    }
+
+    fun voicePackNotDownloaded(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "वॉइस पैक डाउनलोड नहीं है। सेटिंग्स, वॉइस इनपुट सेटिंग्स में जाकर पैक डाउनलोड करें।"
+        else -> "The voice pack is not downloaded. Open Settings, Voice input settings, and download it."
+    }
+
+    fun voicePermissionNeeded(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "वॉइस चाल के लिए माइक्रोफ़ोन की अनुमति चाहिए। अगली स्क्रीन में अनुमति दें।"
+        else -> "Voice moves need microphone permission. Please allow it in the next dialog."
+    }
+
+    fun voicePermissionDenied(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "माइक्रोफ़ोन की अनुमति नहीं मिली, इसलिए वॉइस चाल काम नहीं करेगी।"
+        else -> "Microphone permission was not given, so voice moves will not work."
+    }
+
+    fun voiceUnavailable(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "इस डिवाइस पर वॉइस पहचान उपलब्ध नहीं है।"
+        else -> "Voice recognition is not available on this device."
     }
 }

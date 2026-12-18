@@ -17,10 +17,13 @@ android {
     applicationId = "com.accessible.chess"
     minSdk = 24
     targetSdk = 36
-    versionCode = 20
-    versionName = "1.20"
+    versionCode = 21
+    versionName = "1.21"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    ndk {
+      abiFilters += "arm64-v8a"
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -133,6 +136,7 @@ dependencies {
   // implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
+  implementation(libs.vosk.android)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

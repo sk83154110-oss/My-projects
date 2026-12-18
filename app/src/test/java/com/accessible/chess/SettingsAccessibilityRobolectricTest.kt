@@ -15,7 +15,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -29,7 +31,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -312,12 +316,16 @@ class SettingsAccessibilityRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // 1. Stop Demo must NOT exist in the UI or TalkBack focus stops.
+        // 1. Stop Demo and Speak your move must NOT exist in the UI or TalkBack focus stops.
         composeRule.onNodeWithTag("control_stop_demo").assertDoesNotExist()
         composeRule.onNodeWithText("Stop demo").assertDoesNotExist()
+        composeRule.onNodeWithTag("control_speak_move").assertDoesNotExist()
+        composeRule.onNodeWithText("Speak your move").assertDoesNotExist()
         val runningStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         assertFalse("Stop demo tag must not be reachable via TalkBack: $runningStops",
             runningStops.any { it.contains("stop_demo", ignoreCase = true) || it.contains("Stop demo", ignoreCase = true) })
+        assertFalse("Speak move must not be reachable in Demo: $runningStops",
+            runningStops.any { it.contains("speak_move", ignoreCase = true) || it.contains("Speak your move", ignoreCase = true) })
         assertTrue("Pause demo must be reachable via TalkBack", "control_pause_demo" in runningStops)
 
         // 2. Pause Demo -> switches to Resume Demo, still no Stop Demo!
@@ -384,12 +392,15 @@ class SettingsAccessibilityRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // 1. Two Players: no live hint button in UI or TalkBack stops; Announce pieces label is present.
+        // 1. Two Players: no live hint button in UI or TalkBack stops; Speak your move & Announce pieces present.
         composeRule.onNodeWithTag("control_live_hint").assertDoesNotExist()
         composeRule.onNodeWithText("Hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("control_speak_move").performScrollTo().assertIsDisplayed()
         val twoPlayerStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         assertFalse("Hint must not appear in Two Players TalkBack traversal: $twoPlayerStops",
             twoPlayerStops.any { it.contains("live_hint", ignoreCase = true) || it.equals("Hint", ignoreCase = true) })
+        assertTrue("Speak move must appear in Two Players TalkBack traversal: $twoPlayerStops",
+            "control_speak_move" in twoPlayerStops)
         composeRule.onNodeWithTag("control_read_my_pieces").performScrollTo().assertIsDisplayed()
         val announceNode = composeRule.onNodeWithTag("control_read_my_pieces").fetchSemanticsNode()
         assertTrue(
@@ -398,25 +409,27 @@ class SettingsAccessibilityRobolectricTest {
         )
         composeRule.onNodeWithText("Read my pieces").assertDoesNotExist()
 
-        // 2. Play vs Computer: Show Suggestion remains visible and reachable (even in Hindi).
+        // 2. Play vs Computer: Show Suggestion and Speak your move remain visible and reachable (even in Hindi).
         uiState = uiState.copy(
             mode = GameMode.VsComputer(PieceColor.WHITE, AiDifficulty.MEDIUM),
             selectedLanguage = AppLanguage.HINDI
         )
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("control_speak_move").performScrollTo().assertIsDisplayed()
         val suggestionNode = composeRule.onNodeWithTag("control_live_hint").performScrollTo().fetchSemanticsNode()
         assertTrue(
             "Play vs Computer must keep Show Suggestion in English",
             suggestionNode.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Show Suggestion" } == true
         )
 
-        // 3. Puzzles: Hint remains visible in ModeSpecificControls.
+        // 3. Puzzles: Hint remains visible in ModeSpecificControls and Speak your move right before it.
         uiState = uiState.copy(
             mode = GameMode.Puzzles,
             selectedLanguage = AppLanguage.ENGLISH_US
         )
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("control_live_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("control_speak_move").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("control_hint").performScrollTo().assertIsDisplayed()
     }
 
@@ -1939,6 +1952,326 @@ class SettingsAccessibilityRobolectricTest {
             assertEquals("Scripted pattern demo must not use Stockfish UCI", 0, recordedCommands.size)
         } finally {
             StockfishEngine.resetForTest()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun voiceInputSettingsPersistsDefaultHindiAndShowsThreePackStatesWithExactSwipeOrder() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("accessible_chess_settings", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        // 1. Storage defaults to Hindi, saves/reloads English, falls back cleanly on unknown codes.
+        val fresh = SettingsStorage(context)
+        assertEquals(VoiceInputLanguage.HINDI, fresh.loadVoiceInputLanguage())
+        fresh.saveVoiceInputLanguage(VoiceInputLanguage.ENGLISH)
+        assertEquals("en", prefs.getString("voice_input_language", null))
+        assertEquals(VoiceInputLanguage.ENGLISH, SettingsStorage(context).loadVoiceInputLanguage())
+        prefs.edit().putString("voice_input_language", "invalid").commit()
+        assertEquals(VoiceInputLanguage.HINDI, SettingsStorage(context).loadVoiceInputLanguage())
+
+        // 2. SettingsScreen placement & VoiceInputSettingsScreen dropdown + pack button states.
+        var voiceLang by mutableStateOf(VoiceInputLanguage.HINDI)
+        var downloadedPacks by mutableStateOf(emptySet<VoiceInputLanguage>())
+        var downloadingPack by mutableStateOf<VoiceInputLanguage?>(null)
+        var downloadProgress by mutableFloatStateOf(0f)
+        var onVoiceSettingsScreen by mutableStateOf(false)
+        var downloadTriggeredFor by mutableStateOf<VoiceInputLanguage?>(null)
+
+        composeRule.setContent {
+            if (!onVoiceSettingsScreen) {
+                SettingsScreen(
+                    voiceInputLanguage = voiceLang,
+                    onOpenAnnouncementSettings = {},
+                    onOpenSoundSettings = {},
+                    onOpenEngineSettings = {},
+                    onOpenVoiceInputSettings = { onVoiceSettingsScreen = true },
+                    onBack = {}
+                )
+            } else {
+                VoiceInputSettingsScreen(
+                    selectedLanguage = voiceLang,
+                    downloadedPacks = downloadedPacks,
+                    downloadingPack = downloadingPack,
+                    downloadProgress = downloadProgress,
+                    onSelectLanguage = { voiceLang = it },
+                    onDownloadPack = { downloadTriggeredFor = it },
+                    onBack = { onVoiceSettingsScreen = false }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Voice input sits between Chess engine and Updates on SettingsScreen.
+        val settingsStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val engineIdx = settingsStops.indexOf("settings_engine_settings")
+        val voiceHeadingIdx = settingsStops.indexOf("Voice input")
+        val voiceBtnIdx = settingsStops.indexOf("settings_voice_input_settings")
+        val updatesHeadingIdx = settingsStops.indexOf("Updates")
+        assertTrue(
+            "Voice input section must sit after Chess engine and before Updates: $settingsStops",
+            engineIdx >= 0 && voiceHeadingIdx > engineIdx && voiceBtnIdx == voiceHeadingIdx + 1 && updatesHeadingIdx > voiceBtnIdx
+        )
+        val settingsVoiceBtnTexts = composeRule.onNodeWithTag("settings_voice_input_settings")
+            .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
+        assertEquals(listOf("Voice input settings", "Hindi"), settingsVoiceBtnTexts)
+
+        // Open Voice input settings
+        composeRule.onNodeWithTag("settings_voice_input_settings").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Focus order: back -> Voice input language heading -> dropdown -> pack button
+        val voiceStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val backIdx = voiceStops.indexOf("voice_input_settings_back")
+        val langHeadingIdx = voiceStops.indexOf("Voice input language")
+        val langDropIdx = voiceStops.indexOf("voice_input_language_dropdown")
+        val packBtnIdx = voiceStops.indexOf("voice_input_pack_button")
+        assertTrue(
+            "VoiceInputSettingsScreen TalkBack order invalid: $voiceStops",
+            backIdx >= 0 && langHeadingIdx > backIdx && langDropIdx == langHeadingIdx + 1 && packBtnIdx == langDropIdx + 1
+        )
+
+        // State 1: Hindi not downloaded -> Download, 42 MB (enabled)
+        val packBtn = composeRule.onNodeWithTag("voice_input_pack_button")
+        packBtn.assertIsEnabled()
+        assertEquals(
+            listOf("Hindi voice pack", "Download, 42 MB"),
+            packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+        packBtn.performClick()
+        assertEquals(VoiceInputLanguage.HINDI, downloadTriggeredFor)
+
+        // State 2: Downloading at 37% -> "Downloading, 37 percent" (disabled)
+        downloadingPack = VoiceInputLanguage.HINDI
+        downloadProgress = 0.37f
+        composeRule.waitForIdle()
+        packBtn.assertIsNotEnabled()
+        assertEquals(
+            listOf("Hindi voice pack", "Downloading, 37 percent"),
+            packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        // State 3: Downloaded -> "Downloaded" (disabled)
+        downloadingPack = null
+        downloadedPacks = setOf(VoiceInputLanguage.HINDI)
+        composeRule.waitForIdle()
+        packBtn.assertIsNotEnabled()
+        assertEquals(
+            listOf("Hindi voice pack", "Downloaded"),
+            packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        // Switch dropdown to English (not downloaded) -> "English voice pack", "Download, 40 MB" (enabled)
+        composeRule.onNodeWithTag("voice_input_language_dropdown").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("voice_input_lang_en").performClick()
+        composeRule.waitForIdle()
+        assertEquals(VoiceInputLanguage.ENGLISH, voiceLang)
+        packBtn.assertIsEnabled()
+        assertEquals(
+            listOf("English voice pack", "Download, 40 MB"),
+            packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+    }
+
+    @Test
+    fun speakMoveButtonShowsSingleFocusStopAcrossModesAndListeningStateWhileHiddenInDemo() {
+        var uiState by mutableStateOf(
+            ChessUiState(
+                screen = AppScreen.Board,
+                mode = GameMode.TwoPlayers,
+                isListeningForVoiceMove = false
+            )
+        )
+
+        composeRule.setContent {
+            ChessBoardScreen(
+                uiState = uiState,
+                onRequestLeaveGame = {},
+                onConfirmLeaveGame = {},
+                onCancelLeaveGame = {},
+                onBackToStart = {},
+                onSquareTap = {},
+                onPromotionSelected = {},
+                onPromotionCanceled = {},
+                onUndo = {},
+                onRepeat = {},
+                onReadMyPieces = {},
+                onPauseDemo = {},
+                onResumeDemo = {},
+                onHint = {},
+                onGameHint = {},
+                onPreviousPuzzle = {},
+                onNextPuzzle = {},
+                onSpeakMove = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Interactive modes: Speak your move appears as 1 focus stop after board and before controls/mode controls.
+        for (mode in listOf(
+            GameMode.TwoPlayers,
+            GameMode.VsComputer(PieceColor.WHITE, AiDifficulty.EASY),
+            GameMode.Puzzles
+        )) {
+            uiState = uiState.copy(mode = mode, isListeningForVoiceMove = false)
+            composeRule.waitForIdle()
+            val speakBtn = composeRule.onNodeWithTag("control_speak_move").performScrollTo()
+            speakBtn.assertIsDisplayed()
+            speakBtn.assertIsEnabled()
+            val speakNode = speakBtn.fetchSemanticsNode()
+            assertTrue("Speak move button must merge descendants", speakNode.config.isMergingSemanticsOfDescendants)
+            assertEquals(listOf("Speak your move"), speakNode.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+
+            val stops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+            assertEquals("Expected exact single focus stop for Speak your move in $mode: $stops",
+                1, stops.count { it == "control_speak_move" || it == "Speak your move" })
+            val h1Idx = stops.indexOf("square_h1")
+            val speakIdx = stops.indexOf("control_speak_move")
+            val afterControlIdx = when (mode) {
+                is GameMode.Puzzles -> stops.indexOf("control_hint")
+                is GameMode.VsComputer -> stops.indexOf("control_live_hint")
+                else -> stops.indexOf("control_move_history")
+            }
+            assertTrue(
+                "Speak move must sit right after board and before controls in $mode: $stops",
+                h1Idx >= 0 && speakIdx == h1Idx + 1 && afterControlIdx == speakIdx + 1
+            )
+        }
+
+        // Listening state: disabled and label reads "Listening".
+        uiState = uiState.copy(mode = GameMode.TwoPlayers, isListeningForVoiceMove = true)
+        composeRule.waitForIdle()
+        val listeningBtn = composeRule.onNodeWithTag("control_speak_move").performScrollTo()
+        listeningBtn.assertIsNotEnabled()
+        assertEquals(
+            listOf("Listening"),
+            listeningBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        // Demo mode (running or paused): absent from UI and TalkBack.
+        uiState = uiState.copy(
+            mode = GameMode.Demo(level = 3, userSide = PieceColor.WHITE),
+            isDemoRunning = false,
+            isDemoPaused = true,
+            isListeningForVoiceMove = false
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("control_speak_move").assertDoesNotExist()
+        composeRule.onNodeWithText("Speak your move").assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun viewModelHandlesVoiceGuardsListenSequenceMovesAndHindiEnglishAnnouncements() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val vm = ChessViewModel(computeDispatcher = dispatcher, aiDelayMs = 0L)
+            val listenRequests = mutableListOf<VoiceListenRequest>()
+            val permissionRequests = mutableListOf<Unit>()
+            val audioEvents = mutableListOf<AudioFeedbackEvent>()
+            val collectDispatcher = UnconfinedTestDispatcher(testScheduler)
+            backgroundScope.launch(collectDispatcher) { vm.voiceListenRequests.collect { listenRequests.add(it) } }
+            backgroundScope.launch(collectDispatcher) { vm.voicePermissionRequests.collect { permissionRequests.add(it) } }
+            backgroundScope.launch(collectDispatcher) { vm.audioEvents.collect { audioEvents.add(it) } }
+            advanceUntilIdle()
+
+            vm.startTwoPlayerGame()
+            advanceUntilIdle()
+
+            // 1. Missing mic permission -> speaks voicePermissionNeeded and requests permission.
+            vm.onVoiceMovePressed()
+            advanceUntilIdle()
+            assertEquals(1, permissionRequests.size)
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("microphone permission", ignoreCase = true))
+
+            // Permission denied -> announces denied.
+            vm.onVoicePermissionResult(false)
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("Microphone permission was not given"))
+
+            // Grant permission with no pack downloaded -> announces pack not downloaded.
+            vm.onVoicePermissionResult(true)
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("voice pack is not downloaded"))
+
+            // 2. Pack downloaded + ready -> speaks voiceListening with completionId BEFORE emitting listen request.
+            vm.selectVoiceInputLanguage(VoiceInputLanguage.ENGLISH)
+            vm.updateDownloadedVoicePacks(setOf(VoiceInputLanguage.ENGLISH))
+            vm.onVoiceMovePressed()
+            assertTrue(vm.uiState.value.isListeningForVoiceMove)
+            assertEquals(0, listenRequests.size)
+            val promptEvent = audioEvents.last()
+            assertEquals("Listening. Say your move.", promptEvent.speech)
+            assertNotNull(promptEvent.completionId)
+            vm.onSpeechSequenceCompleted(promptEvent.completionId!!)
+            advanceUntilIdle()
+            assertEquals(1, listenRequests.size)
+            assertEquals(VoiceInputLanguage.ENGLISH, listenRequests.last().language)
+
+            // Speak legal move in English while app language is HINDI -> Hindi announcement!
+            vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
+            vm.onVoiceRecognitionResult(listOf("e", "four"))
+            assertFalse(vm.uiState.value.isListeningForVoiceMove)
+            assertTrue("Heard prefix must be in app announcement language (Hindi): ${vm.uiState.value.lastAnnouncement}",
+                vm.uiState.value.lastAnnouncement.startsWith("सुना: e four।"))
+            assertEquals(PieceType.PAWN, vm.uiState.value.gameState.pieceAt(Square.fromAlgebraic("e4"))?.type)
+
+            // Undo by voice in English while app language is ENGLISH_US -> English undo announcement + board reverted!
+            vm.onLanguageUpdated(AppLanguage.ENGLISH_US, activeVoiceName = null, supportsHindi = false)
+            vm.onVoiceRecognitionResult(listOf("undo"))
+            assertTrue(vm.uiState.value.lastAnnouncement.startsWith("Heard: undo."))
+            assertNull(vm.uiState.value.gameState.pieceAt(Square.fromAlgebraic("e4")))
+
+            // Illegal two-square command -> voiceHeard + explainIllegalMove.
+            vm.onVoiceRecognitionResult(listOf("knight", "g", "one", "to", "c", "three"))
+            assertTrue(vm.uiState.value.lastAnnouncement.startsWith("Heard: knight g one to c three."))
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("Illegal move", ignoreCase = true))
+
+            // Invalid castling -> voiceHeard + castling illegal reason.
+            vm.onVoiceRecognitionResult(listOf("castle", "short"))
+            assertTrue(vm.uiState.value.lastAnnouncement.startsWith("Heard: castle short."))
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("Illegal move", ignoreCase = true))
+
+            // Not understood, NothingHeard, RuntimeUnavailable.
+            vm.onVoiceRecognitionResult(listOf("move", "the"))
+            assertEquals(ChessStrings.voiceNotUnderstood(AppLanguage.ENGLISH_US), vm.uiState.value.lastAnnouncement)
+
+            vm.onVoiceRecognitionError(VoiceListenError.NothingHeard)
+            assertEquals(ChessStrings.voiceNothingHeard(AppLanguage.ENGLISH_US), vm.uiState.value.lastAnnouncement)
+
+            vm.onVoiceRecognitionError(VoiceListenError.RuntimeUnavailable)
+            assertEquals(ChessStrings.voiceUnavailable(AppLanguage.ENGLISH_US), vm.uiState.value.lastAnnouncement)
+
+            // 3. Puzzle voice promotion + Demo mode ignores voice actions.
+            val promoPuzzle = ChessPuzzle(
+                id = 999,
+                title = "Voice Promo",
+                mateIn = 1,
+                fen = "6k1/4P3/6K1/8/8/8/8/8 w - - 0 1",
+                keyFrom = "e7",
+                keyTo = "e8",
+                keyPromotion = PieceType.QUEEN
+            )
+            vm.startRandomPuzzleSession(listOf(promoPuzzle))
+            advanceUntilIdle()
+            vm.onVoiceRecognitionResult(listOf("e", "eight"))
+            assertNotNull(vm.uiState.value.pendingPromotion)
+            assertTrue(vm.uiState.value.lastAnnouncement.startsWith("Heard: e eight."))
+            vm.onPromotionSelected(PieceType.QUEEN)
+            assertTrue(vm.uiState.value.puzzleSolved)
+
+            // Demo mode must ignore voice requests and voice results completely.
+            val reqCountBeforeDemo = listenRequests.size
+            vm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+            vm.onVoiceMovePressed()
+            advanceUntilIdle()
+            assertEquals(reqCountBeforeDemo, listenRequests.size)
+            assertFalse(vm.uiState.value.isListeningForVoiceMove)
+            vm.stopDemo()
+        } finally {
             Dispatchers.resetMain()
         }
     }

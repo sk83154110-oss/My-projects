@@ -1,9 +1,11 @@
 package com.accessible.chess
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -23,12 +25,16 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel: ChessViewModel by viewModels()
     private lateinit var settingsStorage: SettingsStorage
     private lateinit var audioController: ChessAudioController
     private lateinit var backgroundMusicPlayer: BackgroundMusicPlayer
+    private lateinit var voiceModelManager: VoiceModelManager
+    private lateinit var voiceMoveRecognizer: VoiceMoveRecognizer
 
     private var receiversRegistered = false
 
@@ -71,9 +77,17 @@ class MainActivity : ComponentActivity() {
         val savedBlackStockfishRating = settingsStorage.loadBlackStockfishRating()
         val savedWhiteStockfishRatingEnabled = settingsStorage.loadWhiteStockfishRatingEnabled()
         val savedBlackStockfishRatingEnabled = settingsStorage.loadBlackStockfishRatingEnabled()
+        val savedVoiceInputLanguage = settingsStorage.loadVoiceInputLanguage()
+        val hasMicPermission = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
 
         EngineLearning.init(applicationContext)
         StockfishEngine.init(applicationContext)
+        voiceModelManager = VoiceModelManager(applicationContext)
+        voiceMoveRecognizer = VoiceMoveRecognizer(applicationContext, voiceModelManager)
+        val downloadedVoicePacks = voiceModelManager.downloadedLanguages()
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
@@ -101,8 +115,16 @@ class MainActivity : ComponentActivity() {
             blackStockfishRating = savedBlackStockfishRating,
             whiteStockfishRatingEnabled = savedWhiteStockfishRatingEnabled,
             blackStockfishRatingEnabled = savedBlackStockfishRatingEnabled,
+            voiceInputLanguage = savedVoiceInputLanguage,
+            hasMicPermission = hasMicPermission,
+            downloadedVoicePacks = downloadedVoicePacks,
             settingsStorage = settingsStorage
         )
+        if (savedVoiceInputLanguage in downloadedVoicePacks) {
+            lifecycleScope.launch {
+                voiceMoveRecognizer.preload(savedVoiceInputLanguage)
+            }
+        }
 
         backgroundMusicPlayer = BackgroundMusicPlayer(this)
         val initialBgState = viewModel.uiState.value
@@ -198,6 +220,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val micPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted: Boolean ->
+                    viewModel.onVoicePermissionResult(granted)
+                }
+
                 // Dispatch game speech and sound cues once per event, and restart background music on new game.
                 LaunchedEffect(viewModel) {
                     viewModel.audioEvents.collect { event ->
@@ -210,6 +238,31 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         audioController.dispatch(event)
+                    }
+                }
+
+                LaunchedEffect(viewModel) {
+                    viewModel.voicePermissionRequests.collect {
+                        try {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } catch (_: Throwable) {
+                            viewModel.onVoicePermissionResult(false)
+                        }
+                    }
+                }
+
+                LaunchedEffect(viewModel) {
+                    viewModel.voiceListenRequests.collect { request ->
+                        backgroundMusicPlayer.setAppSpeechDucked(true)
+                        val outcome = try {
+                            voiceMoveRecognizer.listen(request.language, request.grammarJson)
+                        } finally {
+                            backgroundMusicPlayer.setAppSpeechDucked(false)
+                        }
+                        when (outcome) {
+                            is VoiceListenOutcome.Success -> viewModel.onVoiceRecognitionResult(outcome.tokens)
+                            is VoiceListenOutcome.Failure -> viewModel.onVoiceRecognitionError(outcome.error)
+                        }
                     }
                 }
 
@@ -309,6 +362,39 @@ class MainActivity : ComponentActivity() {
                         viewModel.setBlackStockfishRatingEnabled(enabled)
                     },
                     onBackFromEngineSettings = viewModel::openSettings,
+                    onOpenVoiceInputSettings = viewModel::openVoiceInputSettings,
+                    onSelectVoiceInputLanguage = { language ->
+                        settingsStorage.saveVoiceInputLanguage(language)
+                        viewModel.selectVoiceInputLanguage(language)
+                        if (voiceModelManager.isDownloaded(language)) {
+                            lifecycleScope.launch {
+                                voiceMoveRecognizer.preload(language)
+                            }
+                        }
+                    },
+                    onDownloadVoicePack = { language ->
+                        if (viewModel.uiState.value.downloadingVoicePack == null &&
+                            !voiceModelManager.isDownloaded(language)
+                        ) {
+                            lifecycleScope.launch {
+                                viewModel.setVoicePackDownloading(language, 0f)
+                                try {
+                                    voiceModelManager.download(language) { progress ->
+                                        runOnUiThread {
+                                            viewModel.setVoicePackDownloading(language, progress)
+                                        }
+                                    }
+                                    viewModel.updateDownloadedVoicePacks(voiceModelManager.downloadedLanguages())
+                                    voiceMoveRecognizer.preload(language)
+                                } catch (_: Throwable) {
+                                    viewModel.updateDownloadedVoicePacks(voiceModelManager.downloadedLanguages())
+                                } finally {
+                                    viewModel.setVoicePackDownloading(null, 0f)
+                                }
+                            }
+                        }
+                    },
+                    onBackFromVoiceInputSettings = viewModel::openSettings,
                     onOpenBackgroundMusicSettings = {
                         viewModel.openBackgroundMusicSettings(currentlyPlaying = backgroundMusicPlayer.isPlaying)
                     },
@@ -513,7 +599,8 @@ class MainActivity : ComponentActivity() {
                         viewModel.dismissUpdateDialog()
                         openUrlInBrowser(url)
                     },
-                    onDismissUpdate = viewModel::dismissUpdateDialog
+                    onDismissUpdate = viewModel::dismissUpdateDialog,
+                    onSpeakMove = viewModel::onVoiceMovePressed
                 )
             }
         }
@@ -531,6 +618,14 @@ class MainActivity : ComponentActivity() {
         // Immediately reflect TTS engines or voices installed/removed while outside the app.
         if (::audioController.isInitialized) {
             audioController.refreshEnginesAndVoices()
+        }
+        val micGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        viewModel.setHasMicPermission(micGranted)
+        if (::voiceModelManager.isInitialized) {
+            viewModel.updateDownloadedVoicePacks(voiceModelManager.downloadedLanguages())
         }
     }
 
@@ -620,6 +715,9 @@ class MainActivity : ComponentActivity() {
         }
         if (::audioController.isInitialized) {
             audioController.release()
+        }
+        if (::voiceMoveRecognizer.isInitialized) {
+            voiceMoveRecognizer.close()
         }
         if (!isChangingConfigurations) {
             StockfishEngine.shutdown()

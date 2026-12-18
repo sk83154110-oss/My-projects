@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -99,12 +100,14 @@ internal fun SettingsScreen(
     separateEnginesEnabled: Boolean = false,
     whiteEngineChoice: EngineChoice = EngineChoice.CLASSIC,
     blackEngineChoice: EngineChoice = EngineChoice.CLASSIC,
+    voiceInputLanguage: VoiceInputLanguage = VoiceInputLanguage.HINDI,
     isCheckingForUpdates: Boolean = false,
     focusAnnouncementSettings: Boolean = false,
     onAnnouncementFocusHandled: () -> Unit = {},
     onOpenAnnouncementSettings: () -> Unit = {},
     onOpenSoundSettings: () -> Unit,
     onOpenEngineSettings: () -> Unit = {},
+    onOpenVoiceInputSettings: () -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -303,6 +306,67 @@ internal fun SettingsScreen(
                             }
                             Text(
                                 text = engineSubtitle,
+                                color = HighContrastPalette.TextSecondary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Voice input section opening the dedicated Voice input settings page
+                Text(
+                    text = "Voice input",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Button(
+                    onClick = onOpenVoiceInputSettings,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.Surface,
+                        contentColor = HighContrastPalette.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 62.dp)
+                        .testTag("settings_voice_input_settings")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentGold,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Voice input settings",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = voiceInputLanguage.displayLabel,
                                 color = HighContrastPalette.TextSecondary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -2154,6 +2218,127 @@ internal fun EngineSettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("engine_black_stockfish_licence")
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Voice Input Settings Screen (Voice Language Dropdown + Offline Pack Download)
+// ============================================================================
+
+@Composable
+internal fun VoiceInputSettingsScreen(
+    selectedLanguage: VoiceInputLanguage,
+    downloadedPacks: Set<VoiceInputLanguage>,
+    downloadingPack: VoiceInputLanguage?,
+    downloadProgress: Float,
+    onSelectLanguage: (VoiceInputLanguage) -> Unit,
+    onDownloadPack: (VoiceInputLanguage) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    val isDownloaded = selectedLanguage in downloadedPacks
+    val isDownloadingThis = downloadingPack == selectedLanguage
+    val isAnyDownloading = downloadingPack != null
+    val progressPercent = (downloadProgress * 100f).roundToInt().coerceIn(0, 100)
+    val packStatusLabel = when {
+        isDownloaded -> "Downloaded"
+        isDownloadingThis -> "Downloading, $progressPercent percent"
+        else -> "Download, ${selectedLanguage.downloadSizeLabel}"
+    }
+    val packButtonEnabled = !isDownloaded && !isAnyDownloading
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ScreenBackHeader(
+                    title = "Voice input settings",
+                    backTag = "voice_input_settings_back",
+                    onBack = onBack
+                )
+
+                AccessibleDropdownSection(
+                    headingText = "Voice input language",
+                    currentValue = selectedLanguage.displayLabel,
+                    dropdownTag = "voice_input_language_dropdown",
+                    items = VoiceInputLanguage.entries.map { lang ->
+                        DropdownOption(
+                            id = lang.code,
+                            label = lang.displayLabel,
+                            isSelected = lang == selectedLanguage,
+                            tag = "voice_input_lang_${lang.code}"
+                        )
+                    },
+                    onItemSelected = { id ->
+                        onSelectLanguage(VoiceInputLanguage.fromCode(id))
+                    }
+                )
+
+                Button(
+                    onClick = { onDownloadPack(selectedLanguage) },
+                    enabled = packButtonEnabled,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        width = 2.dp,
+                        color = if (packButtonEnabled) HighContrastPalette.AccentCyan else HighContrastPalette.Border
+                    ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.SurfaceElevated,
+                        contentColor = HighContrastPalette.TextPrimary,
+                        disabledContainerColor = HighContrastPalette.Surface,
+                        disabledContentColor = Color(0xFF7B879D)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 62.dp)
+                        .testTag("voice_input_pack_button")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = if (packButtonEnabled) HighContrastPalette.AccentCyan else HighContrastPalette.AccentGold,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${selectedLanguage.displayLabel} voice pack",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = packStatusLabel,
+                                color = HighContrastPalette.TextSecondary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
