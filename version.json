@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "1.19",
-  "whatsNew": "The Stockfish name and description now read in English in every language.\nWhen Stockfish is the computer's engine, turn on Show rating as slider to replace Easy, Medium, and Hard with a rating slider.\nIn Computer vs Computer, each Stockfish side in Dual engine mode can use its own rating from 1320 to 3190, set in Chess engine settings.",
+  "versionCode": 20,
+  "versionName": "1.20",
+  "whatsNew": "Play vs Computer now shows the rating checkbox and slider in Single engine mode too, not only in Dual engine mode.\nIn Chess engine settings, each Stockfish side in Dual engine mode has its own checkbox: play with a rating, or play with the level.\nIn Chess engine settings, Single engine mode with Stockfish now shows a White rating slider and a Black rating slider for Computer vs Computer.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
