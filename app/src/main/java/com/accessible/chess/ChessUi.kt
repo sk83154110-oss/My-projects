@@ -250,6 +250,8 @@ fun AccessibleChessApp(
     onToggleMoveExplanation: (Boolean) -> Unit = {},
     onToggleMoveAndExplanation: (Boolean) -> Unit = {},
     onToggleTurnAnnouncement: (Boolean) -> Unit = {},
+    onToggleListeningAnnouncement: (Boolean) -> Unit = {},
+    onToggleRecognisedMoveAnnouncement: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onUpdateNow: (String) -> Unit = {},
     onDismissUpdate: () -> Unit = {},
@@ -317,6 +319,8 @@ fun AccessibleChessApp(
             moveExplanationEnabled = uiState.moveExplanationEnabled,
             moveAndExplanationEnabled = uiState.moveAndExplanationEnabled,
             turnAnnouncementEnabled = uiState.turnAnnouncementEnabled,
+            listeningAnnouncementEnabled = uiState.listeningAnnouncementEnabled,
+            recognisedMoveAnnouncementEnabled = uiState.recognisedMoveAnnouncementEnabled,
             onSelectLanguage = onSelectLanguage,
             onSelectEngine = onSelectEngine,
             onSelectVoice = onSelectVoice,
@@ -325,6 +329,8 @@ fun AccessibleChessApp(
             onToggleMoveExplanation = onToggleMoveExplanation,
             onToggleMoveAndExplanation = onToggleMoveAndExplanation,
             onToggleTurnAnnouncement = onToggleTurnAnnouncement,
+            onToggleListeningAnnouncement = onToggleListeningAnnouncement,
+            onToggleRecognisedMoveAnnouncement = onToggleRecognisedMoveAnnouncement,
             onBack = onBackFromAnnouncementSettings
         )
         AppScreen.EngineSettings -> EngineSettingsScreen(

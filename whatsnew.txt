@@ -1,4 +1,3 @@
-Play vs Computer, Two Players and Puzzles have a new Speak your move button: say your move instead of tapping the board.
-Voice input language is its own setting, Hindi or English, separate from the app language.
-Voice recognition works fully offline; the Hindi or English voice pack is downloaded once, with its size and download progress shown.
-Voice commands: say the piece and the square, or just the square; short castle, long castle and undo also work.
+Added three customizable sound events in Sound settings for voice moves: Listening start, Listening success, and Listening error.
+Added Listening announcement and Recognised move announcement switches in Announcement settings.
+In Play vs Computer, the computer now waits for your spoken move announcement to finish before playing its reply.

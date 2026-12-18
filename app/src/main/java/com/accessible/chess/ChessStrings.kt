@@ -223,6 +223,22 @@ class SettingsStorage(context: Context) {
         prefs.edit().putBoolean(KEY_TURN_ANNOUNCEMENT, enabled).apply()
     }
 
+    /** Independent switch for speaking the listening prompt before voice input (defaults to ON). */
+    fun loadListeningAnnouncementEnabled(): Boolean =
+        prefs.getBoolean(KEY_LISTENING_ANNOUNCEMENT, true)
+
+    fun saveListeningAnnouncementEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LISTENING_ANNOUNCEMENT, enabled).apply()
+    }
+
+    /** Independent switch for speaking the "Heard:" prefix on recognised voice actions (defaults to ON). */
+    fun loadRecognisedMoveAnnouncementEnabled(): Boolean =
+        prefs.getBoolean(KEY_RECOGNISED_MOVE_ANNOUNCEMENT, true)
+
+    fun saveRecognisedMoveAnnouncementEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_RECOGNISED_MOVE_ANNOUNCEMENT, enabled).apply()
+    }
+
     /** App-only TTS speech rate (0.5..2.0 in 0.1 steps; defaults to 1.0). */
     fun loadSpeechRate(): Float =
         SpeechRateConfig.normalize(prefs.getFloat(KEY_SPEECH_RATE, SpeechRateConfig.DEFAULT_RATE))
@@ -401,6 +417,8 @@ class SettingsStorage(context: Context) {
         private const val KEY_LEGACY_MOVE_ANNOUNCEMENT = "move_announcement_enabled"
         private const val KEY_LEGACY_MOVE_EXPLANATION_DETAIL = "move_explanation_detail_enabled"
         private const val KEY_TURN_ANNOUNCEMENT = "turn_announcement_enabled"
+        private const val KEY_LISTENING_ANNOUNCEMENT = "listening_announcement_enabled"
+        private const val KEY_RECOGNISED_MOVE_ANNOUNCEMENT = "recognised_move_announcement_enabled"
         private const val KEY_SPEECH_RATE = "speech_rate"
         private const val KEY_BG_MUSIC_ENABLED = "bg_music_enabled"
         private const val KEY_BG_MUSIC_VOLUME = "bg_music_volume"

@@ -444,6 +444,8 @@ internal fun AnnouncementSettingsScreen(
     moveExplanationEnabled: Boolean = true,
     moveAndExplanationEnabled: Boolean = true,
     turnAnnouncementEnabled: Boolean = true,
+    listeningAnnouncementEnabled: Boolean = true,
+    recognisedMoveAnnouncementEnabled: Boolean = true,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
@@ -452,6 +454,8 @@ internal fun AnnouncementSettingsScreen(
     onToggleMoveExplanation: (Boolean) -> Unit = {},
     onToggleMoveAndExplanation: (Boolean) -> Unit = {},
     onToggleTurnAnnouncement: (Boolean) -> Unit = {},
+    onToggleListeningAnnouncement: (Boolean) -> Unit = {},
+    onToggleRecognisedMoveAnnouncement: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -666,6 +670,20 @@ internal fun AnnouncementSettingsScreen(
                         onCheckedChange = onToggleTurnAnnouncement
                     )
                 }
+
+                // 9 & 10. Voice announcement switches (always visible even when Move explanation is OFF)
+                SettingsToggleSwitchRow(
+                    label = "Listening announcement",
+                    checked = listeningAnnouncementEnabled,
+                    tag = "settings_listening_announcement_switch",
+                    onCheckedChange = onToggleListeningAnnouncement
+                )
+                SettingsToggleSwitchRow(
+                    label = "Recognised move announcement",
+                    checked = recognisedMoveAnnouncementEnabled,
+                    tag = "settings_recognised_move_announcement_switch",
+                    onCheckedChange = onToggleRecognisedMoveAnnouncement
+                )
             }
         }
     }

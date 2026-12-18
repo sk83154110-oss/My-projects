@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
         val savedMoveExplanation = settingsStorage.loadMoveExplanationEnabled()
         val savedMoveAndExplanation = settingsStorage.loadMoveAndExplanationEnabled()
         val savedTurnAnnouncement = settingsStorage.loadTurnAnnouncementEnabled()
+        val savedListeningAnnouncement = settingsStorage.loadListeningAnnouncementEnabled()
+        val savedRecognisedMoveAnnouncement = settingsStorage.loadRecognisedMoveAnnouncementEnabled()
         val savedSpeechRate = settingsStorage.loadSpeechRate()
         val savedBgMusicTracks = settingsStorage.loadBackgroundMusicTracks()
         val savedBgMusicEnabled = settingsStorage.loadBackgroundMusicEnabled()
@@ -99,6 +101,8 @@ class MainActivity : ComponentActivity() {
             moveExplanationEnabled = savedMoveExplanation,
             moveAndExplanationEnabled = savedMoveAndExplanation,
             turnAnnouncementEnabled = savedTurnAnnouncement,
+            listeningAnnouncementEnabled = savedListeningAnnouncement,
+            recognisedMoveAnnouncementEnabled = savedRecognisedMoveAnnouncement,
             speechRate = savedSpeechRate,
             bgMusicTracks = savedBgMusicTracks,
             bgMusicEnabled = savedBgMusicEnabled,
@@ -591,6 +595,14 @@ class MainActivity : ComponentActivity() {
                     onToggleTurnAnnouncement = { enabled ->
                         settingsStorage.saveTurnAnnouncementEnabled(enabled)
                         viewModel.setTurnAnnouncementEnabled(enabled)
+                    },
+                    onToggleListeningAnnouncement = { enabled ->
+                        settingsStorage.saveListeningAnnouncementEnabled(enabled)
+                        viewModel.setListeningAnnouncementEnabled(enabled)
+                    },
+                    onToggleRecognisedMoveAnnouncement = { enabled ->
+                        settingsStorage.saveRecognisedMoveAnnouncementEnabled(enabled)
+                        viewModel.setRecognisedMoveAnnouncementEnabled(enabled)
                     },
                     onCheckForUpdates = {
                         viewModel.checkForUpdatesManually(installedVersionCode())

@@ -26,7 +26,10 @@ enum class SoundEvent(val key: String, val label: String) {
     CHECKMATE("checkmate", "Checkmate"),
     WIN("win", "Win"),
     LOSE("lose", "Lose"),
-    DRAW("draw", "Draw")
+    DRAW("draw", "Draw"),
+    LISTENING_START("listening_start", "Listening start"),
+    LISTENING_SUCCESS("listening_success", "Listening success"),
+    LISTENING_ERROR("listening_error", "Listening error")
 }
 
 /** Internal playback cue: either one of the customizable events, or illegal/stalemate. */
@@ -178,6 +181,27 @@ object ChessSoundSynthesizer {
                 2 -> buildDigitalDraw()
                 3 -> buildMarimbaDraw()
                 else -> buildCrystalDraw()
+            }
+            SoundEvent.LISTENING_START -> when (idx) {
+                0 -> buildListeningStartSoft()
+                1 -> buildListeningStartWood()
+                2 -> buildListeningStartDigital()
+                3 -> buildListeningStartMarimba()
+                else -> buildListeningStartGentleBell()
+            }
+            SoundEvent.LISTENING_SUCCESS -> when (idx) {
+                0 -> buildListeningSuccessBell()
+                1 -> buildListeningSuccessWarm()
+                2 -> buildListeningSuccessDigital()
+                3 -> buildListeningSuccessMarimba()
+                else -> buildListeningSuccessBright()
+            }
+            SoundEvent.LISTENING_ERROR -> when (idx) {
+                0 -> buildListeningErrorDescendingBuzz()
+                1 -> buildListeningErrorWoodBuzz()
+                2 -> buildListeningErrorDigitalBuzz()
+                3 -> buildListeningErrorMarimbaBuzz()
+                else -> buildListeningErrorDoubleLowBuzz()
             }
         }
     }
@@ -729,6 +753,122 @@ object ChessSoundSynthesizer {
     }
 
     // ------------------------------------------------------------------------
+    // Listening Start (soft, low, short microphone-open blips, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildListeningStartSoft(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.11).toInt())
+        addBellTone(buf, startSec = 0.004, durationSec = 0.095, freq = 330.0, gain = 0.22, decay = 24.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningStartWood(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.12).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 145.0, overtoneFreq = 290.0, clickGain = 0.16, bodyGain = 0.34, decay = 38.0, seed = 901)
+        addBellTone(buf, startSec = 0.012, durationSec = 0.095, freq = 261.63, gain = 0.18, decay = 25.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningStartDigital(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.10).toInt())
+        addPureTone(buf, startSec = 0.004, durationSec = 0.088, freq = 392.00, gain = 0.22, decay = 26.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningStartMarimba(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.12).toInt())
+        addMarimbaHit(buf, startSec = 0.004, durationSec = 0.105, freq = 293.66, gain = 0.30, decay = 26.0)
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningStartGentleBell(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.12).toInt())
+        addBellTone(buf, startSec = 0.004, durationSec = 0.105, freq = 440.00, gain = 0.18, decay = 24.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Listening Success (bright two-note rise, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildListeningSuccessBell(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.22).toInt())
+        addBellTone(buf, startSec = 0.004, durationSec = 0.095, freq = 523.25, gain = 0.32, decay = 20.0) // C5
+        addBellTone(buf, startSec = 0.085, durationSec = 0.130, freq = 783.99, gain = 0.38, decay = 16.0) // G5
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningSuccessWarm(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.24).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 210.0, overtoneFreq = 420.0, clickGain = 0.22, bodyGain = 0.38, decay = 42.0, seed = 911)
+        addBellTone(buf, startSec = 0.015, durationSec = 0.095, freq = 587.33, gain = 0.30, decay = 19.0) // D5
+        addBellTone(buf, startSec = 0.095, durationSec = 0.135, freq = 880.00, gain = 0.38, decay = 15.0) // A5
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningSuccessDigital(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.20).toInt())
+        addPureTone(buf, startSec = 0.004, durationSec = 0.080, freq = 659.25, gain = 0.38, decay = 22.0) // E5
+        addPureTone(buf, startSec = 0.082, durationSec = 0.110, freq = 987.77, gain = 0.44, decay = 18.0) // B5
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningSuccessMarimba(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.24).toInt())
+        addMarimbaHit(buf, startSec = 0.004, durationSec = 0.105, freq = 698.46, gain = 0.48, decay = 20.0)  // F5
+        addMarimbaHit(buf, startSec = 0.090, durationSec = 0.140, freq = 1046.50, gain = 0.56, decay = 16.0) // C6
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningSuccessBright(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.25).toInt())
+        addBellTone(buf, startSec = 0.004, durationSec = 0.105, freq = 783.99, gain = 0.32, decay = 18.0)  // G5
+        addBellTone(buf, startSec = 0.095, durationSec = 0.145, freq = 1174.66, gain = 0.38, decay = 14.0) // D6
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
+    // Listening Error (low descending / double buzz, 5 distinct sets)
+    // ------------------------------------------------------------------------
+
+    private fun buildListeningErrorDescendingBuzz(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.26).toInt())
+        addLowBuzz(buf, startSec = 0.004, durationSec = 0.100, freq = 196.0, gain = 0.38)
+        addLowBuzz(buf, startSec = 0.120, durationSec = 0.125, freq = 130.0, gain = 0.42)
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningErrorWoodBuzz(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.27).toInt())
+        addWoodThock(buf, startSec = 0.004, bodyFreq = 125.0, overtoneFreq = 240.0, clickGain = 0.30, bodyGain = 0.46, decay = 36.0, seed = 921)
+        addLowBuzz(buf, startSec = 0.030, durationSec = 0.095, freq = 175.0, gain = 0.36)
+        addLowBuzz(buf, startSec = 0.140, durationSec = 0.120, freq = 110.0, gain = 0.42)
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningErrorDigitalBuzz(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.24).toInt())
+        addLowBuzz(buf, startSec = 0.004, durationSec = 0.090, freq = 220.0, gain = 0.36)
+        addLowBuzz(buf, startSec = 0.110, durationSec = 0.115, freq = 165.0, gain = 0.40)
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningErrorMarimbaBuzz(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.26).toInt())
+        addMarimbaHit(buf, startSec = 0.004, durationSec = 0.095, freq = 207.65, gain = 0.40, decay = 22.0)
+        addLowBuzz(buf, startSec = 0.095, durationSec = 0.145, freq = 138.59, gain = 0.42)
+        return toPcm16(buf)
+    }
+
+    private fun buildListeningErrorDoubleLowBuzz(): ShortArray {
+        val buf = DoubleArray((SAMPLE_RATE * 0.27).toInt())
+        addLowBuzz(buf, startSec = 0.004, durationSec = 0.090, freq = 205.0, gain = 0.36)
+        addLowBuzz(buf, startSec = 0.105, durationSec = 0.085, freq = 155.0, gain = 0.38)
+        addBellTone(buf, startSec = 0.195, durationSec = 0.070, freq = 185.0, gain = 0.24, decay = 26.0)
+        return toPcm16(buf)
+    }
+
+    // ------------------------------------------------------------------------
     // Acoustic Synthesis Primitives
     // ------------------------------------------------------------------------
 
@@ -891,6 +1031,9 @@ class ChessSoundPlayer(context: Context) {
     private val previewGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     private val previewExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val queueLock = Any()
+    private var queuedCueCount = 0
+    private val idleCallbacks = mutableListOf<Runnable>()
 
     @Volatile
     private var released = false
@@ -899,13 +1042,13 @@ class ChessSoundPlayer(context: Context) {
         cue: SoundCue,
         eventChoices: Map<SoundEvent, SoundChoice>,
         eventEnabled: Map<SoundEvent, Boolean> = emptyMap()
-    ) {
-        if (released) return
-        when (cue) {
+    ): Boolean {
+        if (released) return false
+        return when (cue) {
             is SoundCue.Event -> {
-                if (eventEnabled[cue.event] == false) return
+                if (eventEnabled[cue.event] == false) return false
                 val choice = eventChoices[cue.event] ?: SoundChoice.DEFAULT
-                playEventChoice(cue.event, choice)
+                playEventChoiceQueued(cue.event, choice)
             }
             SoundCue.Stalemate -> enqueuePcm(stalemateClip)
             SoundCue.Illegal -> enqueuePcm(illegalClip)
@@ -913,8 +1056,12 @@ class ChessSoundPlayer(context: Context) {
     }
 
     fun playEventChoice(event: SoundEvent, choice: SoundChoice) {
-        if (released) return
-        when (choice) {
+        playEventChoiceQueued(event, choice)
+    }
+
+    private fun playEventChoiceQueued(event: SoundEvent, choice: SoundChoice): Boolean {
+        if (released) return false
+        return when (choice) {
             is SoundChoice.BuiltIn -> {
                 val pcm = eventCache.getOrPut(event to choice.index) {
                     ChessSoundSynthesizer.synthesizeEvent(event, choice.index)
@@ -922,22 +1069,75 @@ class ChessSoundPlayer(context: Context) {
                 enqueuePcm(pcm)
             }
             is SoundChoice.CustomFile -> {
+                incrementQueuedCount()
                 try {
                     executor.execute {
-                        if (released) return@execute
-                        val played = playCustomUriBlocking(choice.uri)
-                        if (!played) {
-                            // Fall back to default built-in sound if the custom file was moved or removed.
-                            val fallback = eventCache.getOrPut(event to 0) {
-                                ChessSoundSynthesizer.synthesizeEvent(event, 0)
+                        try {
+                            if (released) return@execute
+                            val played = playCustomUriBlocking(choice.uri)
+                            if (!played) {
+                                // Fall back to default built-in sound if the custom file was moved or removed.
+                                val fallback = eventCache.getOrPut(event to 0) {
+                                    ChessSoundSynthesizer.synthesizeEvent(event, 0)
+                                }
+                                playPcmBlocking(fallback)
                             }
-                            playPcmBlocking(fallback)
+                        } finally {
+                            onCueTaskFinished()
                         }
                     }
+                    true
                 } catch (_: Throwable) {
+                    onCueTaskFinished()
+                    false
                 }
             }
         }
+    }
+
+    fun runWhenQueueIdle(action: Runnable): Runnable {
+        val wrapper = Runnable { action.run() }
+        val runNow: Boolean
+        synchronized(queueLock) {
+            if (queuedCueCount <= 0 || released) {
+                runNow = true
+            } else {
+                idleCallbacks.add(wrapper)
+                runNow = false
+            }
+        }
+        if (runNow) {
+            wrapper.run()
+        }
+        return wrapper
+    }
+
+    fun cancelIdleCallback(callback: Runnable) {
+        synchronized(queueLock) {
+            idleCallbacks.remove(callback)
+        }
+        mainHandler.removeCallbacks(callback)
+    }
+
+    private fun incrementQueuedCount() {
+        synchronized(queueLock) {
+            queuedCueCount++
+        }
+    }
+
+    private fun onCueTaskFinished() {
+        val toRun: List<Runnable>
+        synchronized(queueLock) {
+            if (queuedCueCount > 0) queuedCueCount--
+            toRun = if (queuedCueCount == 0 && idleCallbacks.isNotEmpty()) {
+                val copy = idleCallbacks.toList()
+                idleCallbacks.clear()
+                copy
+            } else {
+                emptyList()
+            }
+        }
+        toRun.forEach { mainHandler.post(it) }
     }
 
     /**
@@ -1111,13 +1311,21 @@ class ChessSoundPlayer(context: Context) {
         }
     }
 
-    private fun enqueuePcm(pcm: ShortArray) {
-        try {
+    private fun enqueuePcm(pcm: ShortArray): Boolean {
+        incrementQueuedCount()
+        return try {
             executor.execute {
-                if (released) return@execute
-                playPcmBlocking(pcm)
+                try {
+                    if (released) return@execute
+                    playPcmBlocking(pcm)
+                } finally {
+                    onCueTaskFinished()
+                }
             }
+            true
         } catch (_: Throwable) {
+            onCueTaskFinished()
+            false
         }
     }
 
@@ -1210,6 +1418,11 @@ class ChessSoundPlayer(context: Context) {
 
     fun release() {
         released = true
+        synchronized(queueLock) {
+            queuedCueCount = 0
+            idleCallbacks.forEach { mainHandler.removeCallbacks(it) }
+            idleCallbacks.clear()
+        }
         stopPreview()
         stopActiveMediaPlayer()
         try {

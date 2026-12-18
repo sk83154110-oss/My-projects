@@ -148,6 +148,8 @@ data class ChessUiState(
     val moveExplanationEnabled: Boolean = true,
     val moveAndExplanationEnabled: Boolean = true,
     val turnAnnouncementEnabled: Boolean = true,
+    val listeningAnnouncementEnabled: Boolean = true,
+    val recognisedMoveAnnouncementEnabled: Boolean = true,
     val speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
     val currentMoveExplanation: String = "",
     val availableUpdate: AppUpdateInfo? = null,
@@ -298,6 +300,16 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(turnAnnouncementEnabled = enabled) }
     }
 
+    /** Toggles the spoken listening prompt before voice input (persisted by MainActivity). */
+    fun setListeningAnnouncementEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(listeningAnnouncementEnabled = enabled) }
+    }
+
+    /** Toggles the "Heard:" prefix on recognised voice actions (persisted by MainActivity). */
+    fun setRecognisedMoveAnnouncementEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(recognisedMoveAnnouncementEnabled = enabled) }
+    }
+
     /** Updates the app-only TTS speech rate (0.5..2.0 in 0.1 steps; persisted by MainActivity). */
     fun setSpeechRate(rate: Float): Float {
         val normalized = SpeechRateConfig.normalize(rate)
@@ -373,6 +385,8 @@ class ChessViewModel @JvmOverloads constructor(
         moveExplanationEnabled: Boolean = true,
         moveAndExplanationEnabled: Boolean = true,
         turnAnnouncementEnabled: Boolean = true,
+        listeningAnnouncementEnabled: Boolean = true,
+        recognisedMoveAnnouncementEnabled: Boolean = true,
         speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
         bgMusicTracks: List<CustomSoundEntry> = emptyList(),
         bgMusicEnabled: Boolean = false,
@@ -437,6 +451,8 @@ class ChessViewModel @JvmOverloads constructor(
                 moveExplanationEnabled = moveExplanationEnabled,
                 moveAndExplanationEnabled = moveAndExplanationEnabled,
                 turnAnnouncementEnabled = turnAnnouncementEnabled,
+                listeningAnnouncementEnabled = listeningAnnouncementEnabled,
+                recognisedMoveAnnouncementEnabled = recognisedMoveAnnouncementEnabled,
                 speechRate = normalizedSpeechRate,
                 bgMusicTracks = bgMusicTracks,
                 bgMusicEnabled = bgMusicEnabled && validBgTrackId != null,
@@ -1942,41 +1958,71 @@ class ChessViewModel @JvmOverloads constructor(
 
         val listenLang = current.voiceInputLanguage
         val grammarJson = ChessVoiceVocabulary.grammarJson(listenLang)
-        val promptSpeech = ChessStrings.voiceListening(lang)
-        val completionId = nextSpeechCompletionId++
-        val speechDone = CompletableDeferred<Unit>().also { deferred ->
-            pendingSpeechCompletions[completionId] = deferred
-        }
-
         voiceListenJob?.cancel()
-        _uiState.update {
-            it.copy(
-                isListeningForVoiceMove = true,
-                lastAnnouncement = promptSpeech
-            )
-        }
-        _audioEvents.tryEmit(
-            AudioFeedbackEvent(
-                speech = promptSpeech,
-                cue = null,
-                forceRepeat = true,
-                completionId = completionId
-            )
-        )
 
-        voiceListenJob = viewModelScope.launch {
-            try {
-                withTimeoutOrNull(4_000L) {
-                    speechDone.await()
+        if (current.listeningAnnouncementEnabled) {
+            val promptSpeech = ChessStrings.voiceListening(lang)
+            val completionId = nextSpeechCompletionId++
+            val speechDone = CompletableDeferred<Unit>().also { deferred ->
+                pendingSpeechCompletions[completionId] = deferred
+            }
+
+            _uiState.update {
+                it.copy(
+                    isListeningForVoiceMove = true,
+                    lastAnnouncement = promptSpeech
+                )
+            }
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(
+                    speech = promptSpeech,
+                    cue = null,
+                    forceRepeat = true,
+                    completionId = completionId
+                )
+            )
+
+            voiceListenJob = viewModelScope.launch {
+                try {
+                    withTimeoutOrNull(4_000L) {
+                        speechDone.await()
+                    }
+                } finally {
+                    pendingSpeechCompletions.remove(completionId)
                 }
-            } finally {
-                pendingSpeechCompletions.remove(completionId)
+                val latest = _uiState.value
+                if (!isActive || !latest.isListeningForVoiceMove || latest.screen != AppScreen.Board || latest.mode is GameMode.Demo) {
+                    return@launch
+                }
+                _audioEvents.tryEmit(
+                    AudioFeedbackEvent(
+                        speech = "",
+                        cue = SoundCue.Event(SoundEvent.LISTENING_START)
+                    )
+                )
+                delay(VOICE_LISTEN_START_CUE_DELAY_MS)
+                val afterCue = _uiState.value
+                if (!isActive || !afterCue.isListeningForVoiceMove || afterCue.screen != AppScreen.Board || afterCue.mode is GameMode.Demo) {
+                    return@launch
+                }
+                _voiceListenRequests.tryEmit(VoiceListenRequest(listenLang, grammarJson))
             }
-            val latest = _uiState.value
-            if (!isActive || !latest.isListeningForVoiceMove || latest.screen != AppScreen.Board || latest.mode is GameMode.Demo) {
-                return@launch
+        } else {
+            _uiState.update { it.copy(isListeningForVoiceMove = true) }
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(
+                    speech = "",
+                    cue = SoundCue.Event(SoundEvent.LISTENING_START)
+                )
+            )
+            voiceListenJob = viewModelScope.launch {
+                delay(VOICE_LISTEN_START_CUE_DELAY_MS)
+                val afterCue = _uiState.value
+                if (!isActive || !afterCue.isListeningForVoiceMove || afterCue.screen != AppScreen.Board || afterCue.mode is GameMode.Demo) {
+                    return@launch
+                }
+                _voiceListenRequests.tryEmit(VoiceListenRequest(listenLang, grammarJson))
             }
-            _voiceListenRequests.tryEmit(VoiceListenRequest(listenLang, grammarJson))
         }
     }
 
@@ -2003,7 +2049,7 @@ class ChessViewModel @JvmOverloads constructor(
             VoiceListenError.RuntimeUnavailable -> ChessStrings.voiceUnavailable(lang)
         }
         recordAnnouncement(message)
-        emitFeedback(message, null, forceRepeat = true)
+        emitFeedback(message, SoundCue.Event(SoundEvent.LISTENING_ERROR), forceRepeat = true)
     }
 
     fun onVoiceRecognitionResult(tokens: List<String>) {
@@ -2024,17 +2070,31 @@ class ChessViewModel @JvmOverloads constructor(
         if (cleanTokens.isEmpty()) {
             val message = ChessStrings.voiceNothingHeard(lang)
             recordAnnouncement(message)
-            emitFeedback(message, null, forceRepeat = true)
+            emitFeedback(message, SoundCue.Event(SoundEvent.LISTENING_ERROR), forceRepeat = true)
             return
         }
 
-        val heardPrefix = ChessStrings.voiceHeard(cleanTokens.joinToString(" "), lang)
+        val failureHeardPrefix = ChessStrings.voiceHeard(cleanTokens.joinToString(" "), lang)
+        val successHeardPrefix = if (current.recognisedMoveAnnouncementEnabled) {
+            failureHeardPrefix
+        } else {
+            null
+        }
         when (val parsed = ChessVoiceMoveParser.parse(cleanTokens, current.voiceInputLanguage, state, state.turn)) {
             is VoiceMoveParseResult.Move -> {
-                handleValidatedHumanMove(parsed.move, extraAnnouncementPrefix = heardPrefix)
+                emitFeedback("", SoundCue.Event(SoundEvent.LISTENING_SUCCESS))
+                handleValidatedHumanMove(
+                    parsed.move,
+                    extraAnnouncementPrefix = successHeardPrefix,
+                    fromVoice = true
+                )
             }
             is VoiceMoveParseResult.NeedsPromotion -> {
-                val promoMsg = "$heardPrefix ${ChessStrings.promotionPrompt(parsed.to, lang)}"
+                emitFeedback("", SoundCue.Event(SoundEvent.LISTENING_SUCCESS))
+                val promoMsg = listOfNotNull(
+                    successHeardPrefix?.takeIf { it.isNotBlank() },
+                    ChessStrings.promotionPrompt(parsed.to, lang)
+                ).joinToString(" ")
                 _uiState.update {
                     it.copy(
                         pendingPromotion = PendingPromotion(parsed.from, parsed.to, parsed.options),
@@ -2051,7 +2111,12 @@ class ChessViewModel @JvmOverloads constructor(
                     if (parsed.kingside) move.isCastleKingSide else move.isCastleQueenSide
                 }
                 if (castleMove != null) {
-                    handleValidatedHumanMove(castleMove, extraAnnouncementPrefix = heardPrefix)
+                    emitFeedback("", SoundCue.Event(SoundEvent.LISTENING_SUCCESS))
+                    handleValidatedHumanMove(
+                        castleMove,
+                        extraAnnouncementPrefix = successHeardPrefix,
+                        fromVoice = true
+                    )
                 } else {
                     val kingNow = ChessEngine.findKingSquare(state.board, state.turn)
                     val reason = if (kingNow != kingStart) {
@@ -2063,34 +2128,38 @@ class ChessViewModel @JvmOverloads constructor(
                     } else {
                         ChessEngine.explainIllegalMove(state, kingStart, castleTo, lang)
                     }
-                    val message = "$heardPrefix $reason"
+                    val message = "$failureHeardPrefix $reason"
                     recordAnnouncement(message)
-                    emitFeedback(message, SoundCue.Illegal, forceRepeat = true)
+                    emitFeedback(message, SoundCue.Event(SoundEvent.LISTENING_ERROR), forceRepeat = true)
                 }
             }
             VoiceMoveParseResult.Undo -> {
-                performUndo(extraAnnouncementPrefix = heardPrefix)
+                performUndo(
+                    extraAnnouncementPrefix = successHeardPrefix,
+                    failureAnnouncementPrefix = failureHeardPrefix,
+                    fromVoice = true
+                )
             }
             is VoiceMoveParseResult.Ambiguous -> {
-                val message = "$heardPrefix ${ChessStrings.voiceAmbiguous(parsed.to, parsed.candidates, lang)}"
+                val message = "$failureHeardPrefix ${ChessStrings.voiceAmbiguous(parsed.to, parsed.candidates, lang)}"
                 recordAnnouncement(message)
-                emitFeedback(message, null, forceRepeat = true)
+                emitFeedback(message, SoundCue.Event(SoundEvent.LISTENING_ERROR), forceRepeat = true)
             }
             is VoiceMoveParseResult.NoMove -> {
-                val message = "$heardPrefix ${ChessStrings.voiceNoMove(parsed.to, parsed.pieceType, lang)}"
+                val message = "$failureHeardPrefix ${ChessStrings.voiceNoMove(parsed.to, parsed.pieceType, lang)}"
                 recordAnnouncement(message)
-                emitFeedback(message, SoundCue.Illegal, forceRepeat = true)
+                emitFeedback(message, SoundCue.Event(SoundEvent.LISTENING_ERROR), forceRepeat = true)
             }
             is VoiceMoveParseResult.Illegal -> {
                 val reason = ChessEngine.explainIllegalMove(state, parsed.from, parsed.to, lang)
-                val message = "$heardPrefix $reason"
+                val message = "$failureHeardPrefix $reason"
                 recordAnnouncement(message)
-                emitFeedback(message, SoundCue.Illegal, forceRepeat = true)
+                emitFeedback(message, SoundCue.Event(SoundEvent.LISTENING_ERROR), forceRepeat = true)
             }
             VoiceMoveParseResult.NotUnderstood -> {
                 val message = ChessStrings.voiceNotUnderstood(lang)
                 recordAnnouncement(message)
-                emitFeedback(message, null, forceRepeat = true)
+                emitFeedback(message, SoundCue.Event(SoundEvent.LISTENING_ERROR), forceRepeat = true)
             }
         }
     }
@@ -2110,16 +2179,21 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     fun onUndo() {
-        performUndo(extraAnnouncementPrefix = null)
+        performUndo(extraAnnouncementPrefix = null, failureAnnouncementPrefix = null, fromVoice = false)
     }
 
-    private fun performUndo(extraAnnouncementPrefix: String? = null) {
+    private fun performUndo(
+        extraAnnouncementPrefix: String? = null,
+        failureAnnouncementPrefix: String? = extraAnnouncementPrefix,
+        fromVoice: Boolean = false
+    ) {
         val current = _uiState.value
+        val errorCue = if (fromVoice) SoundCue.Event(SoundEvent.LISTENING_ERROR) else SoundCue.Illegal
         if (current.mode is GameMode.Demo && !current.isDemoPaused) {
             val baseMessage = ChessStrings.undoNotAvailableInDemo(lang)
-            val message = listOfNotNull(extraAnnouncementPrefix?.takeIf { it.isNotBlank() }, baseMessage).joinToString(" ")
+            val message = listOfNotNull(failureAnnouncementPrefix?.takeIf { it.isNotBlank() }, baseMessage).joinToString(" ")
             recordAnnouncement(message)
-            emitFeedback(message, SoundCue.Illegal)
+            emitFeedback(message, errorCue)
             return
         }
 
@@ -2128,10 +2202,13 @@ class ChessViewModel @JvmOverloads constructor(
         if (current.mode is GameMode.Puzzles) {
             if (current.history.isEmpty()) {
                 val baseMessage = ChessStrings.nothingToUndo(lang)
-                val message = listOfNotNull(extraAnnouncementPrefix?.takeIf { it.isNotBlank() }, baseMessage).joinToString(" ")
+                val message = listOfNotNull(failureAnnouncementPrefix?.takeIf { it.isNotBlank() }, baseMessage).joinToString(" ")
                 recordAnnouncement(message)
-                emitFeedback(message, SoundCue.Illegal)
+                emitFeedback(message, errorCue)
                 return
+            }
+            if (fromVoice) {
+                emitFeedback("", SoundCue.Event(SoundEvent.LISTENING_SUCCESS))
             }
             loadPuzzleAtIndex(
                 session = current.sessionPuzzles,
@@ -2143,10 +2220,14 @@ class ChessViewModel @JvmOverloads constructor(
 
         if (current.history.isEmpty()) {
             val baseMessage = ChessStrings.nothingToUndo(lang)
-            val message = listOfNotNull(extraAnnouncementPrefix?.takeIf { it.isNotBlank() }, baseMessage).joinToString(" ")
+            val message = listOfNotNull(failureAnnouncementPrefix?.takeIf { it.isNotBlank() }, baseMessage).joinToString(" ")
             recordAnnouncement(message)
-            emitFeedback(message, SoundCue.Illegal)
+            emitFeedback(message, errorCue)
             return
+        }
+
+        if (fromVoice) {
+            emitFeedback("", SoundCue.Event(SoundEvent.LISTENING_SUCCESS))
         }
 
         var remainingHistory = current.history
@@ -2162,6 +2243,17 @@ class ChessViewModel @JvmOverloads constructor(
 
         val baseMessage = ChessStrings.moveUndone(restored, lang)
         val message = listOfNotNull(extraAnnouncementPrefix?.takeIf { it.isNotBlank() }, baseMessage).joinToString(" ")
+        val shouldAwaitHumanSpeech = fromVoice &&
+            current.mode is GameMode.VsComputer &&
+            restored.turn != current.mode.humanColor &&
+            current.moveExplanationEnabled &&
+            message.isNotBlank()
+        val completionId = if (shouldAwaitHumanSpeech) nextSpeechCompletionId++ else null
+        val completionDeferred = if (completionId != null) {
+            CompletableDeferred<Unit>().also { pendingSpeechCompletions[completionId] = it }
+        } else {
+            null
+        }
         _uiState.update {
             it.copy(
                 gameState = restored,
@@ -2174,10 +2266,22 @@ class ChessViewModel @JvmOverloads constructor(
                 lastAnnouncement = message
             )
         }
-        emitFeedback(message, SoundCue.Event(SoundEvent.PIECE_MOVE))
+        _audioEvents.tryEmit(
+            AudioFeedbackEvent(
+                speech = message,
+                cue = SoundCue.Event(SoundEvent.PIECE_MOVE),
+                forceRepeat = false,
+                completionId = completionId
+            )
+        )
 
         if (current.mode is GameMode.VsComputer && restored.turn != current.mode.humanColor) {
-            scheduleComputerTurn(current.mode.difficulty, initialDelayMs = aiDelayMs)
+            scheduleComputerTurn(
+                difficulty = current.mode.difficulty,
+                initialDelayMs = aiDelayMs,
+                waitForSpeechCompletionId = completionId,
+                waitForSpeechDone = completionDeferred
+            )
         }
     }
 
@@ -2208,16 +2312,26 @@ class ChessViewModel @JvmOverloads constructor(
 
     private fun handleValidatedHumanMove(
         move: ChessMove,
-        extraAnnouncementPrefix: String? = null
+        extraAnnouncementPrefix: String? = null,
+        fromVoice: Boolean = false
     ) {
         val current = _uiState.value
         when (val mode = current.mode) {
             is GameMode.Puzzles -> handlePuzzleMove(move, extraAnnouncementPrefix = extraAnnouncementPrefix)
             is GameMode.TwoPlayers -> commitMove(move, extraAnnouncementPrefix = extraAnnouncementPrefix)
             is GameMode.VsComputer -> {
-                val nextState = commitMove(move, extraAnnouncementPrefix = extraAnnouncementPrefix)
+                val (nextState, speechCompletionId, speechDone) = commitMoveWithSpeechTracking(
+                    move = move,
+                    extraAnnouncementPrefix = extraAnnouncementPrefix,
+                    fromVoice = fromVoice
+                )
                 if (!nextState.status.isGameOver && nextState.turn != mode.humanColor) {
-                    scheduleComputerTurn(mode.difficulty, initialDelayMs = aiDelayMs)
+                    scheduleComputerTurn(
+                        difficulty = mode.difficulty,
+                        initialDelayMs = aiDelayMs,
+                        waitForSpeechCompletionId = speechCompletionId,
+                        waitForSpeechDone = speechDone
+                    )
                 }
             }
             is GameMode.Demo -> {
@@ -2338,12 +2452,31 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun scheduleComputerTurn(difficulty: AiDifficulty, initialDelayMs: Long) {
-        cancelEngineJob()
+    private fun scheduleComputerTurn(
+        difficulty: AiDifficulty,
+        initialDelayMs: Long,
+        waitForSpeechCompletionId: Long? = null,
+        waitForSpeechDone: CompletableDeferred<Unit>? = null
+    ) {
+        cancelEngineJob(preserveCompletionId = waitForSpeechCompletionId)
         _uiState.update { it.copy(isComputerThinking = true) }
 
         engineJob = viewModelScope.launch {
-            delay(initialDelayMs)
+            coroutineScope {
+                val minDelayJob = launch { delay(initialDelayMs) }
+                if (awaitSpeechCompletionInDemo && waitForSpeechDone != null) {
+                    try {
+                        withTimeoutOrNull(speechCompletionTimeoutMs) {
+                            waitForSpeechDone.await()
+                        }
+                    } finally {
+                        if (waitForSpeechCompletionId != null) {
+                            pendingSpeechCompletions.remove(waitForSpeechCompletionId)
+                        }
+                    }
+                }
+                minDelayJob.join()
+            }
             val snapshot = _uiState.value
             if (!isActive || snapshot.gameState.status.isGameOver) {
                 _uiState.update { it.copy(isComputerThinking = false) }
@@ -2509,7 +2642,7 @@ class ChessViewModel @JvmOverloads constructor(
                 } else {
                     null
                 }
-                val (nextState, speechDone) = commitMoveWithSpeechTracking(
+                val (nextState, _, speechDone) = commitMoveWithSpeechTracking(
                     chosen,
                     extraAnnouncementPrefix = fallbackPrefix,
                     extraAnnouncementSuffix = extraSuffix
@@ -2571,8 +2704,9 @@ class ChessViewModel @JvmOverloads constructor(
     private fun commitMoveWithSpeechTracking(
         move: ChessMove,
         extraAnnouncementPrefix: String? = null,
-        extraAnnouncementSuffix: String? = null
-    ): Pair<ChessState, CompletableDeferred<Unit>?> {
+        extraAnnouncementSuffix: String? = null,
+        fromVoice: Boolean = false
+    ): Triple<ChessState, Long?, CompletableDeferred<Unit>?> {
         hintJob?.cancel()
         hintJob = null
         val current = _uiState.value
@@ -2649,9 +2783,15 @@ class ChessViewModel @JvmOverloads constructor(
         val hasSpokenParts = announcement.isNotBlank() ||
             moveExplanation.isNotBlank() ||
             !trailingTurnSpeech.isNullOrBlank()
+        val vsComputerMode = current.mode as? GameMode.VsComputer
+        val shouldAwaitVoiceComputerReply = fromVoice &&
+            vsComputerMode != null &&
+            current.moveExplanationEnabled &&
+            !nextState.status.isGameOver &&
+            nextState.turn != vsComputerMode.humanColor
         var completionId: Long? = null
         var completionDeferred: CompletableDeferred<Unit>? = null
-        if (shouldExplainMove && hasSpokenParts) {
+        if ((shouldExplainMove || shouldAwaitVoiceComputerReply) && hasSpokenParts) {
             completionId = nextSpeechCompletionId++
             completionDeferred = CompletableDeferred<Unit>().also { deferred ->
                 pendingSpeechCompletions[completionId] = deferred
@@ -2688,7 +2828,7 @@ class ChessViewModel @JvmOverloads constructor(
                 completionId = completionId
             )
         )
-        return nextState to completionDeferred
+        return Triple(nextState, completionId, completionDeferred)
     }
 
     /** Maps every move and game state cleanly to its corresponding SoundEvent or special cue. */
@@ -2723,7 +2863,7 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun cancelEngineJob() {
+    private fun cancelEngineJob(preserveCompletionId: Long? = null) {
         engineJob?.cancel()
         engineJob = null
         hintJob?.cancel()
@@ -2734,8 +2874,14 @@ class ChessViewModel @JvmOverloads constructor(
             if (it.isListeningForVoiceMove) it.copy(isListeningForVoiceMove = false) else it
         }
         if (pendingSpeechCompletions.isNotEmpty()) {
-            pendingSpeechCompletions.values.forEach { it.cancel() }
-            pendingSpeechCompletions.clear()
+            val iterator = pendingSpeechCompletions.entries.iterator()
+            while (iterator.hasNext()) {
+                val (id, deferred) = iterator.next()
+                if (id != preserveCompletionId) {
+                    deferred.cancel()
+                    iterator.remove()
+                }
+            }
         }
     }
 
@@ -2770,6 +2916,7 @@ class ChessViewModel @JvmOverloads constructor(
 
     companion object {
         internal const val SCRIPTED_DEMO_MOVE_GAP_MS = 2500L
+        internal const val VOICE_LISTEN_START_CUE_DELAY_MS = 350L
 
         fun soundPreviewKey(choice: SoundChoice): String = when (choice) {
             is SoundChoice.BuiltIn -> "builtin:${choice.index}"

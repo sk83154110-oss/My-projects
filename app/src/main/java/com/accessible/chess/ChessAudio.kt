@@ -53,6 +53,9 @@ class ChessAudioController(
     private var initGeneration = 0
     private var pendingSpeech: String? = null
     private var pendingRunnable: Runnable? = null
+    private var pendingSoundIdleCallback: Runnable? = null
+    private var pendingListeningSuccessAudio: Boolean = false
+    private var dispatchGeneration: Long = 0L
     private var activeCompletionId: Long? = null
     private val liveUtterances = linkedSetOf<String>()
     private var speechDuckActive = false
@@ -298,7 +301,9 @@ class ChessAudioController(
 
     fun dispatch(event: AudioFeedbackEvent) {
         cancelPendingSequence()
+        val generation = ++dispatchGeneration
         if (event.stopOnly) {
+            pendingListeningSuccessAudio = false
             stopSpeech()
             return
         }
@@ -306,8 +311,10 @@ class ChessAudioController(
             is SoundCue.Event -> if (soundEnabled[cue.event] != false) cue else null
             else -> cue
         }
-        if (effectiveCue != null) {
+        val queuedSound = if (effectiveCue != null) {
             soundPlayer.playCue(effectiveCue, soundChoices, soundEnabled)
+        } else {
+            false
         }
 
         val speechParts = buildList {
@@ -316,6 +323,43 @@ class ChessAudioController(
             event.trailingSpeech?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
         }
         val completionId = event.completionId
+
+        // Listening-success is emitted with empty speech right before the move/undo/promotion event;
+        // mark it so the upcoming announcement waits for BOTH Listening success and the move sound.
+        if (speechParts.isEmpty() && effectiveCue == SoundCue.Event(SoundEvent.LISTENING_SUCCESS) && queuedSound) {
+            pendingListeningSuccessAudio = true
+            if (completionId != null) {
+                notifySequenceCompleted(completionId)
+            }
+            return
+        }
+
+        val awaitQueuedSound = pendingListeningSuccessAudio
+        pendingListeningSuccessAudio = false
+
+        if (awaitQueuedSound) {
+            if (speechParts.isEmpty()) {
+                if (completionId != null) {
+                    notifySequenceCompleted(completionId)
+                }
+                return
+            }
+            val startSpeech = {
+                if (dispatchGeneration == generation) {
+                    if (completionId != null || speechParts.size > 1) {
+                        speakPartsInOrder(parts = speechParts, completionId = completionId)
+                    } else {
+                        speak(speechParts.first(), forceRepeat = event.forceRepeat)
+                    }
+                }
+            }
+            pendingSoundIdleCallback = soundPlayer.runWhenQueueIdle {
+                pendingSoundIdleCallback = null
+                startSpeech()
+            }
+            return
+        }
+
         if (completionId != null || speechParts.size > 1) {
             if (speechParts.isEmpty()) {
                 if (completionId != null) {
@@ -555,8 +599,11 @@ class ChessAudioController(
     }
 
     private fun cancelPendingSequence() {
+        dispatchGeneration++
         pendingRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingRunnable = null
+        pendingSoundIdleCallback?.let { soundPlayer.cancelIdleCallback(it) }
+        pendingSoundIdleCallback = null
     }
 
     fun currentActiveEnginePackage(): String? = selectedEnginePackage

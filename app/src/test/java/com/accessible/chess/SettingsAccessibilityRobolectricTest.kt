@@ -109,11 +109,38 @@ class SettingsAccessibilityRobolectricTest {
     }
 
     @Test
+    fun settingsStoragePersistsListeningAndRecognisedMoveSwitches() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("accessible_chess_settings", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val fresh = SettingsStorage(context)
+        assertTrue(fresh.loadListeningAnnouncementEnabled())
+        assertTrue(fresh.loadRecognisedMoveAnnouncementEnabled())
+        assertTrue(fresh.loadSoundEnabledStates()[SoundEvent.LISTENING_START] == true)
+        assertTrue(fresh.loadSoundEnabledStates()[SoundEvent.LISTENING_SUCCESS] == true)
+        assertTrue(fresh.loadSoundEnabledStates()[SoundEvent.LISTENING_ERROR] == true)
+
+        fresh.saveListeningAnnouncementEnabled(false)
+        fresh.saveRecognisedMoveAnnouncementEnabled(false)
+        fresh.saveSoundEnabled(SoundEvent.LISTENING_START, false)
+        fresh.saveSoundChoice(SoundEvent.LISTENING_ERROR, SoundChoice.BuiltIn(3))
+
+        val reloaded = SettingsStorage(context)
+        assertFalse(reloaded.loadListeningAnnouncementEnabled())
+        assertFalse(reloaded.loadRecognisedMoveAnnouncementEnabled())
+        assertFalse(reloaded.loadSoundEnabledStates()[SoundEvent.LISTENING_START] ?: true)
+        assertEquals(SoundChoice.BuiltIn(3), reloaded.loadSoundChoices()[SoundEvent.LISTENING_ERROR])
+    }
+
+    @Test
     fun settingsScreenHasVoiceSpeechRatePlaySampleSwipeOrderAndTwoMergedSwitches() {
         var speechRate by mutableFloatStateOf(1.0f)
         var moveExplanation by mutableStateOf(true)
         var moveAndExplanation by mutableStateOf(true)
         var turnAnnouncement by mutableStateOf(true)
+        var listeningAnnouncement by mutableStateOf(true)
+        var recognisedMoveAnnouncement by mutableStateOf(true)
         var samplePlayedAtRate: Float? = null
         var onAnnouncementScreen by mutableStateOf(false)
         var focusAnnouncementButton by mutableStateOf(false)
@@ -138,6 +165,8 @@ class SettingsAccessibilityRobolectricTest {
                     moveExplanationEnabled = moveExplanation,
                     moveAndExplanationEnabled = moveAndExplanation,
                     turnAnnouncementEnabled = turnAnnouncement,
+                    listeningAnnouncementEnabled = listeningAnnouncement,
+                    recognisedMoveAnnouncementEnabled = recognisedMoveAnnouncement,
                     onSelectLanguage = {},
                     onSelectEngine = {},
                     onSelectVoice = {},
@@ -146,6 +175,8 @@ class SettingsAccessibilityRobolectricTest {
                     onToggleMoveExplanation = { moveExplanation = it },
                     onToggleMoveAndExplanation = { moveAndExplanation = it },
                     onToggleTurnAnnouncement = { turnAnnouncement = it },
+                    onToggleListeningAnnouncement = { listeningAnnouncement = it },
+                    onToggleRecognisedMoveAnnouncement = { recognisedMoveAnnouncement = it },
                     onBack = {
                         onAnnouncementScreen = false
                         focusAnnouncementButton = true
@@ -184,7 +215,7 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.onNodeWithText("Move explanation detail").assertDoesNotExist()
 
         // 2. Verify TalkBack traversal order on AnnouncementSettingsScreen:
-        //    Language -> TTS engine -> Voice -> Speech rate slider -> Play sample -> Move explanation -> Detail -> Turn
+        //    Language -> TTS engine -> Voice -> Speech rate slider -> Play sample -> Move explanation -> Detail -> Turn -> Listening -> Recognised move
         val focusableTags = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         val langIdx = focusableTags.indexOf("settings_language_dropdown")
         val engineIdx = focusableTags.indexOf("settings_engine_dropdown")
@@ -194,11 +225,14 @@ class SettingsAccessibilityRobolectricTest {
         val moveExpIdx = focusableTags.indexOf("settings_move_explanation_switch")
         val detailIdx = focusableTags.indexOf("settings_move_and_explanation_switch")
         val turnIdx = focusableTags.indexOf("settings_turn_announcement_switch")
+        val listenSwitchIdx = focusableTags.indexOf("settings_listening_announcement_switch")
+        val recogSwitchIdx = focusableTags.indexOf("settings_recognised_move_announcement_switch")
         assertTrue(
             "Expected full ordered focus stops on AnnouncementSettingsScreen: $focusableTags",
             langIdx >= 0 && engineIdx > langIdx && voiceIdx > engineIdx &&
                 sliderIdx == voiceIdx + 1 && sampleIdx == sliderIdx + 1 &&
-                moveExpIdx == sampleIdx + 1 && detailIdx == moveExpIdx + 1 && turnIdx == detailIdx + 1
+                moveExpIdx == sampleIdx + 1 && detailIdx == moveExpIdx + 1 &&
+                turnIdx == detailIdx + 1 && listenSwitchIdx == turnIdx + 1 && recogSwitchIdx == listenSwitchIdx + 1
         )
 
         // 3. Verify Speech rate slider semantics at default 1.0 and after adjusting to 1.4.
@@ -221,38 +255,60 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.waitForIdle()
         assertEquals(1.4f, samplePlayedAtRate ?: -1f, 0.0001f)
 
-        // 4. Verify the 2 switches below Move explanation: "Detail announcement" and "Turn announcement".
+        // 4. Verify the switches below Move explanation: Detail, Turn, Listening, Recognised move.
         val mergedSwitch = composeRule.onNodeWithTag("settings_move_and_explanation_switch")
         val turnSwitch = composeRule.onNodeWithTag("settings_turn_announcement_switch")
+        val listeningSwitch = composeRule.onNodeWithTag("settings_listening_announcement_switch")
+        val recognisedSwitch = composeRule.onNodeWithTag("settings_recognised_move_announcement_switch")
 
         mergedSwitch.performScrollTo().assertIsOn()
         turnSwitch.performScrollTo().assertIsOn()
+        listeningSwitch.performScrollTo().assertIsOn()
+        recognisedSwitch.performScrollTo().assertIsOn()
         assertEquals(Role.Switch, mergedSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
         assertEquals(Role.Switch, turnSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+        assertEquals(Role.Switch, listeningSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+        assertEquals(Role.Switch, recognisedSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
         assertTrue(
             mergedSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
                 ?.any { it.text == "Detail announcement" } == true
         )
+        assertTrue(
+            listeningSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+                ?.any { it.text == "Listening announcement" } == true
+        )
+        assertTrue(
+            recognisedSwitch.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+                ?.any { it.text == "Recognised move announcement" } == true
+        )
 
-        // Turn Detail announcement OFF, then turn Move explanation OFF -> both hide without resetting!
+        // Turn Detail announcement OFF and Listening announcement OFF, then turn Move explanation OFF ->
+        // Detail & Turn hide without resetting, while Listening & Recognised move stay visible!
         mergedSwitch.performScrollTo().performClick()
+        listeningSwitch.performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(moveAndExplanation)
+        assertFalse(listeningAnnouncement)
         mergedSwitch.assertIsOff()
+        listeningSwitch.assertIsOff()
 
         composeRule.onNodeWithTag("settings_move_explanation_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(moveExplanation)
         mergedSwitch.assertDoesNotExist()
         turnSwitch.assertDoesNotExist()
+        listeningSwitch.performScrollTo().assertIsOff()
+        recognisedSwitch.performScrollTo().assertIsOn()
         assertFalse("Saved Detail announcement value must NOT reset when hidden", moveAndExplanation)
         assertTrue("Saved Turn announcement value must NOT reset when hidden", turnAnnouncement)
 
-        // Turn Move explanation back ON -> both reappear with their saved values!
+        // Turn Move explanation back ON -> Detail & Turn reappear with their saved values!
         composeRule.onNodeWithTag("settings_move_explanation_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
         mergedSwitch.performScrollTo().assertIsOff()
         turnSwitch.performScrollTo().assertIsOn()
+        listeningSwitch.performScrollTo().assertIsOff()
+        recognisedSwitch.performScrollTo().assertIsOn()
 
         // 5. Back returns to Settings and moves focus back to Announcement settings button.
         composeRule.onNodeWithTag("announcement_settings_back").performScrollTo().performClick()
@@ -2197,7 +2253,7 @@ class SettingsAccessibilityRobolectricTest {
             advanceUntilIdle()
             assertTrue(vm.uiState.value.lastAnnouncement.contains("voice pack is not downloaded"))
 
-            // 2. Pack downloaded + ready -> speaks voiceListening with completionId BEFORE emitting listen request.
+            // 2. Pack downloaded + ready -> speaks voiceListening with completionId, then emits LISTENING_START, delays 350ms, then emits listen request.
             vm.selectVoiceInputLanguage(VoiceInputLanguage.ENGLISH)
             vm.updateDownloadedVoicePacks(setOf(VoiceInputLanguage.ENGLISH))
             vm.onVoiceMovePressed()
@@ -2206,44 +2262,74 @@ class SettingsAccessibilityRobolectricTest {
             val promptEvent = audioEvents.last()
             assertEquals("Listening. Say your move.", promptEvent.speech)
             assertNotNull(promptEvent.completionId)
+            val eventsBeforePromptDone = audioEvents.size
             vm.onSpeechSequenceCompleted(promptEvent.completionId!!)
-            advanceUntilIdle()
+            advanceTimeBy(1L)
+            assertEquals(eventsBeforePromptDone + 1, audioEvents.size)
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_START), audioEvents.last().cue)
+            assertEquals("", audioEvents.last().speech)
+            assertEquals(0, listenRequests.size)
+            advanceTimeBy(300L)
+            assertEquals(0, listenRequests.size)
+            advanceTimeBy(100L)
             assertEquals(1, listenRequests.size)
             assertEquals(VoiceInputLanguage.ENGLISH, listenRequests.last().language)
 
-            // Speak legal move in English while app language is HINDI -> Hindi announcement!
+            // Speak legal move in English while app language is HINDI -> LISTENING_SUCCESS + Hindi announcement!
             vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
+            val eventsBeforeMove = audioEvents.size
             vm.onVoiceRecognitionResult(listOf("e", "four"))
             assertFalse(vm.uiState.value.isListeningForVoiceMove)
+            val moveBatch = audioEvents.drop(eventsBeforeMove)
+            assertEquals(2, moveBatch.size)
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_SUCCESS), moveBatch[0].cue)
+            assertEquals("", moveBatch[0].speech)
             assertTrue("Heard prefix must be in app announcement language (Hindi): ${vm.uiState.value.lastAnnouncement}",
                 vm.uiState.value.lastAnnouncement.startsWith("सुना: e four।"))
             assertEquals(PieceType.PAWN, vm.uiState.value.gameState.pieceAt(Square.fromAlgebraic("e4"))?.type)
 
-            // Undo by voice in English while app language is ENGLISH_US -> English undo announcement + board reverted!
+            // Undo by voice in English while app language is ENGLISH_US -> LISTENING_SUCCESS + English undo announcement + board reverted!
             vm.onLanguageUpdated(AppLanguage.ENGLISH_US, activeVoiceName = null, supportsHindi = false)
+            val eventsBeforeUndo = audioEvents.size
             vm.onVoiceRecognitionResult(listOf("undo"))
+            val undoBatch = audioEvents.drop(eventsBeforeUndo)
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_SUCCESS), undoBatch[0].cue)
+            assertEquals("", undoBatch[0].speech)
             assertTrue(vm.uiState.value.lastAnnouncement.startsWith("Heard: undo."))
             assertNull(vm.uiState.value.gameState.pieceAt(Square.fromAlgebraic("e4")))
 
-            // Illegal two-square command -> voiceHeard + explainIllegalMove.
+            // Undo on empty history by voice -> LISTENING_ERROR!
+            val eventsBeforeEmptyUndo = audioEvents.size
+            vm.onVoiceRecognitionResult(listOf("undo"))
+            assertEquals(
+                SoundCue.Event(SoundEvent.LISTENING_ERROR),
+                audioEvents.drop(eventsBeforeEmptyUndo).last().cue
+            )
+
+            // Illegal two-square command -> voiceHeard + explainIllegalMove + LISTENING_ERROR.
             vm.onVoiceRecognitionResult(listOf("knight", "g", "one", "to", "c", "three"))
             assertTrue(vm.uiState.value.lastAnnouncement.startsWith("Heard: knight g one to c three."))
             assertTrue(vm.uiState.value.lastAnnouncement.contains("Illegal move", ignoreCase = true))
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_ERROR), audioEvents.last().cue)
 
-            // Invalid castling -> voiceHeard + castling illegal reason.
+            // Invalid castling -> voiceHeard + castling illegal reason + LISTENING_ERROR.
             vm.onVoiceRecognitionResult(listOf("castle", "short"))
             assertTrue(vm.uiState.value.lastAnnouncement.startsWith("Heard: castle short."))
             assertTrue(vm.uiState.value.lastAnnouncement.contains("Illegal move", ignoreCase = true))
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_ERROR), audioEvents.last().cue)
 
-            // Not understood, NothingHeard, RuntimeUnavailable.
+            // Not understood, NothingHeard, RuntimeUnavailable -> LISTENING_ERROR.
             vm.onVoiceRecognitionResult(listOf("move", "the"))
             assertEquals(ChessStrings.voiceNotUnderstood(AppLanguage.ENGLISH_US), vm.uiState.value.lastAnnouncement)
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_ERROR), audioEvents.last().cue)
 
             vm.onVoiceRecognitionError(VoiceListenError.NothingHeard)
             assertEquals(ChessStrings.voiceNothingHeard(AppLanguage.ENGLISH_US), vm.uiState.value.lastAnnouncement)
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_ERROR), audioEvents.last().cue)
 
             vm.onVoiceRecognitionError(VoiceListenError.RuntimeUnavailable)
             assertEquals(ChessStrings.voiceUnavailable(AppLanguage.ENGLISH_US), vm.uiState.value.lastAnnouncement)
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_ERROR), audioEvents.last().cue)
 
             // 3. Puzzle voice promotion + Demo mode ignores voice actions.
             val promoPuzzle = ChessPuzzle(
@@ -2257,7 +2343,10 @@ class SettingsAccessibilityRobolectricTest {
             )
             vm.startRandomPuzzleSession(listOf(promoPuzzle))
             advanceUntilIdle()
+            val eventsBeforePromo = audioEvents.size
             vm.onVoiceRecognitionResult(listOf("e", "eight"))
+            val promoBatch = audioEvents.drop(eventsBeforePromo)
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_SUCCESS), promoBatch[0].cue)
             assertNotNull(vm.uiState.value.pendingPromotion)
             assertTrue(vm.uiState.value.lastAnnouncement.startsWith("Heard: e eight."))
             vm.onPromotionSelected(PieceType.QUEEN)
@@ -2271,6 +2360,157 @@ class SettingsAccessibilityRobolectricTest {
             assertEquals(reqCountBeforeDemo, listenRequests.size)
             assertFalse(vm.uiState.value.isListeningForVoiceMove)
             vm.stopDemo()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun voiceCycleSoundsSwitchesAndVsComputerSpeechWaitBehaveCorrectly() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val vm = ChessViewModel(computeDispatcher = dispatcher, aiDelayMs = 100L)
+            val listenRequests = mutableListOf<VoiceListenRequest>()
+            val audioEvents = mutableListOf<AudioFeedbackEvent>()
+            val collectDispatcher = UnconfinedTestDispatcher(testScheduler)
+            backgroundScope.launch(collectDispatcher) { vm.voiceListenRequests.collect { listenRequests.add(it) } }
+            backgroundScope.launch(collectDispatcher) { vm.audioEvents.collect { audioEvents.add(it) } }
+            advanceUntilIdle()
+
+            val newVoiceCues = setOf(
+                SoundCue.Event(SoundEvent.LISTENING_START),
+                SoundCue.Event(SoundEvent.LISTENING_SUCCESS),
+                SoundCue.Event(SoundEvent.LISTENING_ERROR)
+            )
+
+            // 1. Refused presses emit NONE of the three new cues.
+            vm.startTwoPlayerGame()
+            advanceUntilIdle()
+            val beforeMissingPerm = audioEvents.size
+            vm.onVoiceMovePressed()
+            assertTrue(audioEvents.drop(beforeMissingPerm).none { it.cue in newVoiceCues })
+
+            vm.onVoicePermissionResult(false)
+            val beforeDeniedPerm = audioEvents.size
+            vm.onVoiceMovePressed()
+            vm.onVoicePermissionResult(true)
+            assertTrue(audioEvents.drop(beforeDeniedPerm).none { it.cue in newVoiceCues })
+
+            // Enable mic + English pack, then test listeningAnnouncementEnabled = false.
+            vm.selectVoiceInputLanguage(VoiceInputLanguage.ENGLISH)
+            vm.updateDownloadedVoicePacks(setOf(VoiceInputLanguage.ENGLISH))
+            vm.setListeningAnnouncementEnabled(false)
+            val prevAnnouncement = vm.uiState.value.lastAnnouncement
+            val eventsBeforeSilentListen = audioEvents.size
+            vm.onVoiceMovePressed()
+            assertEquals(prevAnnouncement, vm.uiState.value.lastAnnouncement)
+            val silentEvents = audioEvents.drop(eventsBeforeSilentListen)
+            assertEquals(1, silentEvents.size)
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_START), silentEvents[0].cue)
+            assertEquals("", silentEvents[0].speech)
+            assertEquals(0, listenRequests.size)
+            advanceTimeBy(300L)
+            assertEquals(0, listenRequests.size)
+            advanceTimeBy(100L)
+            assertEquals(1, listenRequests.size)
+
+            // Test recognisedMoveAnnouncementEnabled = false omits "Heard:" on successes, keeps it on failures.
+            vm.setRecognisedMoveAnnouncementEnabled(false)
+            vm.onVoiceRecognitionResult(listOf("e", "four"))
+            assertFalse(vm.uiState.value.lastAnnouncement.startsWith(" "))
+            assertFalse(vm.uiState.value.lastAnnouncement.startsWith("Heard:"))
+            assertEquals(PieceType.PAWN, vm.uiState.value.gameState.pieceAt(Square.fromAlgebraic("e4"))?.type)
+
+            // Promotion prompt without "Heard:"
+            val promoPuzzle = ChessPuzzle(
+                id = 998,
+                title = "Voice Promo Quiet",
+                mateIn = 1,
+                fen = "6k1/4P3/6K1/8/8/8/8/8 w - - 0 1",
+                keyFrom = "e7",
+                keyTo = "e8",
+                keyPromotion = PieceType.QUEEN
+            )
+            vm.startRandomPuzzleSession(listOf(promoPuzzle))
+            advanceUntilIdle()
+            vm.onVoiceRecognitionResult(listOf("e", "eight"))
+            assertFalse(vm.uiState.value.lastAnnouncement.startsWith(" "))
+            assertFalse(vm.uiState.value.lastAnnouncement.startsWith("Heard:"))
+            assertEquals(
+                ChessStrings.promotionPrompt(Square.fromAlgebraic("e8"), AppLanguage.ENGLISH_US),
+                vm.uiState.value.lastAnnouncement
+            )
+
+            // Two Players undo without "Heard:", and illegal move KEEPS "Heard:".
+            vm.startTwoPlayerGame()
+            advanceUntilIdle()
+            vm.onVoiceRecognitionResult(listOf("e", "four"))
+            vm.onVoiceRecognitionResult(listOf("undo"))
+            assertFalse(vm.uiState.value.lastAnnouncement.startsWith(" "))
+            assertFalse(vm.uiState.value.lastAnnouncement.startsWith("Heard:"))
+
+            vm.onVoiceRecognitionResult(listOf("knight", "g", "one", "to", "c", "three"))
+            assertTrue(vm.uiState.value.lastAnnouncement.startsWith("Heard:"))
+            assertEquals(SoundCue.Event(SoundEvent.LISTENING_ERROR), audioEvents.last().cue)
+
+            // 2. Play vs Computer: voice move waits for speech completion when Move explanation is ON.
+            vm.setRecognisedMoveAnnouncementEnabled(true)
+            vm.setMoveExplanationEnabled(true)
+            vm.selectSetupColor(PieceColor.WHITE)
+            vm.confirmStartVsComputer()
+            advanceUntilIdle()
+
+            val beforeVoiceMove = audioEvents.size
+            vm.onVoiceRecognitionResult(listOf("e", "four"))
+            val moveEvent = audioEvents.drop(beforeVoiceMove).last()
+            assertNotNull("Voice move in Play vs Computer must attach completionId when Move explanation is ON", moveEvent.completionId)
+            advanceTimeBy(500L)
+            assertEquals(PieceColor.BLACK, vm.uiState.value.gameState.turn)
+            assertTrue(vm.uiState.value.isComputerThinking)
+            vm.onSpeechSequenceCompleted(moveEvent.completionId!!)
+            advanceUntilIdle()
+            assertEquals(PieceColor.WHITE, vm.uiState.value.gameState.turn)
+            assertFalse(vm.uiState.value.isComputerThinking)
+
+            // Voice undo when restored turn != humanColor (Play as Black, after White's 1st reply) also waits!
+            vm.selectSetupColor(PieceColor.BLACK)
+            vm.confirmStartVsComputer()
+            advanceUntilIdle()
+            // After White opens and Black speaks c5, White replies -> undo pops to White's turn? No, undo pops to Black?
+            // Let's undo once right after White's opening? History size == 1 (before White's 1st move -> turn is WHITE != BLACK).
+            assertEquals(1, vm.uiState.value.history.size)
+            val beforeVoiceUndo = audioEvents.size
+            vm.onVoiceRecognitionResult(listOf("undo"))
+            val undoEvent = audioEvents.drop(beforeVoiceUndo).last()
+            assertEquals(PieceColor.WHITE, vm.uiState.value.gameState.turn)
+            assertNotNull("Voice undo restoring computer's turn must attach completionId", undoEvent.completionId)
+            advanceTimeBy(500L)
+            assertEquals(PieceColor.WHITE, vm.uiState.value.gameState.turn)
+            assertTrue(vm.uiState.value.isComputerThinking)
+            vm.onSpeechSequenceCompleted(undoEvent.completionId!!)
+            advanceUntilIdle()
+            assertEquals(PieceColor.BLACK, vm.uiState.value.gameState.turn)
+
+            // 3. With Move explanation OFF, voice move in VsComputer does NOT wait for onSpeechSequenceCompleted.
+            vm.setMoveExplanationEnabled(false)
+            val beforeQuietVsComp = audioEvents.size
+            vm.onVoiceRecognitionResult(listOf("c", "five"))
+            val noWaitEvent = audioEvents.drop(beforeQuietVsComp).last()
+            assertNull(noWaitEvent.completionId)
+            advanceUntilIdle()
+            assertEquals(PieceColor.BLACK, vm.uiState.value.gameState.turn)
+
+            // 4. Tapped move in VsComputer with Move explanation ON also keeps normal delay without waiting.
+            vm.setMoveExplanationEnabled(true)
+            val beforeTapMove = audioEvents.size
+            vm.onSquareTapped(Square.fromAlgebraic("d7"))
+            vm.onSquareTapped(Square.fromAlgebraic("d6"))
+            val tapEvent = audioEvents.drop(beforeTapMove).last()
+            assertNull(tapEvent.completionId)
+            advanceUntilIdle()
+            assertEquals(PieceColor.BLACK, vm.uiState.value.gameState.turn)
         } finally {
             Dispatchers.resetMain()
         }

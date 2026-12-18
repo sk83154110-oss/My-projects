@@ -346,11 +346,14 @@ class ChessUpgradeTest {
     }
 
     @Test
-    fun allElevenEventsHaveFiveDistinctNonEmptyBuiltInSounds() {
-        assertEquals(12, SoundEvent.entries.size)
+    fun allSoundEventsHaveFiveDistinctNonEmptyBuiltInSounds() {
+        assertEquals(15, SoundEvent.entries.size)
         assertTrue(SoundEvent.GAME_START in SoundEvent.entries)
         assertTrue(SoundEvent.EN_PASSANT in SoundEvent.entries)
         assertTrue(SoundEvent.PIN in SoundEvent.entries)
+        assertTrue(SoundEvent.LISTENING_START in SoundEvent.entries)
+        assertTrue(SoundEvent.LISTENING_SUCCESS in SoundEvent.entries)
+        assertTrue(SoundEvent.LISTENING_ERROR in SoundEvent.entries)
         assertTrue(SoundChoice.BUILT_IN_COUNT >= 4)
 
         val defaultWaveforms = mutableListOf<Pair<String, ShortArray>>()
@@ -380,7 +383,7 @@ class ChessUpgradeTest {
     }
 
     @Test
-    fun soundCueMappingCoversAllElevenEventsPlusStalemate() {
+    fun soundCueMappingCoversAllMoveEventsPlusStalemate() {
         val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 10L)
         val base = ChessEngine.initialState()
 
@@ -1052,10 +1055,10 @@ class ChessUpgradeTest {
         vm.openSettings()
         assertEquals(AppScreen.Settings, vm.uiState.value.screen)
 
-        // Opening Sound settings navigates to its own screen with all 12 sound events available.
+        // Opening Sound settings navigates to its own screen with all 15 sound events available.
         vm.openSoundSettings()
         assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
-        assertEquals(12, SoundEvent.entries.size)
+        assertEquals(15, SoundEvent.entries.size)
 
         // Opening a sound picker and saving returns to Sound settings (not main Settings).
         vm.openSoundPicker(SoundEvent.CHECK)
