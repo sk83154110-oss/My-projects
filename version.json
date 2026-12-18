@@ -1,6 +1,6 @@
 {
-  "versionCode": 20,
-  "versionName": "1.20",
-  "whatsNew": "Play vs Computer now shows the rating checkbox and slider in Single engine mode too, not only in Dual engine mode.\nIn Chess engine settings, each Stockfish side in Dual engine mode has its own checkbox: play with a rating, or play with the level.\nIn Chess engine settings, Single engine mode with Stockfish now shows a White rating slider and a Black rating slider for Computer vs Computer.",
+  "versionCode": 21,
+  "versionName": "1.21",
+  "whatsNew": "Play vs Computer, Two Players and Puzzles have a new Speak your move button: say your move instead of tapping the board.\nVoice input language is its own setting, Hindi or English, separate from the app language.\nVoice recognition works fully offline; the Hindi or English voice pack is downloaded once, with its size and download progress shown.\nVoice commands: say the piece and the square, or just the square; short castle, long castle and undo also work.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
