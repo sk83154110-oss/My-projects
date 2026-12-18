@@ -642,13 +642,15 @@ object ChessPuzzleRepository {
         index: Int,
         total: Int,
         state: ChessState,
-        lang: AppLanguage = AppLanguage.ENGLISH_US
+        lang: AppLanguage = AppLanguage.ENGLISH_US,
+        announceTurn: Boolean = true
     ): String = ChessStrings.puzzleStartAnnouncement(
         puzzle = puzzle,
         index = index,
         total = total,
         state = state,
-        lang = lang
+        lang = lang,
+        announceTurn = announceTurn
     )
 
     /**

@@ -472,6 +472,11 @@ class VoiceModelManager(private val context: Context) {
     fun downloadedLanguages(): Set<VoiceInputLanguage> =
         VoiceInputLanguage.entries.filterTo(mutableSetOf()) { isDownloaded(it) }
 
+    suspend fun delete(lang: VoiceInputLanguage) = withContext(Dispatchers.IO) {
+        File(context.cacheDir, "voice_model_${lang.code}.zip.tmp").delete()
+        modelDir(lang).deleteRecursively()
+    }
+
     suspend fun download(lang: VoiceInputLanguage, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
             val tempZip = File(context.cacheDir, "voice_model_${lang.code}.zip.tmp")
@@ -589,6 +594,19 @@ class VoiceMoveRecognizer(
             try {
                 getOrLoadModel(lang)
             } catch (_: Throwable) {
+            }
+        }
+    }
+
+    suspend fun release(lang: VoiceInputLanguage) {
+        modelMutex.withLock {
+            if (loadedLanguage == lang) {
+                try {
+                    loadedModel?.close()
+                } catch (_: Throwable) {
+                }
+                loadedModel = null
+                loadedLanguage = null
             }
         }
     }

@@ -679,6 +679,19 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
+    fun onVoicePackDeleted(language: VoiceInputLanguage) {
+        val message = ChessStrings.voiceModelDeleted(language, lang)
+        _uiState.update {
+            it.copy(
+                downloadedVoicePacks = it.downloadedVoicePacks - language,
+                downloadingVoicePack = if (it.downloadingVoicePack == language) null else it.downloadingVoicePack,
+                voicePackDownloadProgress = if (it.downloadingVoicePack == language) 0f else it.voicePackDownloadProgress,
+                lastAnnouncement = message
+            )
+        }
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
     fun openSoundSettings() {
         _uiState.update {
             it.copy(
@@ -1270,7 +1283,10 @@ class ChessViewModel @JvmOverloads constructor(
         EngineLearning.beginNewGame()
         activeEnPassantDemoPlan = null
         enPassantDemoStep = 0
-        val message = ChessStrings.twoPlayersStart(lang)
+        val message = ChessStrings.twoPlayersStart(
+            lang = lang,
+            announceTurn = _uiState.value.turnAnnouncementEnabled
+        )
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
@@ -1306,7 +1322,8 @@ class ChessViewModel @JvmOverloads constructor(
             humanColor = humanColor,
             difficulty = difficulty,
             lang = lang,
-            includeDifficulty = (appliedRating == null)
+            includeDifficulty = (appliedRating == null),
+            announceTurn = current.turnAnnouncementEnabled
         )
         _uiState.update {
             it.copy(
@@ -1381,7 +1398,8 @@ class ChessViewModel @JvmOverloads constructor(
             userSide = userSide,
             lang = lang,
             whiteStockfishRating = whiteRating,
-            blackStockfishRating = blackRating
+            blackStockfishRating = blackRating,
+            announceTurn = cur.turnAnnouncementEnabled
         )
         _uiState.update {
             it.copy(
@@ -1469,7 +1487,13 @@ class ChessViewModel @JvmOverloads constructor(
         demoPositionCounts.clear()
         demoPositionCounts[initial.positionKey()] = 1
 
-        val message = ChessStrings.patternDemoStarted(pattern, userSide, initial.turn, lang)
+        val message = ChessStrings.patternDemoStarted(
+            pattern = pattern,
+            userSide = userSide,
+            turn = initial.turn,
+            lang = lang,
+            announceTurn = cur.turnAnnouncementEnabled
+        )
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
@@ -1517,7 +1541,11 @@ class ChessViewModel @JvmOverloads constructor(
         val cur = _uiState.value
         if (cur.mode !is GameMode.Demo || !cur.isDemoRunning) return
         cancelEngineJob()
-        val message = ChessStrings.demoPaused(cur.gameState.turn, lang)
+        val message = ChessStrings.demoPaused(
+            turn = cur.gameState.turn,
+            lang = lang,
+            announceTurn = cur.turnAnnouncementEnabled
+        )
         _uiState.update {
             it.copy(
                 isDemoRunning = false,
@@ -1539,7 +1567,11 @@ class ChessViewModel @JvmOverloads constructor(
         if (!cur.isDemoPaused || cur.gameState.status.isGameOver) return
         cancelEngineJob()
 
-        val message = ChessStrings.demoResumed(cur.gameState.turn, lang)
+        val message = ChessStrings.demoResumed(
+            turn = cur.gameState.turn,
+            lang = lang,
+            announceTurn = cur.turnAnnouncementEnabled
+        )
         demoPositionCounts[cur.gameState.positionKey()] =
             (demoPositionCounts[cur.gameState.positionKey()] ?: 0) + 1
 
@@ -1619,7 +1651,8 @@ class ChessViewModel @JvmOverloads constructor(
             index = safeIndex,
             total = session.size,
             state = state,
-            lang = lang
+            lang = lang,
+            announceTurn = _uiState.value.turnAnnouncementEnabled
         )
         val announcement = listOfNotNull(
             extraAnnouncementPrefix?.takeIf { it.isNotBlank() },
@@ -1813,7 +1846,12 @@ class ChessViewModel @JvmOverloads constructor(
         // Case 1: No piece selected yet.
         if (selected == null) {
             if (tappedPiece == null) {
-                val message = ChessStrings.emptySquare(square, state.turn, lang)
+                val message = ChessStrings.emptySquare(
+                    square = square,
+                    turn = state.turn,
+                    lang = lang,
+                    announceTurn = current.turnAnnouncementEnabled
+                )
                 recordAnnouncement(message)
                 emitFeedback(message, null)
                 return
@@ -1884,8 +1922,13 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     fun onPromotionCanceled() {
-        if (_uiState.value.pendingPromotion == null) return
-        val message = ChessStrings.promotionCanceled(_uiState.value.gameState.turn, lang)
+        val current = _uiState.value
+        if (current.pendingPromotion == null) return
+        val message = ChessStrings.promotionCanceled(
+            turn = current.gameState.turn,
+            lang = lang,
+            announceTurn = current.turnAnnouncementEnabled
+        )
         _uiState.update {
             it.copy(
                 pendingPromotion = null,
@@ -2241,7 +2284,11 @@ class ChessViewModel @JvmOverloads constructor(
             }
         }
 
-        val baseMessage = ChessStrings.moveUndone(restored, lang)
+        val baseMessage = ChessStrings.moveUndone(
+            restored = restored,
+            lang = lang,
+            announceTurn = current.turnAnnouncementEnabled
+        )
         val message = listOfNotNull(extraAnnouncementPrefix?.takeIf { it.isNotBlank() }, baseMessage).joinToString(" ")
         val shouldAwaitHumanSpeech = fromVoice &&
             current.mode is GameMode.VsComputer &&
@@ -2380,6 +2427,7 @@ class ChessViewModel @JvmOverloads constructor(
             move = move,
             nextState = nextState,
             lang = lang,
+            includeTurnSuffix = current.turnAnnouncementEnabled,
             newlyPinned = newlyPinned
         )
         val cue = soundCueForMove(state, move, nextState, current.mode)
@@ -2436,7 +2484,7 @@ class ChessViewModel @JvmOverloads constructor(
             }
             val afterReply = ChessEngine.applyMove(nextState, reply)
             val replyNewlyPinned = ChessEngine.findNewlyPinnedPieces(nextState, afterReply, reply)
-            val replyMessage = "${ChessEngine.formatMoveAnnouncement(reply, afterReply, lang, newlyPinned = replyNewlyPinned)} ${ChessStrings.puzzleFindCheckmateSuffix(lang)}"
+            val replyMessage = "${ChessEngine.formatMoveAnnouncement(reply, afterReply, lang, includeTurnSuffix = _uiState.value.turnAnnouncementEnabled, newlyPinned = replyNewlyPinned)} ${ChessStrings.puzzleFindCheckmateSuffix(lang)}"
             val replyCue = soundCueForMove(nextState, reply, afterReply, _uiState.value.mode)
             _uiState.update {
                 it.copy(
@@ -2748,7 +2796,7 @@ class ChessViewModel @JvmOverloads constructor(
                 move = move,
                 nextState = nextState,
                 lang = lang,
-                includeTurnSuffix = true,
+                includeTurnSuffix = current.turnAnnouncementEnabled,
                 newlyPinned = newlyPinned
             )
             if (!extraAnnouncementSuffix.isNullOrBlank()) {

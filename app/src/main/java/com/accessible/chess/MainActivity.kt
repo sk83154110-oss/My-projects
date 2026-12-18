@@ -398,6 +398,18 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     },
+                    onDeleteVoicePack = { language ->
+                        lifecycleScope.launch {
+                            try {
+                                voiceMoveRecognizer.release(language)
+                                voiceModelManager.delete(language)
+                                viewModel.updateDownloadedVoicePacks(voiceModelManager.downloadedLanguages())
+                                viewModel.onVoicePackDeleted(language)
+                            } catch (_: Throwable) {
+                                viewModel.updateDownloadedVoicePacks(voiceModelManager.downloadedLanguages())
+                            }
+                        }
+                    },
                     onBackFromVoiceInputSettings = viewModel::openSettings,
                     onOpenBackgroundMusicSettings = {
                         viewModel.openBackgroundMusicSettings(currentlyPlaying = backgroundMusicPlayer.isPlaying)

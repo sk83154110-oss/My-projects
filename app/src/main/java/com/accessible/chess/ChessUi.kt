@@ -210,6 +210,7 @@ fun AccessibleChessApp(
     onOpenVoiceInputSettings: () -> Unit = {},
     onSelectVoiceInputLanguage: (VoiceInputLanguage) -> Unit = {},
     onDownloadVoicePack: (VoiceInputLanguage) -> Unit = {},
+    onDeleteVoicePack: (VoiceInputLanguage) -> Unit = {},
     onBackFromVoiceInputSettings: () -> Unit = {},
     onOpenBackgroundMusicSettings: () -> Unit = {},
     onToggleBgMusicEnabled: (Boolean) -> Unit = {},
@@ -358,8 +359,10 @@ fun AccessibleChessApp(
             downloadedPacks = uiState.downloadedVoicePacks,
             downloadingPack = uiState.downloadingVoicePack,
             downloadProgress = uiState.voicePackDownloadProgress,
+            language = uiState.selectedLanguage,
             onSelectLanguage = onSelectVoiceInputLanguage,
             onDownloadPack = onDownloadVoicePack,
+            onDeletePack = onDeleteVoicePack,
             onBack = onBackFromVoiceInputSettings
         )
         AppScreen.SoundSettings -> SoundSettingsScreen(

@@ -82,9 +82,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -2253,22 +2256,26 @@ internal fun VoiceInputSettingsScreen(
     downloadedPacks: Set<VoiceInputLanguage>,
     downloadingPack: VoiceInputLanguage?,
     downloadProgress: Float,
+    language: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectLanguage: (VoiceInputLanguage) -> Unit,
     onDownloadPack: (VoiceInputLanguage) -> Unit,
+    onDeletePack: (VoiceInputLanguage) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     val isDownloaded = selectedLanguage in downloadedPacks
     val isDownloadingThis = downloadingPack == selectedLanguage
     val isAnyDownloading = downloadingPack != null
     val progressPercent = (downloadProgress * 100f).roundToInt().coerceIn(0, 100)
     val packStatusLabel = when {
-        isDownloaded -> "Downloaded"
+        isDownloaded -> "${selectedLanguage.displayLabel} model downloaded"
         isDownloadingThis -> "Downloading, $progressPercent percent"
         else -> "Download, ${selectedLanguage.downloadSizeLabel}"
     }
-    val packButtonEnabled = !isDownloaded && !isAnyDownloading
+    val packButtonEnabled = if (isDownloaded) true else !isAnyDownloading
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -2313,7 +2320,13 @@ internal fun VoiceInputSettingsScreen(
                 )
 
                 Button(
-                    onClick = { onDownloadPack(selectedLanguage) },
+                    onClick = {
+                        if (isDownloaded) {
+                            showDeleteDialog = true
+                        } else {
+                            onDownloadPack(selectedLanguage)
+                        }
+                    },
                     enabled = packButtonEnabled,
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(
@@ -2355,6 +2368,95 @@ internal fun VoiceInputSettingsScreen(
                                 color = HighContrastPalette.TextSecondary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteDialog) {
+        Dialog(
+            onDismissRequest = { showDeleteDialog = false },
+            properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = HighContrastPalette.Surface,
+                border = BorderStroke(2.dp, HighContrastPalette.AccentGold),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("voice_pack_delete_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = ChessStrings.voiceModelDeleteTitle(language),
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .testTag("voice_pack_delete_prompt")
+                            .semantics { heading() }
+                    )
+
+                    Text(
+                        text = ChessStrings.voiceModelDeleteMessage(selectedLanguage, language),
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showDeleteDialog = false },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 56.dp)
+                                .testTag("voice_pack_delete_cancel")
+                        ) {
+                            Text(
+                                text = ChessStrings.voiceModelDeleteCancel(language),
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                showDeleteDialog = false
+                                onDeletePack(selectedLanguage)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HighContrastPalette.AccentGold,
+                                contentColor = HighContrastPalette.Background
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 56.dp)
+                                .testTag("voice_pack_delete_confirm")
+                        ) {
+                            Text(
+                                text = ChessStrings.voiceModelDeleteConfirm(language),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }

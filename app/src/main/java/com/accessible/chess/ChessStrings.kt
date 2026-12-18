@@ -543,26 +543,33 @@ object ChessStrings {
         else -> "${color.capitalized()} to move."
     }
 
-    fun twoPlayersStart(lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "दो खिलाड़ी। नया खेल। अब सफ़ेद की चाल है।"
-        else -> "Two players. New game. White to move."
+    fun twoPlayersStart(lang: AppLanguage, announceTurn: Boolean = true): String {
+        val turnSuffix = if (announceTurn) " ${turnToMove(PieceColor.WHITE, lang)}" else ""
+        return when (lang) {
+            AppLanguage.HINDI -> "दो खिलाड़ी। नया खेल।$turnSuffix"
+            else -> "Two players. New game.$turnSuffix"
+        }
     }
 
     fun vsComputerStart(
         humanColor: PieceColor,
         difficulty: AiDifficulty,
         lang: AppLanguage,
-        includeDifficulty: Boolean = true
-    ): String = when (lang) {
-        AppLanguage.HINDI -> if (includeDifficulty) {
-            "कंप्यूटर के साथ खेल, ${difficultyName(difficulty, lang)} स्तर। आप ${colorName(humanColor, lang)} खेल रहे हैं। अब सफ़ेद की चाल है।"
-        } else {
-            "कंप्यूटर के साथ खेल। आप ${colorName(humanColor, lang)} खेल रहे हैं। अब सफ़ेद की चाल है।"
-        }
-        else -> if (includeDifficulty) {
-            "Play versus computer, ${difficulty.label}. You are playing ${humanColor.label}. White to move."
-        } else {
-            "Play versus computer. You are playing ${humanColor.label}. White to move."
+        includeDifficulty: Boolean = true,
+        announceTurn: Boolean = true
+    ): String {
+        val turnSuffix = if (announceTurn) " ${turnToMove(PieceColor.WHITE, lang)}" else ""
+        return when (lang) {
+            AppLanguage.HINDI -> if (includeDifficulty) {
+                "कंप्यूटर के साथ खेल, ${difficultyName(difficulty, lang)} स्तर। आप ${colorName(humanColor, lang)} खेल रहे हैं।$turnSuffix"
+            } else {
+                "कंप्यूटर के साथ खेल। आप ${colorName(humanColor, lang)} खेल रहे हैं।$turnSuffix"
+            }
+            else -> if (includeDifficulty) {
+                "Play versus computer, ${difficulty.label}. You are playing ${humanColor.label}.$turnSuffix"
+            } else {
+                "Play versus computer. You are playing ${humanColor.label}.$turnSuffix"
+            }
         }
     }
 
@@ -571,7 +578,8 @@ object ChessStrings {
         userSide: PieceColor,
         lang: AppLanguage,
         whiteStockfishRating: Int? = null,
-        blackStockfishRating: Int? = null
+        blackStockfishRating: Int? = null,
+        announceTurn: Boolean = true
     ): String {
         val detail = when (lang) {
             AppLanguage.HINDI -> when {
@@ -603,32 +611,42 @@ object ChessStrings {
                     "Level $level"
             }
         }
+        val turnSuffix = if (announceTurn) " ${turnToMove(PieceColor.WHITE, lang)}" else ""
         return when (lang) {
             AppLanguage.HINDI ->
-                "Computer vs Computer, $detail। आपने ${colorName(userSide, lang)} चुना। अब सफ़ेद की चाल है।"
+                "Computer vs Computer, $detail। आपने ${colorName(userSide, lang)} चुना।$turnSuffix"
             else ->
-                "Computer vs Computer, $detail. You chose ${userSide.label}. White to move."
+                "Computer vs Computer, $detail. You chose ${userSide.label}.$turnSuffix"
         }
     }
 
-    fun patternDemoStarted(pattern: DemoPattern, userSide: PieceColor, turn: PieceColor, lang: AppLanguage): String = when (pattern) {
-        DemoPattern.CHECKMATE -> when (lang) {
-            AppLanguage.HINDI -> "शह और मात डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
-            else -> "Checkmate demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
-        }
-        DemoPattern.STALEMATE -> when (lang) {
-            AppLanguage.HINDI -> "स्टेलमेट डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
-            else -> "Stalemate demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
-        }
-        DemoPattern.DRAW -> when (lang) {
-            AppLanguage.HINDI -> "ड्रॉ डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना। ${turnToMove(turn, lang)}"
-            else -> "Draw demo started. You chose ${userSide.label}. ${turn.capitalized()} to move."
-        }
-        DemoPattern.EN_PASSANT -> when (lang) {
-            AppLanguage.HINDI ->
-                "एन पासां डेमो शुरू हुआ। देखें कैसे विपक्षी प्यादा दो खाने आगे आकर बगल में रुकता है और एन पासां बनता है। ${turnToMove(turn, lang)}"
-            else ->
-                "En passant demo started. Watch the enemy pawn move two squares beside the pawn to set up en passant. ${turn.capitalized()} to move."
+    fun patternDemoStarted(
+        pattern: DemoPattern,
+        userSide: PieceColor,
+        turn: PieceColor,
+        lang: AppLanguage,
+        announceTurn: Boolean = true
+    ): String {
+        val turnSuffix = if (announceTurn) " ${turnToMove(turn, lang)}" else ""
+        return when (pattern) {
+            DemoPattern.CHECKMATE -> when (lang) {
+                AppLanguage.HINDI -> "शह और मात डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना।$turnSuffix"
+                else -> "Checkmate demo started. You chose ${userSide.label}.$turnSuffix"
+            }
+            DemoPattern.STALEMATE -> when (lang) {
+                AppLanguage.HINDI -> "स्टेलमेट डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना।$turnSuffix"
+                else -> "Stalemate demo started. You chose ${userSide.label}.$turnSuffix"
+            }
+            DemoPattern.DRAW -> when (lang) {
+                AppLanguage.HINDI -> "ड्रॉ डेमो शुरू हुआ। आपने ${colorName(userSide, lang)} चुना।$turnSuffix"
+                else -> "Draw demo started. You chose ${userSide.label}.$turnSuffix"
+            }
+            DemoPattern.EN_PASSANT -> when (lang) {
+                AppLanguage.HINDI ->
+                    "एन पासां डेमो शुरू हुआ। देखें कैसे विपक्षी प्यादा दो खाने आगे आकर बगल में रुकता है और एन पासां बनता है।$turnSuffix"
+                else ->
+                    "En passant demo started. Watch the enemy pawn move two squares beside the pawn to set up en passant.$turnSuffix"
+            }
         }
     }
 
@@ -644,14 +662,20 @@ object ChessStrings {
         else -> "That was an en passant capture!"
     }
 
-    fun demoPaused(turn: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "डेमो रुक गया। ${turnToMove(turn, lang)} आप कोई भी मोहरा चल सकते हैं या डेमो फिर शुरू करें।"
-        else -> "Demo paused. ${turn.capitalized()} to move. You can move any piece or tap Resume demo."
+    fun demoPaused(turn: PieceColor, lang: AppLanguage, announceTurn: Boolean = true): String {
+        val turnSegment = if (announceTurn) " ${turnToMove(turn, lang)}" else ""
+        return when (lang) {
+            AppLanguage.HINDI -> "डेमो रुक गया।$turnSegment आप कोई भी मोहरा चल सकते हैं या डेमो फिर शुरू करें।"
+            else -> "Demo paused.$turnSegment You can move any piece or tap Resume demo."
+        }
     }
 
-    fun demoResumed(turn: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "डेमो फिर से शुरू हुआ। ${turnToMove(turn, lang)}"
-        else -> "Demo resumed. ${turn.capitalized()} to move."
+    fun demoResumed(turn: PieceColor, lang: AppLanguage, announceTurn: Boolean = true): String {
+        val turnSuffix = if (announceTurn) " ${turnToMove(turn, lang)}" else ""
+        return when (lang) {
+            AppLanguage.HINDI -> "डेमो फिर से शुरू हुआ।$turnSuffix"
+            else -> "Demo resumed.$turnSuffix"
+        }
     }
 
     fun demoStopped(lang: AppLanguage): String = when (lang) {
@@ -684,9 +708,12 @@ object ChessStrings {
         else -> "Wait for the opponent's reply."
     }
 
-    fun emptySquare(square: Square, turn: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "${squareSpoken(square, lang)} खाली है। ${turnToMove(turn, lang)}"
-        else -> "${square.toSpoken()} is empty. ${turn.capitalized()} to move."
+    fun emptySquare(square: Square, turn: PieceColor, lang: AppLanguage, announceTurn: Boolean = true): String {
+        val turnSuffix = if (announceTurn) " ${turnToMove(turn, lang)}" else ""
+        return when (lang) {
+            AppLanguage.HINDI -> "${squareSpoken(square, lang)} खाली है।$turnSuffix"
+            else -> "${square.toSpoken()} is empty.$turnSuffix"
+        }
     }
 
     fun wrongTurnPiece(square: Square, piece: Piece, turn: PieceColor, lang: AppLanguage): String = when (lang) {
@@ -733,9 +760,12 @@ object ChessStrings {
         else -> "Pawn promotion on ${square.toSpoken()}. Choose queen, rook, bishop, or knight."
     }
 
-    fun promotionCanceled(turn: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "प्रमोशन रद्द किया गया। ${turnToMove(turn, lang)}"
-        else -> "Promotion canceled. ${turn.capitalized()} to move."
+    fun promotionCanceled(turn: PieceColor, lang: AppLanguage, announceTurn: Boolean = true): String {
+        val turnSuffix = if (announceTurn) " ${turnToMove(turn, lang)}" else ""
+        return when (lang) {
+            AppLanguage.HINDI -> "प्रमोशन रद्द किया गया।$turnSuffix"
+            else -> "Promotion canceled.$turnSuffix"
+        }
     }
 
     fun undoNotAvailableInDemo(lang: AppLanguage): String = when (lang) {
@@ -748,22 +778,22 @@ object ChessStrings {
         else -> "Nothing to undo."
     }
 
-    fun moveUndone(restored: ChessState, lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> {
-            val suffix = if (restored.status is GameStatus.Check) {
-                "${colorName(restored.turn, lang)} राजा शह में है।"
-            } else {
-                turnToMove(restored.turn, lang)
-            }
-            "चाल वापस ली गई। $suffix"
+    fun moveUndone(restored: ChessState, lang: AppLanguage, announceTurn: Boolean = true): String = when (lang) {
+        AppLanguage.HINDI -> when {
+            restored.status is GameStatus.Check ->
+                "चाल वापस ली गई। ${colorName(restored.turn, lang)} राजा शह में है।"
+            announceTurn ->
+                "चाल वापस ली गई। ${turnToMove(restored.turn, lang)}"
+            else ->
+                "चाल वापस ली गई।"
         }
-        else -> {
-            val suffix = if (restored.status is GameStatus.Check) {
-                "${restored.turn.capitalized()} is in check."
-            } else {
-                "${restored.turn.capitalized()} to move."
-            }
-            "Move undone. $suffix"
+        else -> when {
+            restored.status is GameStatus.Check ->
+                "Move undone. ${restored.turn.capitalized()} is in check."
+            announceTurn ->
+                "Move undone. ${restored.turn.capitalized()} to move."
+            else ->
+                "Move undone."
         }
     }
 
@@ -1198,19 +1228,20 @@ object ChessStrings {
         index: Int,
         total: Int,
         state: ChessState,
-        lang: AppLanguage
+        lang: AppLanguage,
+        announceTurn: Boolean = true
     ): String {
         val whitePieces = describePiecesForColor(state, PieceColor.WHITE, lang)
         val blackPieces = describePiecesForColor(state, PieceColor.BLACK, lang)
+        val turnSegment = if (announceTurn) " ${turnToMove(state.turn, lang)}" else ""
         return when (lang) {
             AppLanguage.HINDI -> {
                 val mateLabel = if (puzzle.mateIn == 1) "1 चाल में शह और मात" else "2 चाल में शह और मात"
-                "पहेली ${index + 1}, कुल $total। $mateLabel। ${turnToMove(state.turn, lang)} $whitePieces $blackPieces जीतने वाली चाल खोजें।"
+                "पहेली ${index + 1}, कुल $total। $mateLabel।$turnSegment $whitePieces $blackPieces जीतने वाली चाल खोजें।"
             }
             else -> {
                 val mateLabel = if (puzzle.mateIn == 1) "Mate in 1" else "Mate in 2"
-                "Puzzle ${index + 1} of $total. ${puzzle.title}. $mateLabel. " +
-                    "${state.turn.capitalized()} to move. $whitePieces $blackPieces Find the winning move."
+                "Puzzle ${index + 1} of $total. ${puzzle.title}. $mateLabel.$turnSegment $whitePieces $blackPieces Find the winning move."
             }
         }
     }
@@ -1336,5 +1367,49 @@ object ChessStrings {
     fun voiceUnavailable(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "इस डिवाइस पर वॉइस पहचान उपलब्ध नहीं है।"
         else -> "Voice recognition is not available on this device."
+    }
+
+    fun voiceModelLanguageName(language: VoiceInputLanguage, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> when (language) {
+            VoiceInputLanguage.HINDI -> "हिंदी"
+            VoiceInputLanguage.ENGLISH -> "अंग्रेज़ी"
+        }
+        else -> when (language) {
+            VoiceInputLanguage.HINDI -> "Hindi"
+            VoiceInputLanguage.ENGLISH -> "English"
+        }
+    }
+
+    fun voiceModelDeleteTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "मॉडल डिलीट करें?"
+        else -> "Delete model?"
+    }
+
+    fun voiceModelDeleteMessage(language: VoiceInputLanguage, lang: AppLanguage): String {
+        val modelLang = voiceModelLanguageName(language, lang)
+        return when (lang) {
+            AppLanguage.HINDI ->
+                "$modelLang वॉइस मॉडल डाउनलोड है। डिलीट करने पर यह हट जाएगा, और आप इसे बाद में फिर डाउनलोड कर सकते हैं।"
+            else ->
+                "The downloaded $modelLang voice model will be removed. You can download it again later."
+        }
+    }
+
+    fun voiceModelDeleteCancel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "रद्द करें"
+        else -> "Cancel"
+    }
+
+    fun voiceModelDeleteConfirm(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "मॉडल डिलीट करें"
+        else -> "Delete model"
+    }
+
+    fun voiceModelDeleted(language: VoiceInputLanguage, lang: AppLanguage): String {
+        val modelLang = voiceModelLanguageName(language, lang)
+        return when (lang) {
+            AppLanguage.HINDI -> "$modelLang मॉडल डिलीट हो गया।"
+            else -> "$modelLang model deleted."
+        }
     }
 }

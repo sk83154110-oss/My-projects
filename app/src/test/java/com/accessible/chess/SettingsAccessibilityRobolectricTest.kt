@@ -2034,6 +2034,7 @@ class SettingsAccessibilityRobolectricTest {
         var downloadProgress by mutableFloatStateOf(0f)
         var onVoiceSettingsScreen by mutableStateOf(false)
         var downloadTriggeredFor by mutableStateOf<VoiceInputLanguage?>(null)
+        var deleteTriggeredFor by mutableStateOf<VoiceInputLanguage?>(null)
 
         composeRule.setContent {
             if (!onVoiceSettingsScreen) {
@@ -2051,8 +2052,13 @@ class SettingsAccessibilityRobolectricTest {
                     downloadedPacks = downloadedPacks,
                     downloadingPack = downloadingPack,
                     downloadProgress = downloadProgress,
+                    language = AppLanguage.ENGLISH_US,
                     onSelectLanguage = { voiceLang = it },
                     onDownloadPack = { downloadTriggeredFor = it },
+                    onDeletePack = {
+                        deleteTriggeredFor = it
+                        downloadedPacks = downloadedPacks - it
+                    },
                     onBack = { onVoiceSettingsScreen = false }
                 )
             }
@@ -2108,13 +2114,54 @@ class SettingsAccessibilityRobolectricTest {
             packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
         )
 
-        // State 3: Downloaded -> "Downloaded" (disabled)
+        // State 3: Downloaded -> "Hindi model downloaded" (enabled, tappable)
         downloadingPack = null
         downloadedPacks = setOf(VoiceInputLanguage.HINDI)
         composeRule.waitForIdle()
-        packBtn.assertIsNotEnabled()
+        packBtn.assertIsEnabled()
         assertEquals(
-            listOf("Hindi voice pack", "Downloaded"),
+            listOf("Hindi voice pack", "Hindi model downloaded"),
+            packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        // Clicking downloaded pack row opens confirmation popup with Cancel (left) and Delete model (right)
+        packBtn.performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("voice_pack_delete_dialog").assertIsDisplayed()
+        val promptNode = composeRule.onNodeWithTag("voice_pack_delete_prompt")
+        val msgNode = composeRule.onNodeWithText("The downloaded Hindi voice model will be removed. You can download it again later.")
+        val cancelNode = composeRule.onNodeWithTag("voice_pack_delete_cancel")
+        val confirmNode = composeRule.onNodeWithTag("voice_pack_delete_confirm")
+
+        promptNode.assertIsDisplayed()
+        msgNode.assertIsDisplayed()
+        cancelNode.assertIsDisplayed()
+        confirmNode.assertIsDisplayed()
+
+        assertEquals(listOf("Delete model?"), promptNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertEquals(listOf("Cancel"), cancelNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertEquals(listOf("Delete model"), confirmNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+
+        val cancelBounds = cancelNode.fetchSemanticsNode().boundsInRoot
+        val confirmBounds = confirmNode.fetchSemanticsNode().boundsInRoot
+        assertTrue("Cancel must be left of Delete model ($cancelBounds vs $confirmBounds)", cancelBounds.right <= confirmBounds.left)
+
+        // Cancel closes dialog without calling delete callback
+        cancelNode.performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("voice_pack_delete_dialog").assertDoesNotExist()
+        assertNull(deleteTriggeredFor)
+
+        // Reopen and click Delete model -> invokes callback, closes dialog, row returns to "Download, 42 MB"
+        packBtn.performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("voice_pack_delete_confirm").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("voice_pack_delete_dialog").assertDoesNotExist()
+        assertEquals(VoiceInputLanguage.HINDI, deleteTriggeredFor)
+        packBtn.assertIsEnabled()
+        assertEquals(
+            listOf("Hindi voice pack", "Download, 42 MB"),
             packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
         )
 
@@ -2127,6 +2174,15 @@ class SettingsAccessibilityRobolectricTest {
         packBtn.assertIsEnabled()
         assertEquals(
             listOf("English voice pack", "Download, 40 MB"),
+            packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        // With English selected and downloaded -> "English model downloaded" (enabled)
+        downloadedPacks = setOf(VoiceInputLanguage.ENGLISH)
+        composeRule.waitForIdle()
+        packBtn.assertIsEnabled()
+        assertEquals(
+            listOf("English voice pack", "English model downloaded"),
             packBtn.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
         )
     }

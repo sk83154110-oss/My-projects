@@ -3183,6 +3183,236 @@ class ChessUpgradeTest {
             StockfishEngine.resetForTest()
         }
     }
+
+    @Test
+    fun turnAnnouncementOffSilencesTheTurnLineInEveryMode() = runTest(testDispatcher) {
+        // 1. Two Players: switch off vs switch on
+        val twoPlayerVm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        twoPlayerVm.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+        twoPlayerVm.setTurnAnnouncementEnabled(false)
+        twoPlayerVm.startTwoPlayerGame()
+        assertFalse(twoPlayerVm.uiState.value.lastAnnouncement.contains("की चाल है"))
+
+        twoPlayerVm.onSquareTapped(sq("e2"))
+        twoPlayerVm.onSquareTapped(sq("e4"))
+        val quietMove = twoPlayerVm.uiState.value.lastAnnouncement
+        assertTrue("Expected Hindi move wording in: $quietMove", quietMove.contains("पर गया"))
+        assertFalse("Turn line must be omitted when switch is off: $quietMove", quietMove.contains("की चाल है"))
+        assertFalse("Turn line must be omitted when switch is off: $quietMove", quietMove.contains("चाल है"))
+
+        // Switch ON -> same move ends with black's turn in Hindi
+        twoPlayerVm.setTurnAnnouncementEnabled(true)
+        twoPlayerVm.onSquareTapped(sq("d7"))
+        twoPlayerVm.onSquareTapped(sq("d5"))
+        assertTrue(twoPlayerVm.uiState.value.lastAnnouncement.endsWith("अब सफ़ेद की चाल है।"))
+
+        // Undo in Two Players with switch off -> exact "चाल वापस ली गई।"
+        twoPlayerVm.setTurnAnnouncementEnabled(false)
+        twoPlayerVm.onUndo()
+        assertEquals("चाल वापस ली गई।", twoPlayerVm.uiState.value.lastAnnouncement)
+
+        // Voice move in Two Players with switch off -> starts with "सुना:" and has no turn line
+        twoPlayerVm.selectVoiceInputLanguage(VoiceInputLanguage.ENGLISH)
+        twoPlayerVm.updateDownloadedVoicePacks(setOf(VoiceInputLanguage.ENGLISH))
+        twoPlayerVm.onVoiceRecognitionResult(listOf("e", "four"))
+        val voiceAnnouncement = twoPlayerVm.uiState.value.lastAnnouncement
+        assertTrue("Expected Hindi heard prefix: $voiceAnnouncement", voiceAnnouncement.startsWith("सुना:"))
+        assertFalse("Voice move must omit turn line when switch is off: $voiceAnnouncement", voiceAnnouncement.contains("की चाल है"))
+
+        // 2. Play vs Computer: start + moves with aiDelayMs = 0L
+        val vsVm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L)
+        val vsEvents = mutableListOf<AudioFeedbackEvent>()
+        val vsCollector = launch { vsVm.audioEvents.collect { vsEvents.add(it) } }
+        vsVm.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+        vsVm.setTurnAnnouncementEnabled(false)
+        vsVm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY)
+        advanceUntilIdle()
+        assertFalse(vsVm.uiState.value.lastAnnouncement.contains("की चाल है"))
+
+        vsVm.onSquareTapped(sq("e2"))
+        vsVm.onSquareTapped(sq("e4"))
+        advanceUntilIdle()
+        for (ev in vsEvents) {
+            assertFalse("Unexpected turn speech in VsComputer event.speech: ${ev.speech}", ev.speech.contains("की चाल है"))
+            assertFalse("Unexpected turn speech in VsComputer event.followUpSpeech: ${ev.followUpSpeech}", (ev.followUpSpeech ?: "").contains("की चाल है"))
+            assertFalse("Unexpected turn speech in VsComputer event.trailingSpeech: ${ev.trailingSpeech}", (ev.trailingSpeech ?: "").contains("की चाल है"))
+        }
+        vsCollector.cancel()
+
+        // 3. Puzzles (mate-in-1 and mate-in-2 with defence reply)
+        val mateInTwo = ChessPuzzleRepository.puzzles.first { it.mateIn == 2 }
+        val puzzleVm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        puzzleVm.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+        puzzleVm.setTurnAnnouncementEnabled(false)
+        puzzleVm.startRandomPuzzleSession(listOf(mateInTwo))
+        assertFalse(puzzleVm.uiState.value.lastAnnouncement.contains("की चाल है"))
+
+        puzzleVm.onSquareTapped(sq(mateInTwo.keyFrom))
+        puzzleVm.onSquareTapped(sq(mateInTwo.keyTo))
+        val winningMoveQuiet = puzzleVm.uiState.value.lastAnnouncement
+        assertFalse("Puzzle move 1 must omit turn line when switch is off: $winningMoveQuiet", winningMoveQuiet.contains("की चाल है"))
+        advanceUntilIdle()
+        val replyQuiet = puzzleVm.uiState.value.lastAnnouncement
+        assertFalse("Puzzle defence reply must omit turn line when switch is off: $replyQuiet", replyQuiet.contains("की चाल है"))
+
+        // With switch ON, puzzle winning move 1 DOES include the turn line
+        puzzleVm.setTurnAnnouncementEnabled(true)
+        puzzleVm.startRandomPuzzleSession(listOf(mateInTwo))
+        puzzleVm.onSquareTapped(sq(mateInTwo.keyFrom))
+        puzzleVm.onSquareTapped(sq(mateInTwo.keyTo))
+        val winningMoveWithTurn = puzzleVm.uiState.value.lastAnnouncement
+        assertTrue("Puzzle move 1 with switch on must include turn line: $winningMoveWithTurn", winningMoveWithTurn.contains("की चाल है"))
+
+        // 4. Live Computer vs Computer demo: Move explanation ON, Turn announcement OFF
+        val demoVm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        val demoEvents = mutableListOf<AudioFeedbackEvent>()
+        val demoCollector = launch { demoVm.audioEvents.collect { demoEvents.add(it) } }
+        demoVm.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+        demoVm.setMoveExplanationEnabled(true)
+        demoVm.setTurnAnnouncementEnabled(false)
+        demoVm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+        advanceTimeBy(200L)
+        for (ev in demoEvents) {
+            assertFalse("Demo speech must omit turn line: ${ev.speech}", ev.speech.contains("की चाल है") || ev.speech.contains("to move"))
+            assertFalse("Demo followUpSpeech must omit turn line: ${ev.followUpSpeech}", (ev.followUpSpeech ?: "").contains("की चाल है") || (ev.followUpSpeech ?: "").contains("to move"))
+            assertFalse("Demo trailingSpeech must omit turn line: ${ev.trailingSpeech}", (ev.trailingSpeech ?: "").contains("की चाल है") || (ev.trailingSpeech ?: "").contains("to move"))
+        }
+        demoVm.stopDemo()
+        demoCollector.cancel()
+    }
+
+    @Test
+    fun startAndStatusAnnouncementsRespectTheTurnSwitch() {
+        val initial = ChessEngine.initialState()
+        val puzzle = ChessPuzzleRepository.puzzles.first()
+        val puzzleState = ChessEngine.fromFen(puzzle.fen)
+
+        // Exact outputs with announceTurn = false
+        assertEquals("दो खिलाड़ी। नया खेल।", ChessStrings.twoPlayersStart(AppLanguage.HINDI, announceTurn = false))
+        assertEquals("Two players. New game.", ChessStrings.twoPlayersStart(AppLanguage.ENGLISH_US, announceTurn = false))
+        assertEquals(
+            "कंप्यूटर के साथ खेल, आसान स्तर। आप सफ़ेद खेल रहे हैं।",
+            ChessStrings.vsComputerStart(PieceColor.WHITE, AiDifficulty.EASY, AppLanguage.HINDI, includeDifficulty = true, announceTurn = false)
+        )
+        assertEquals(
+            "Computer vs Computer, Level 5. You chose white.",
+            ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH_US, announceTurn = false)
+        )
+        assertEquals(
+            "डेमो रुक गया। आप कोई भी मोहरा चल सकते हैं या डेमो फिर शुरू करें।",
+            ChessStrings.demoPaused(PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false)
+        )
+        assertEquals(
+            "डेमो फिर से शुरू हुआ।",
+            ChessStrings.demoResumed(PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false)
+        )
+        assertEquals(
+            "ए 5 खाली है।",
+            ChessStrings.emptySquare(sq("a5"), PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false)
+        )
+        assertEquals(
+            "प्रमोशन रद्द किया गया।",
+            ChessStrings.promotionCanceled(PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false)
+        )
+        assertEquals(
+            "चाल वापस ली गई।",
+            ChessStrings.moveUndone(initial, AppLanguage.HINDI, announceTurn = false)
+        )
+
+        // Check branch on moveUndone stays untouched even with announceTurn = false
+        val checkState = ChessEngine.fromFen("4k3/8/8/8/8/8/4Q3/4K3 b - - 0 1")
+        assertEquals(
+            ChessStrings.moveUndone(checkState, AppLanguage.HINDI, announceTurn = true),
+            ChessStrings.moveUndone(checkState, AppLanguage.HINDI, announceTurn = false)
+        )
+
+        val patternHindi = ChessStrings.patternDemoStarted(DemoPattern.CHECKMATE, PieceColor.WHITE, PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false)
+        val patternEnglish = ChessStrings.patternDemoStarted(DemoPattern.EN_PASSANT, PieceColor.WHITE, PieceColor.WHITE, AppLanguage.ENGLISH_US, announceTurn = false)
+        val puzzleHindi = ChessStrings.puzzleStartAnnouncement(puzzle, 0, 1, puzzleState, AppLanguage.HINDI, announceTurn = false)
+        val puzzleEnglish = ChessStrings.puzzleStartAnnouncement(puzzle, 0, 1, puzzleState, AppLanguage.ENGLISH_US, announceTurn = false)
+
+        assertFalse(patternHindi.contains("की चाल है"))
+        assertFalse(patternEnglish.contains("to move", ignoreCase = true))
+        assertFalse(puzzleHindi.contains("की चाल है"))
+        assertFalse(puzzleEnglish.contains("to move", ignoreCase = true))
+
+        val allOffResults = listOf(
+            ChessStrings.twoPlayersStart(AppLanguage.HINDI, announceTurn = false),
+            ChessStrings.twoPlayersStart(AppLanguage.ENGLISH_US, announceTurn = false),
+            ChessStrings.vsComputerStart(PieceColor.WHITE, AiDifficulty.EASY, AppLanguage.HINDI, includeDifficulty = true, announceTurn = false),
+            ChessStrings.vsComputerStart(PieceColor.WHITE, AiDifficulty.EASY, AppLanguage.ENGLISH_US, includeDifficulty = false, announceTurn = false),
+            ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false),
+            ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH_US, announceTurn = false),
+            patternHindi,
+            patternEnglish,
+            puzzleHindi,
+            puzzleEnglish,
+            ChessStrings.demoPaused(PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false),
+            ChessStrings.demoPaused(PieceColor.WHITE, AppLanguage.ENGLISH_US, announceTurn = false),
+            ChessStrings.demoResumed(PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false),
+            ChessStrings.demoResumed(PieceColor.WHITE, AppLanguage.ENGLISH_US, announceTurn = false),
+            ChessStrings.emptySquare(sq("a5"), PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false),
+            ChessStrings.emptySquare(sq("a5"), PieceColor.WHITE, AppLanguage.ENGLISH_US, announceTurn = false),
+            ChessStrings.promotionCanceled(PieceColor.WHITE, AppLanguage.HINDI, announceTurn = false),
+            ChessStrings.promotionCanceled(PieceColor.WHITE, AppLanguage.ENGLISH_US, announceTurn = false),
+            ChessStrings.moveUndone(initial, AppLanguage.HINDI, announceTurn = false),
+            ChessStrings.moveUndone(initial, AppLanguage.ENGLISH_US, announceTurn = false)
+        )
+        allOffResults.forEach { text ->
+            assertFalse("Double space found in: '$text'", text.contains("  "))
+        }
+
+        // Verify announceTurn = true defaults match existing strings identically
+        assertEquals("दो खिलाड़ी। नया खेल। अब सफ़ेद की चाल है।", ChessStrings.twoPlayersStart(AppLanguage.HINDI))
+        assertEquals("Two players. New game. White to move.", ChessStrings.twoPlayersStart(AppLanguage.ENGLISH_US))
+        assertEquals(
+            "कंप्यूटर के साथ खेल, आसान स्तर। आप सफ़ेद खेल रहे हैं। अब सफ़ेद की चाल है।",
+            ChessStrings.vsComputerStart(PieceColor.WHITE, AiDifficulty.EASY, AppLanguage.HINDI)
+        )
+        assertEquals(
+            "Computer vs Computer, Level 5. You chose white. White to move.",
+            ChessStrings.demoStarted(5, PieceColor.WHITE, AppLanguage.ENGLISH_US)
+        )
+        assertEquals(
+            "डेमो रुक गया। अब सफ़ेद की चाल है। आप कोई भी मोहरा चल सकते हैं या डेमो फिर शुरू करें।",
+            ChessStrings.demoPaused(PieceColor.WHITE, AppLanguage.HINDI)
+        )
+        assertEquals("डेमो फिर से शुरू हुआ। अब सफ़ेद की चाल है।", ChessStrings.demoResumed(PieceColor.WHITE, AppLanguage.HINDI))
+        assertEquals("ए 5 खाली है। अब सफ़ेद की चाल है।", ChessStrings.emptySquare(sq("a5"), PieceColor.WHITE, AppLanguage.HINDI))
+        assertEquals("प्रमोशन रद्द किया गया। अब सफ़ेद की चाल है।", ChessStrings.promotionCanceled(PieceColor.WHITE, AppLanguage.HINDI))
+        assertEquals("चाल वापस ली गई। अब सफ़ेद की चाल है।", ChessStrings.moveUndone(initial, AppLanguage.HINDI))
+    }
+
+    @Test
+    fun deletingAVoicePackUpdatesStateAndAnnouncesIt() = runTest(testDispatcher) {
+        val vm = ChessViewModel(computeDispatcher = testDispatcher, aiDelayMs = 0L, demoMoveIntervalOverrideMs = 50L)
+        val emitted = mutableListOf<AudioFeedbackEvent>()
+        val collector = launch { vm.audioEvents.collect { emitted.add(it) } }
+        advanceUntilIdle()
+
+        vm.updateDownloadedVoicePacks(setOf(VoiceInputLanguage.HINDI, VoiceInputLanguage.ENGLISH))
+        vm.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
+        vm.onVoicePackDeleted(VoiceInputLanguage.HINDI)
+        advanceUntilIdle()
+
+        assertEquals(setOf(VoiceInputLanguage.ENGLISH), vm.uiState.value.downloadedVoicePacks)
+        assertEquals("हिंदी मॉडल डिलीट हो गया।", vm.uiState.value.lastAnnouncement)
+        assertEquals("हिंदी मॉडल डिलीट हो गया।", emitted.last().speech)
+
+        vm.onLanguageUpdated(AppLanguage.ENGLISH_US, "en-voice", supportsHindi = false)
+        vm.onVoicePackDeleted(VoiceInputLanguage.HINDI)
+        advanceUntilIdle()
+        assertEquals("Hindi model deleted.", vm.uiState.value.lastAnnouncement)
+        assertEquals("Hindi model deleted.", emitted.last().speech)
+
+        vm.onVoicePackDeleted(VoiceInputLanguage.ENGLISH)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.downloadedVoicePacks.isEmpty())
+        assertEquals("English model deleted.", vm.uiState.value.lastAnnouncement)
+        assertEquals("English model deleted.", emitted.last().speech)
+
+        collector.cancel()
+    }
 }
 
 

@@ -1,3 +1,2 @@
-Added three customizable sound events in Sound settings for voice moves: Listening start, Listening success, and Listening error.
-Added Listening announcement and Recognised move announcement switches in Announcement settings.
-In Play vs Computer, the computer now waits for your spoken move announcement to finish before playing its reply.
+With Turn announcement off, the app no longer says whose turn it is after a move, in any mode.
+In Voice input settings, a downloaded voice pack now shows Hindi model downloaded or English model downloaded, and tapping it opens a popup with Cancel and Delete model.
