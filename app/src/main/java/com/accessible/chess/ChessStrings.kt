@@ -370,6 +370,20 @@ class SettingsStorage(context: Context) {
         prefs.edit().putInt(KEY_BLACK_STOCKFISH_RATING, StockfishRatings.normalize(rating)).apply()
     }
 
+    fun loadWhiteStockfishRatingEnabled(): Boolean =
+        prefs.getBoolean(KEY_WHITE_STOCKFISH_RATING_ENABLED, true)
+
+    fun saveWhiteStockfishRatingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WHITE_STOCKFISH_RATING_ENABLED, enabled).apply()
+    }
+
+    fun loadBlackStockfishRatingEnabled(): Boolean =
+        prefs.getBoolean(KEY_BLACK_STOCKFISH_RATING_ENABLED, true)
+
+    fun saveBlackStockfishRatingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BLACK_STOCKFISH_RATING_ENABLED, enabled).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
@@ -394,6 +408,8 @@ class SettingsStorage(context: Context) {
         private const val KEY_VS_COMPUTER_STOCKFISH_RATING = "vs_computer_stockfish_rating"
         private const val KEY_WHITE_STOCKFISH_RATING = "white_stockfish_rating"
         private const val KEY_BLACK_STOCKFISH_RATING = "black_stockfish_rating"
+        private const val KEY_WHITE_STOCKFISH_RATING_ENABLED = "white_stockfish_rating_enabled"
+        private const val KEY_BLACK_STOCKFISH_RATING_ENABLED = "black_stockfish_rating_enabled"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }
@@ -524,11 +540,49 @@ object ChessStrings {
         }
     }
 
-    fun demoStarted(level: Int, userSide: PieceColor, lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI ->
-            "Computer vs Computer, Level $level। आपने ${colorName(userSide, lang)} चुना। अब सफ़ेद की चाल है।"
-        else ->
-            "Computer vs Computer, Level $level. You chose ${userSide.label}. White to move."
+    fun demoStarted(
+        level: Int,
+        userSide: PieceColor,
+        lang: AppLanguage,
+        whiteStockfishRating: Int? = null,
+        blackStockfishRating: Int? = null
+    ): String {
+        val detail = when (lang) {
+            AppLanguage.HINDI -> when {
+                whiteStockfishRating != null && blackStockfishRating != null ->
+                    if (whiteStockfishRating == blackStockfishRating) {
+                        "रेटिंग $whiteStockfishRating"
+                    } else {
+                        "सफ़ेद रेटिंग $whiteStockfishRating, काला रेटिंग $blackStockfishRating"
+                    }
+                whiteStockfishRating != null ->
+                    "सफ़ेद रेटिंग $whiteStockfishRating, काला Level $level"
+                blackStockfishRating != null ->
+                    "सफ़ेद Level $level, काला रेटिंग $blackStockfishRating"
+                else ->
+                    "Level $level"
+            }
+            else -> when {
+                whiteStockfishRating != null && blackStockfishRating != null ->
+                    if (whiteStockfishRating == blackStockfishRating) {
+                        "rating $whiteStockfishRating"
+                    } else {
+                        "White rating $whiteStockfishRating, Black rating $blackStockfishRating"
+                    }
+                whiteStockfishRating != null ->
+                    "White rating $whiteStockfishRating, Black Level $level"
+                blackStockfishRating != null ->
+                    "White Level $level, Black rating $blackStockfishRating"
+                else ->
+                    "Level $level"
+            }
+        }
+        return when (lang) {
+            AppLanguage.HINDI ->
+                "Computer vs Computer, $detail। आपने ${colorName(userSide, lang)} चुना। अब सफ़ेद की चाल है।"
+            else ->
+                "Computer vs Computer, $detail. You chose ${userSide.label}. White to move."
+        }
     }
 
     fun patternDemoStarted(pattern: DemoPattern, userSide: PieceColor, turn: PieceColor, lang: AppLanguage): String = when (pattern) {

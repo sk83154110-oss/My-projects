@@ -203,6 +203,8 @@ fun AccessibleChessApp(
     onVsComputerStockfishRatingChange: (Int) -> Unit = {},
     onWhiteStockfishRatingChange: (Int) -> Unit = {},
     onBlackStockfishRatingChange: (Int) -> Unit = {},
+    onToggleWhiteStockfishRating: (Boolean) -> Unit = {},
+    onToggleBlackStockfishRating: (Boolean) -> Unit = {},
     onBackFromEngineSettings: () -> Unit = {},
     onOpenBackgroundMusicSettings: () -> Unit = {},
     onToggleBgMusicEnabled: (Boolean) -> Unit = {},
@@ -324,6 +326,8 @@ fun AccessibleChessApp(
             selectedBlackEngine = uiState.blackEngineChoice,
             whiteStockfishRating = uiState.whiteStockfishRating,
             blackStockfishRating = uiState.blackStockfishRating,
+            whiteStockfishRatingEnabled = uiState.whiteStockfishRatingEnabled,
+            blackStockfishRatingEnabled = uiState.blackStockfishRatingEnabled,
             language = uiState.selectedLanguage,
             onSelectEngine = onSelectDefaultEngine,
             onToggleSeparateEngines = onToggleSeparateEngines,
@@ -331,6 +335,8 @@ fun AccessibleChessApp(
             onSelectBlackEngine = onSelectBlackEngine,
             onWhiteStockfishRatingChange = onWhiteStockfishRatingChange,
             onBlackStockfishRatingChange = onBlackStockfishRatingChange,
+            onToggleWhiteStockfishRating = onToggleWhiteStockfishRating,
+            onToggleBlackStockfishRating = onToggleBlackStockfishRating,
             onBack = onBackFromEngineSettings
         )
         AppScreen.SoundSettings -> SoundSettingsScreen(

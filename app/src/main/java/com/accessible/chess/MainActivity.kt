@@ -69,6 +69,8 @@ class MainActivity : ComponentActivity() {
         val savedVsComputerStockfishRating = settingsStorage.loadVsComputerStockfishRating()
         val savedWhiteStockfishRating = settingsStorage.loadWhiteStockfishRating()
         val savedBlackStockfishRating = settingsStorage.loadBlackStockfishRating()
+        val savedWhiteStockfishRatingEnabled = settingsStorage.loadWhiteStockfishRatingEnabled()
+        val savedBlackStockfishRatingEnabled = settingsStorage.loadBlackStockfishRatingEnabled()
 
         EngineLearning.init(applicationContext)
         StockfishEngine.init(applicationContext)
@@ -97,6 +99,8 @@ class MainActivity : ComponentActivity() {
             vsComputerStockfishRating = savedVsComputerStockfishRating,
             whiteStockfishRating = savedWhiteStockfishRating,
             blackStockfishRating = savedBlackStockfishRating,
+            whiteStockfishRatingEnabled = savedWhiteStockfishRatingEnabled,
+            blackStockfishRatingEnabled = savedBlackStockfishRatingEnabled,
             settingsStorage = settingsStorage
         )
 
@@ -295,6 +299,14 @@ class MainActivity : ComponentActivity() {
                         val normalized = StockfishRatings.normalize(rating)
                         settingsStorage.saveBlackStockfishRating(normalized)
                         viewModel.setBlackStockfishRating(normalized)
+                    },
+                    onToggleWhiteStockfishRating = { enabled ->
+                        settingsStorage.saveWhiteStockfishRatingEnabled(enabled)
+                        viewModel.setWhiteStockfishRatingEnabled(enabled)
+                    },
+                    onToggleBlackStockfishRating = { enabled ->
+                        settingsStorage.saveBlackStockfishRatingEnabled(enabled)
+                        viewModel.setBlackStockfishRatingEnabled(enabled)
                     },
                     onBackFromEngineSettings = viewModel::openSettings,
                     onOpenBackgroundMusicSettings = {

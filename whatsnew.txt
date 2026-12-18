@@ -1,3 +1,3 @@
-The Stockfish name and description now read in English in every language.
-When Stockfish is the computer's engine, turn on Show rating as slider to replace Easy, Medium, and Hard with a rating slider.
-In Computer vs Computer, each Stockfish side in Dual engine mode can use its own rating from 1320 to 3190, set in Chess engine settings.
+Play vs Computer now shows the rating checkbox and slider in Single engine mode too, not only in Dual engine mode.
+In Chess engine settings, each Stockfish side in Dual engine mode has its own checkbox: play with a rating, or play with the level.
+In Chess engine settings, Single engine mode with Stockfish now shows a White rating slider and a Black rating slider for Computer vs Computer.

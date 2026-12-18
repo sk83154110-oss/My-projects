@@ -46,6 +46,8 @@ import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -1923,6 +1925,8 @@ internal fun EngineSettingsScreen(
     selectedBlackEngine: EngineChoice,
     whiteStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
+    whiteStockfishRatingEnabled: Boolean = true,
+    blackStockfishRatingEnabled: Boolean = true,
     language: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectEngine: (EngineChoice) -> Unit,
     onToggleSeparateEngines: (Boolean) -> Unit,
@@ -1930,6 +1934,8 @@ internal fun EngineSettingsScreen(
     onSelectBlackEngine: (EngineChoice) -> Unit,
     onWhiteStockfishRatingChange: (Int) -> Unit = {},
     onBlackStockfishRatingChange: (Int) -> Unit = {},
+    onToggleWhiteStockfishRating: (Boolean) -> Unit = {},
+    onToggleBlackStockfishRating: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -2020,6 +2026,20 @@ internal fun EngineSettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("engine_stockfish_licence")
                         )
+
+                        StockfishRatingSliderCard(
+                            label = "White Stockfish rating",
+                            rating = whiteStockfishRating,
+                            sliderTag = "engine_white_rating_slider",
+                            onRatingChange = onWhiteStockfishRatingChange
+                        )
+
+                        StockfishRatingSliderCard(
+                            label = "Black Stockfish rating",
+                            rating = blackStockfishRating,
+                            sliderTag = "engine_black_rating_slider",
+                            onRatingChange = onBlackStockfishRatingChange
+                        )
                     }
                 } else {
                     AccessibleDropdownSection(
@@ -2041,12 +2061,21 @@ internal fun EngineSettingsScreen(
                     )
 
                     if (selectedWhiteEngine == EngineChoice.STOCKFISH) {
-                        StockfishRatingSliderCard(
-                            label = "White Stockfish rating",
-                            rating = whiteStockfishRating,
-                            sliderTag = "engine_white_rating_slider",
-                            onRatingChange = onWhiteStockfishRatingChange
+                        EngineRatingCheckboxRow(
+                            label = "White plays with rating instead of level",
+                            checked = whiteStockfishRatingEnabled,
+                            tag = "engine_white_rating_toggle",
+                            onCheckedChange = onToggleWhiteStockfishRating
                         )
+
+                        if (whiteStockfishRatingEnabled) {
+                            StockfishRatingSliderCard(
+                                label = "White Stockfish rating",
+                                rating = whiteStockfishRating,
+                                sliderTag = "engine_white_rating_slider",
+                                onRatingChange = onWhiteStockfishRatingChange
+                            )
+                        }
                     }
 
                     Text(
@@ -2089,12 +2118,21 @@ internal fun EngineSettingsScreen(
                     )
 
                     if (selectedBlackEngine == EngineChoice.STOCKFISH) {
-                        StockfishRatingSliderCard(
-                            label = "Black Stockfish rating",
-                            rating = blackStockfishRating,
-                            sliderTag = "engine_black_rating_slider",
-                            onRatingChange = onBlackStockfishRatingChange
+                        EngineRatingCheckboxRow(
+                            label = "Black plays with rating instead of level",
+                            checked = blackStockfishRatingEnabled,
+                            tag = "engine_black_rating_toggle",
+                            onCheckedChange = onToggleBlackStockfishRating
                         )
+
+                        if (blackStockfishRatingEnabled) {
+                            StockfishRatingSliderCard(
+                                label = "Black Stockfish rating",
+                                rating = blackStockfishRating,
+                                sliderTag = "engine_black_rating_slider",
+                                onRatingChange = onBlackStockfishRatingChange
+                            )
+                        }
                     }
 
                     Text(
@@ -2119,6 +2157,59 @@ internal fun EngineSettingsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EngineRatingCheckboxRow(
+    label: String,
+    checked: Boolean,
+    tag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = HighContrastPalette.SurfaceElevated,
+        border = BorderStroke(
+            width = 2.dp,
+            color = if (checked) HighContrastPalette.AccentGold else HighContrastPalette.Border
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .testTag(tag)
+            .toggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = null,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = HighContrastPalette.AccentGold,
+                    checkmarkColor = HighContrastPalette.Background,
+                    uncheckedColor = HighContrastPalette.TextSecondary
+                ),
+                modifier = Modifier.clearAndSetSemantics {}
+            )
+            Text(
+                text = label,
+                color = if (checked) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

@@ -1333,6 +1333,8 @@ class SettingsAccessibilityRobolectricTest {
         assertEquals(1320, fresh.loadVsComputerStockfishRating())
         assertEquals(1320, fresh.loadWhiteStockfishRating())
         assertEquals(1320, fresh.loadBlackStockfishRating())
+        assertTrue(fresh.loadWhiteStockfishRatingEnabled())
+        assertTrue(fresh.loadBlackStockfishRatingEnabled())
 
         // Invalid stored value defaults to 1320.
         prefs.edit()
@@ -1349,12 +1351,16 @@ class SettingsAccessibilityRobolectricTest {
         fresh.saveVsComputerStockfishRating(2100)
         fresh.saveWhiteStockfishRating(1600)
         fresh.saveBlackStockfishRating(3190)
+        fresh.saveWhiteStockfishRatingEnabled(false)
+        fresh.saveBlackStockfishRatingEnabled(false)
 
         val reloaded = SettingsStorage(context)
         assertTrue(reloaded.loadVsComputerRatingSliderEnabled())
         assertEquals(2100, reloaded.loadVsComputerStockfishRating())
         assertEquals(1600, reloaded.loadWhiteStockfishRating())
         assertEquals(3190, reloaded.loadBlackStockfishRating())
+        assertFalse(reloaded.loadWhiteStockfishRatingEnabled())
+        assertFalse(reloaded.loadBlackStockfishRatingEnabled())
 
         // UCI config: <= 1600 uses 400ms, > 1600 uses 800ms.
         val cfg1320 = StockfishMoveEngine.ratingUciConfig(1320)
@@ -1393,11 +1399,13 @@ class SettingsAccessibilityRobolectricTest {
         var stockfishRating by mutableIntStateOf(StockfishRatings.DEFAULT_RATING)
 
         composeRule.setContent {
-            val opponent = if (separateEngines) {
-                if (humanColor == PieceColor.WHITE) blackEngine else whiteEngine
-            } else {
-                defaultEngine
-            }
+            val opponent = ChessUiState(
+                defaultEngine = defaultEngine,
+                separateEnginesEnabled = separateEngines,
+                whiteEngineChoice = whiteEngine,
+                blackEngineChoice = blackEngine,
+                setupHumanColor = humanColor
+            ).effectiveVsComputerEngine(humanColor)
             VsComputerSetupScreen(
                 selectedColor = humanColor,
                 selectedDifficulty = difficulty,
@@ -1516,12 +1524,14 @@ class SettingsAccessibilityRobolectricTest {
 
     @Test
     fun engineSettingsScreenShowsDualModeWhiteAndBlackStockfishRatingSlidersCleanly() {
-        var defaultEngine by mutableStateOf(EngineChoice.STOCKFISH)
-        var separateEngines by mutableStateOf(false)
+        var defaultEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var separateEngines by mutableStateOf(true)
         var whiteEngine by mutableStateOf(EngineChoice.STOCKFISH)
-        var blackEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var blackEngine by mutableStateOf(EngineChoice.STOCKFISH)
         var whiteRating by mutableIntStateOf(1320)
         var blackRating by mutableIntStateOf(1320)
+        var whiteRatingEnabled by mutableStateOf(true)
+        var blackRatingEnabled by mutableStateOf(true)
 
         composeRule.setContent {
             EngineSettingsScreen(
@@ -1531,6 +1541,8 @@ class SettingsAccessibilityRobolectricTest {
                 selectedBlackEngine = blackEngine,
                 whiteStockfishRating = whiteRating,
                 blackStockfishRating = blackRating,
+                whiteStockfishRatingEnabled = whiteRatingEnabled,
+                blackStockfishRatingEnabled = blackRatingEnabled,
                 language = AppLanguage.HINDI,
                 onSelectEngine = { defaultEngine = it },
                 onToggleSeparateEngines = { separateEngines = it },
@@ -1538,57 +1550,169 @@ class SettingsAccessibilityRobolectricTest {
                 onSelectBlackEngine = { blackEngine = it },
                 onWhiteStockfishRatingChange = { whiteRating = it },
                 onBlackStockfishRatingChange = { blackRating = it },
+                onToggleWhiteStockfishRating = { whiteRatingEnabled = it },
+                onToggleBlackStockfishRating = { blackRatingEnabled = it },
                 onBack = {}
             )
         }
         composeRule.waitForIdle()
 
-        // Single mode Stockfish: no rating sliders shown.
-        composeRule.onNodeWithTag("engine_white_rating_slider").assertDoesNotExist()
-        composeRule.onNodeWithTag("engine_black_rating_slider").assertDoesNotExist()
+        // 1. Dual engine with both Stockfish: both checkboxes exist, are ticked by default, and expose exact semantics.
+        val whiteToggle = composeRule.onNodeWithTag("engine_white_rating_toggle")
+        val blackToggle = composeRule.onNodeWithTag("engine_black_rating_toggle")
+        whiteToggle.performScrollTo().assertIsDisplayed().assertIsOn()
+        blackToggle.performScrollTo().assertIsDisplayed().assertIsOn()
 
-        // Switch to Dual engine mode: White = Stockfish -> White slider appears after White dropdown; Black = Classic -> no Black slider.
-        separateEngines = true
-        composeRule.waitForIdle()
+        val whiteToggleSem = whiteToggle.fetchSemanticsNode()
+        assertEquals(Role.Checkbox, whiteToggleSem.config.getOrNull(SemanticsProperties.Role))
+        assertNull(whiteToggleSem.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertEquals(
+            listOf("White plays with rating instead of level"),
+            whiteToggleSem.config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
+        val blackToggleSem = blackToggle.fetchSemanticsNode()
+        assertEquals(Role.Checkbox, blackToggleSem.config.getOrNull(SemanticsProperties.Role))
+        assertNull(blackToggleSem.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertEquals(
+            listOf("Black plays with rating instead of level"),
+            blackToggleSem.config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+
         val whiteSlider = composeRule.onNodeWithTag("engine_white_rating_slider")
+        val blackSlider = composeRule.onNodeWithTag("engine_black_rating_slider")
         whiteSlider.performScrollTo().assertIsDisplayed()
         whiteSlider.assertContentDescriptionEquals("White Stockfish rating")
         assertEquals("1320", whiteSlider.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
-        composeRule.onNodeWithTag("engine_black_rating_slider").assertDoesNotExist()
+        blackSlider.performScrollTo().assertIsDisplayed()
+        blackSlider.assertContentDescriptionEquals("Black Stockfish rating")
+        assertEquals("1320", blackSlider.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
 
-        val stopsWhiteOnly = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
-        val wDropIdx = stopsWhiteOnly.indexOf("engine_white_dropdown")
-        val wSliderIdx = stopsWhiteOnly.indexOf("engine_white_rating_slider")
-        val wDescIdx = stopsWhiteOnly.indexOf("engine_white_description")
-        val wLicIdx = stopsWhiteOnly.indexOf("engine_white_stockfish_licence")
+        val dualStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val wDropIdx = dualStops.indexOf("engine_white_dropdown")
+        val wToggleIdx = dualStops.indexOf("engine_white_rating_toggle")
+        val wSliderIdx = dualStops.indexOf("engine_white_rating_slider")
+        val wDescIdx = dualStops.indexOf("engine_white_description")
+        val wLicIdx = dualStops.indexOf("engine_white_stockfish_licence")
+        val bDropIdx = dualStops.indexOf("engine_black_dropdown")
+        val bToggleIdx = dualStops.indexOf("engine_black_rating_toggle")
+        val bSliderIdx = dualStops.indexOf("engine_black_rating_slider")
+        val bDescIdx = dualStops.indexOf("engine_black_description")
+        val bLicIdx = dualStops.indexOf("engine_black_stockfish_licence")
         assertTrue(
-            "White Stockfish rating must follow White dropdown and precede White description: $stopsWhiteOnly",
-            wDropIdx >= 0 && wSliderIdx == wDropIdx + 1 && wDescIdx == wSliderIdx + 1 && wLicIdx == wDescIdx + 1
+            "Dual Stockfish focus order must match dropdown -> toggle -> slider -> description -> licence: $dualStops",
+            wDropIdx >= 0 && wToggleIdx == wDropIdx + 1 && wSliderIdx == wToggleIdx + 1 &&
+                wDescIdx == wSliderIdx + 1 && wLicIdx == wDescIdx + 1 &&
+                bDropIdx > wLicIdx && bToggleIdx == bDropIdx + 1 && bSliderIdx == bToggleIdx + 1 &&
+                bDescIdx == bSliderIdx + 1 && bLicIdx == bDescIdx + 1
         )
 
-        // Adjust White rating slider to stop 3 (1600) and enable Stockfish for Black too.
-        whiteSlider.performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
+        // 2. When Black is Classic, Black has no checkbox or slider while White keeps both.
+        blackEngine = EngineChoice.CLASSIC
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_rating_toggle").assertIsDisplayed()
+        composeRule.onNodeWithTag("engine_white_rating_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("engine_black_rating_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_rating_slider").assertDoesNotExist()
+
+        // 3. Adjust White rating (1600), set Black back to Stockfish, adjust Black rating (2200).
+        whiteSlider.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
         blackEngine = EngineChoice.STOCKFISH
         composeRule.waitForIdle()
         assertEquals(1600, whiteRating)
 
-        val blackSlider = composeRule.onNodeWithTag("engine_black_rating_slider")
-        blackSlider.performScrollTo().assertIsDisplayed()
-        blackSlider.assertContentDescriptionEquals("Black Stockfish rating")
-        assertEquals("1320", blackSlider.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
-        blackSlider.performSemanticsAction(SemanticsActions.SetProgress) { it(9f) }
+        blackSlider.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(9f) }
         composeRule.waitForIdle()
         assertEquals(2200, blackRating)
         assertEquals(1600, whiteRating)
 
-        val stopsBoth = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
-        val bDropIdx = stopsBoth.indexOf("engine_black_dropdown")
-        val bSliderIdx = stopsBoth.indexOf("engine_black_rating_slider")
-        val bDescIdx = stopsBoth.indexOf("engine_black_description")
+        // 4. Unticking White hides White slider while keeping stored rating intact; re-ticking restores it.
+        whiteToggle.performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(whiteRatingEnabled)
+        whiteToggle.assertIsOff()
+        composeRule.onNodeWithTag("engine_white_rating_slider").assertDoesNotExist()
+        assertEquals("Stored White rating must survive unticking", 1600, whiteRating)
+
+        whiteToggle.performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(whiteRatingEnabled)
+        whiteToggle.assertIsOn()
+        val restoredWhiteSlider = composeRule.onNodeWithTag("engine_white_rating_slider")
+        restoredWhiteSlider.performScrollTo().assertIsDisplayed()
+        assertEquals("1600", restoredWhiteSlider.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    fun engineSettingsScreenSingleModeWithStockfishShowsBothRatingSlidersWithoutCheckboxes() {
+        var defaultEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var whiteRating by mutableIntStateOf(1320)
+        var blackRating by mutableIntStateOf(1320)
+
+        composeRule.setContent {
+            EngineSettingsScreen(
+                selectedEngine = defaultEngine,
+                separateEnginesEnabled = false,
+                selectedWhiteEngine = EngineChoice.CLASSIC,
+                selectedBlackEngine = EngineChoice.CLASSIC,
+                whiteStockfishRating = whiteRating,
+                blackStockfishRating = blackRating,
+                language = AppLanguage.ENGLISH_US,
+                onSelectEngine = { defaultEngine = it },
+                onToggleSeparateEngines = {},
+                onSelectWhiteEngine = {},
+                onSelectBlackEngine = {},
+                onWhiteStockfishRatingChange = { whiteRating = it },
+                onBlackStockfishRatingChange = { blackRating = it },
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Classic: no sliders and no checkboxes.
+        composeRule.onNodeWithTag("engine_white_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_white_rating_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_rating_toggle").assertDoesNotExist()
+
+        // Strong: still no sliders and no checkboxes.
+        defaultEngine = EngineChoice.STRONG
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_white_rating_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_rating_toggle").assertDoesNotExist()
+
+        // Stockfish in Single engine mode: White and Black rating sliders appear directly after licence, with no checkboxes.
+        defaultEngine = EngineChoice.STOCKFISH
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_rating_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_rating_toggle").assertDoesNotExist()
+
+        val whiteSlider = composeRule.onNodeWithTag("engine_white_rating_slider")
+        val blackSlider = composeRule.onNodeWithTag("engine_black_rating_slider")
+        whiteSlider.performScrollTo().assertIsDisplayed()
+        whiteSlider.assertContentDescriptionEquals("White Stockfish rating")
+        blackSlider.performScrollTo().assertIsDisplayed()
+        blackSlider.assertContentDescriptionEquals("Black Stockfish rating")
+
+        val singleStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val dropIdx = singleStops.indexOf("engine_default_dropdown")
+        val descIdx = singleStops.indexOf("engine_single_description")
+        val licIdx = singleStops.indexOf("engine_stockfish_licence")
+        val whiteIdx = singleStops.indexOf("engine_white_rating_slider")
+        val blackIdx = singleStops.indexOf("engine_black_rating_slider")
         assertTrue(
-            "Black Stockfish rating must follow Black dropdown and precede Black description: $stopsBoth",
-            bDropIdx >= 0 && bSliderIdx == bDropIdx + 1 && bDescIdx == bSliderIdx + 1
+            "Single Stockfish focus order must be dropdown -> description -> licence -> white slider -> black slider: $singleStops",
+            dropIdx >= 0 && descIdx == dropIdx + 1 && licIdx == descIdx + 1 &&
+                whiteIdx == licIdx + 1 && blackIdx == whiteIdx + 1
         )
+
+        whiteSlider.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
+        blackSlider.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(10f) }
+        composeRule.waitForIdle()
+        assertEquals(1700, whiteRating)
+        assertEquals(2300, blackRating)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1709,7 +1833,8 @@ class SettingsAccessibilityRobolectricTest {
             assertTrue(presetCmds.contains("setoption name UCI_Elo value 1400"))
             assertTrue(presetCmds.contains("go movetime 300"))
 
-            // 4. Dual-engine Computer vs Computer demo uses White 1500 (400ms) & Black 2500 (800ms), preserved across pause/resume.
+            // 4. Dual-engine Computer vs Computer demo uses White 1500 (400ms) & Black 2500 (800ms), preserved across pause/resume,
+            //    and speaks ratings instead of Level 4.
             recordedCommands.clear()
             moveLinesQueue.clear()
             moveLinesQueue.addLast("e2e4")
@@ -1718,9 +1843,13 @@ class SettingsAccessibilityRobolectricTest {
             vm.setSeparateEnginesEnabled(true)
             vm.selectWhiteEngine(EngineChoice.STOCKFISH)
             vm.selectBlackEngine(EngineChoice.STOCKFISH)
+            vm.setWhiteStockfishRatingEnabled(true)
+            vm.setBlackStockfishRatingEnabled(true)
             vm.setWhiteStockfishRating(1500)
             vm.setBlackStockfishRating(2500)
             vm.startComputerDemo(level = 4, userSide = PieceColor.WHITE)
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("White rating 1500, Black rating 2500"))
+            assertFalse(vm.uiState.value.lastAnnouncement.contains("Level 4"))
             advanceTimeBy(130L) // runs White move 1 and Black move 2
 
             assertTrue("Expected at least 2 demo moves: $recordedCommands", recordedCommands.size >= 2)
@@ -1739,25 +1868,71 @@ class SettingsAccessibilityRobolectricTest {
             assertTrue(recordedCommands.size > countBeforeResume)
             vm.stopDemo()
 
-            // 5. Single-engine Computer vs Computer demo uses demoUciConfig(level=3 -> Skill Level 4, limit false, 400ms).
+            // 5. Single-engine Stockfish demo at level 3 uses stored White (1700) and Black (2300) ratings,
+            //    and speaks ratings instead of Level 3.
             recordedCommands.clear()
             moveLinesQueue.clear()
             moveLinesQueue.addLast("c2c4")
+            moveLinesQueue.addLast("e7e5")
             vm.setSeparateEnginesEnabled(false)
             vm.selectDefaultEngine(EngineChoice.STOCKFISH)
+            vm.setWhiteStockfishRating(1700)
+            vm.setBlackStockfishRating(2300)
             vm.startComputerDemo(level = 3, userSide = PieceColor.WHITE)
-            advanceTimeBy(65L)
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("White rating 1700, Black rating 2300"))
+            assertFalse(vm.uiState.value.lastAnnouncement.contains("Level 3"))
+            advanceTimeBy(130L)
             vm.stopDemo()
-            assertTrue(recordedCommands.isNotEmpty())
-            assertTrue(recordedCommands[0].contains("setoption name UCI_LimitStrength value false"))
-            assertTrue(recordedCommands[0].contains("setoption name Skill Level value 4"))
-            assertTrue(recordedCommands[0].contains("go movetime 400"))
+            assertTrue("Expected at least 2 single-Stockfish demo moves: $recordedCommands", recordedCommands.size >= 2)
+            assertTrue(recordedCommands[0].contains("setoption name UCI_LimitStrength value true"))
+            assertTrue(recordedCommands[0].contains("setoption name UCI_Elo value 1700"))
+            assertTrue(recordedCommands[0].contains("go movetime 800"))
+            assertTrue(recordedCommands[1].contains("setoption name UCI_LimitStrength value true"))
+            assertTrue(recordedCommands[1].contains("setoption name UCI_Elo value 2300"))
+            assertTrue(recordedCommands[1].contains("go movetime 800"))
+
+            // 5b. Single-engine Classic demo at level 3 keeps level behavior and speaks Level 3.
+            recordedCommands.clear()
+            vm.setSeparateEnginesEnabled(false)
+            vm.selectDefaultEngine(EngineChoice.CLASSIC)
+            vm.startComputerDemo(level = 3, userSide = PieceColor.WHITE)
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("Level 3"))
+            advanceTimeBy(70L)
+            vm.stopDemo()
+            assertEquals("Classic single-engine demo must not call Stockfish UCI", 0, recordedCommands.size)
+
+            // 5c. Dual-engine White Stockfish (ticked, 1900) vs Black Stockfish (unticked, level 4):
+            //     White uses rating 1900, Black uses demoUciConfig(4), and announcement speaks "White rating 1900, Black Level 4".
+            recordedCommands.clear()
+            moveLinesQueue.clear()
+            moveLinesQueue.addLast("e2e4")
+            moveLinesQueue.addLast("c7c5")
+            vm.setSeparateEnginesEnabled(true)
+            vm.selectWhiteEngine(EngineChoice.STOCKFISH)
+            vm.selectBlackEngine(EngineChoice.STOCKFISH)
+            vm.setWhiteStockfishRatingEnabled(true)
+            vm.setBlackStockfishRatingEnabled(false)
+            vm.setWhiteStockfishRating(1900)
+            vm.setBlackStockfishRating(2800)
+            vm.startComputerDemo(level = 4, userSide = PieceColor.WHITE)
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("White rating 1900, Black Level 4"))
+            advanceTimeBy(130L)
+            vm.stopDemo()
+            assertTrue("Expected at least 2 mixed-mode Stockfish demo moves: $recordedCommands", recordedCommands.size >= 2)
+            assertTrue(recordedCommands[0].contains("setoption name UCI_LimitStrength value true"))
+            assertTrue(recordedCommands[0].contains("setoption name UCI_Elo value 1900"))
+            assertTrue(recordedCommands[0].contains("go movetime 800"))
+            val expectedBlackLevel4 = StockfishMoveEngine.demoUciConfig(4)
+            assertTrue(expectedBlackLevel4.first.all { it in recordedCommands[1] })
+            assertTrue(recordedCommands[1].contains("go movetime ${expectedBlackLevel4.second}"))
 
             // 6. Scripted ending demo does not call Stockfish rating options.
             recordedCommands.clear()
             vm.setSeparateEnginesEnabled(true)
             vm.selectWhiteEngine(EngineChoice.STOCKFISH)
             vm.selectBlackEngine(EngineChoice.STOCKFISH)
+            vm.setWhiteStockfishRatingEnabled(true)
+            vm.setBlackStockfishRatingEnabled(true)
             vm.startPatternDemo(DemoPattern.CHECKMATE, userSide = PieceColor.WHITE, level = 5)
             advanceTimeBy(70L)
             vm.stopDemo()

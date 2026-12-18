@@ -101,6 +101,8 @@ data class ChessUiState(
     val vsComputerStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     val whiteStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     val blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
+    val whiteStockfishRatingEnabled: Boolean = true,
+    val blackStockfishRatingEnabled: Boolean = true,
     val selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     val selectedEnginePackage: String? = null,
     val availableEngines: List<TtsEngineOption> = emptyList(),
@@ -371,6 +373,8 @@ class ChessViewModel @JvmOverloads constructor(
         vsComputerStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
         whiteStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
         blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
+        whiteStockfishRatingEnabled: Boolean = true,
+        blackStockfishRatingEnabled: Boolean = true,
         settingsStorage: SettingsStorage? = this.settingsStorage
     ) {
         this.settingsStorage = settingsStorage
@@ -408,6 +412,8 @@ class ChessViewModel @JvmOverloads constructor(
                 vsComputerStockfishRating = StockfishRatings.normalize(vsComputerStockfishRating),
                 whiteStockfishRating = StockfishRatings.normalize(whiteStockfishRating),
                 blackStockfishRating = StockfishRatings.normalize(blackStockfishRating),
+                whiteStockfishRatingEnabled = whiteStockfishRatingEnabled,
+                blackStockfishRatingEnabled = blackStockfishRatingEnabled,
                 soundChoices = normalizedChoices,
                 soundEnabled = normalizedEnabled,
                 customSounds = normalizedCustom,
@@ -540,6 +546,16 @@ class ChessViewModel @JvmOverloads constructor(
         val normalized = StockfishRatings.normalize(rating)
         _uiState.update { it.copy(blackStockfishRating = normalized) }
         settingsStorage?.saveBlackStockfishRating(normalized)
+    }
+
+    fun setWhiteStockfishRatingEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(whiteStockfishRatingEnabled = enabled) }
+        settingsStorage?.saveWhiteStockfishRatingEnabled(enabled)
+    }
+
+    fun setBlackStockfishRatingEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(blackStockfishRatingEnabled = enabled) }
+        settingsStorage?.saveBlackStockfishRatingEnabled(enabled)
     }
 
     fun effectiveWhiteEngine(): EngineChoice = with(_uiState.value) {
@@ -1269,12 +1285,16 @@ class ChessViewModel @JvmOverloads constructor(
         val clampedLevel = level.coerceIn(1, 10)
         val whiteEngine = effectiveWhiteEngine()
         val blackEngine = effectiveBlackEngine()
-        val whiteRating = if (cur.separateEnginesEnabled && whiteEngine == EngineChoice.STOCKFISH) {
+        val whiteRating = if (whiteEngine == EngineChoice.STOCKFISH &&
+            (!cur.separateEnginesEnabled || cur.whiteStockfishRatingEnabled)
+        ) {
             StockfishRatings.normalize(cur.whiteStockfishRating)
         } else {
             null
         }
-        val blackRating = if (cur.separateEnginesEnabled && blackEngine == EngineChoice.STOCKFISH) {
+        val blackRating = if (blackEngine == EngineChoice.STOCKFISH &&
+            (!cur.separateEnginesEnabled || cur.blackStockfishRatingEnabled)
+        ) {
             StockfishRatings.normalize(cur.blackStockfishRating)
         } else {
             null
@@ -1283,7 +1303,13 @@ class ChessViewModel @JvmOverloads constructor(
         demoPositionCounts.clear()
         demoPositionCounts[initial.positionKey()] = 1
 
-        val message = ChessStrings.demoStarted(clampedLevel, userSide, lang)
+        val message = ChessStrings.demoStarted(
+            level = clampedLevel,
+            userSide = userSide,
+            lang = lang,
+            whiteStockfishRating = whiteRating,
+            blackStockfishRating = blackRating
+        )
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
@@ -1340,9 +1366,24 @@ class ChessViewModel @JvmOverloads constructor(
     ) {
         cancelEngineJob()
         EngineLearning.beginNewGame()
+        val cur = _uiState.value
         val clampedLevel = level.coerceIn(1, 10)
         val whiteEngine = effectiveWhiteEngine()
         val blackEngine = effectiveBlackEngine()
+        val whiteRating = if (whiteEngine == EngineChoice.STOCKFISH &&
+            (!cur.separateEnginesEnabled || cur.whiteStockfishRatingEnabled)
+        ) {
+            StockfishRatings.normalize(cur.whiteStockfishRating)
+        } else {
+            null
+        }
+        val blackRating = if (blackEngine == EngineChoice.STOCKFISH &&
+            (!cur.separateEnginesEnabled || cur.blackStockfishRatingEnabled)
+        ) {
+            StockfishRatings.normalize(cur.blackStockfishRating)
+        } else {
+            null
+        }
         val epPlan = if (pattern == DemoPattern.EN_PASSANT) {
             ChessDemoPositions.enPassantDemoPlan(userSide)
         } else {
@@ -1364,7 +1405,9 @@ class ChessViewModel @JvmOverloads constructor(
                     userSide = userSide,
                     pattern = pattern,
                     whiteEngine = whiteEngine,
-                    blackEngine = blackEngine
+                    blackEngine = blackEngine,
+                    whiteStockfishRating = whiteRating,
+                    blackStockfishRating = blackRating
                 ),
                 setupDemoLevel = clampedLevel,
                 setupDemoSide = userSide,
@@ -1390,7 +1433,9 @@ class ChessViewModel @JvmOverloads constructor(
             userSide = userSide,
             pattern = pattern,
             whiteEngine = whiteEngine,
-            blackEngine = blackEngine
+            blackEngine = blackEngine,
+            whiteStockfishRating = whiteRating,
+            blackStockfishRating = blackRating
         )
     }
 
