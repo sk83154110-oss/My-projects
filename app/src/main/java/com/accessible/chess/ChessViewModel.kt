@@ -53,7 +53,8 @@ sealed interface GameMode {
         val humanColor: PieceColor,
         val difficulty: AiDifficulty,
         val engine: EngineChoice = EngineChoice.CLASSIC,
-        val stockfishRating: Int? = null
+        val stockfishRating: Int? = null,
+        val maiaRating: Int? = null
     ) : GameMode
     data class Demo(
         val level: Int = 5,
@@ -62,7 +63,9 @@ sealed interface GameMode {
         val whiteEngine: EngineChoice = EngineChoice.CLASSIC,
         val blackEngine: EngineChoice = EngineChoice.CLASSIC,
         val whiteStockfishRating: Int? = null,
-        val blackStockfishRating: Int? = null
+        val blackStockfishRating: Int? = null,
+        val whiteMaiaRating: Int? = null,
+        val blackMaiaRating: Int? = null
     ) : GameMode
     data object Puzzles : GameMode
 }
@@ -112,6 +115,9 @@ data class ChessUiState(
     val blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     val whiteStockfishRatingEnabled: Boolean = true,
     val blackStockfishRatingEnabled: Boolean = true,
+    val vsComputerMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
+    val whiteMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
+    val blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     val selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     val selectedEnginePackage: String? = null,
     val availableEngines: List<TtsEngineOption> = emptyList(),
@@ -184,6 +190,13 @@ data class ChessUiState(
     fun effectiveVsComputerStockfishRating(humanColor: PieceColor = setupHumanColor): Int? =
         if (effectiveVsComputerEngine(humanColor) == EngineChoice.STOCKFISH && vsComputerUseRatingSlider) {
             StockfishRatings.normalize(vsComputerStockfishRating)
+        } else {
+            null
+        }
+
+    fun effectiveVsComputerMaiaRating(humanColor: PieceColor = setupHumanColor): Int? =
+        if (effectiveVsComputerEngine(humanColor) == EngineChoice.MAIA) {
+            MaiaRatings.normalize(vsComputerMaiaRating)
         } else {
             null
         }
@@ -417,6 +430,9 @@ class ChessViewModel @JvmOverloads constructor(
         blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
         whiteStockfishRatingEnabled: Boolean = true,
         blackStockfishRatingEnabled: Boolean = true,
+        vsComputerMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
+        whiteMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
+        blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
         voiceInputLanguage: VoiceInputLanguage = VoiceInputLanguage.HINDI,
         hasMicPermission: Boolean = false,
         downloadedVoicePacks: Set<VoiceInputLanguage> = emptySet(),
@@ -461,6 +477,9 @@ class ChessViewModel @JvmOverloads constructor(
                 blackStockfishRating = StockfishRatings.normalize(blackStockfishRating),
                 whiteStockfishRatingEnabled = whiteStockfishRatingEnabled,
                 blackStockfishRatingEnabled = blackStockfishRatingEnabled,
+                vsComputerMaiaRating = MaiaRatings.normalize(vsComputerMaiaRating),
+                whiteMaiaRating = MaiaRatings.normalize(whiteMaiaRating),
+                blackMaiaRating = MaiaRatings.normalize(blackMaiaRating),
                 soundChoices = normalizedChoices,
                 soundEnabled = normalizedEnabled,
                 customSounds = normalizedCustom,
@@ -615,6 +634,24 @@ class ChessViewModel @JvmOverloads constructor(
     fun setBlackStockfishRatingEnabled(enabled: Boolean) {
         _uiState.update { it.copy(blackStockfishRatingEnabled = enabled) }
         settingsStorage?.saveBlackStockfishRatingEnabled(enabled)
+    }
+
+    fun setVsComputerMaiaRating(rating: Int) {
+        val normalized = MaiaRatings.normalize(rating)
+        _uiState.update { it.copy(vsComputerMaiaRating = normalized) }
+        settingsStorage?.saveVsComputerMaiaRating(normalized)
+    }
+
+    fun setWhiteMaiaRating(rating: Int) {
+        val normalized = MaiaRatings.normalize(rating)
+        _uiState.update { it.copy(whiteMaiaRating = normalized) }
+        settingsStorage?.saveWhiteMaiaRating(normalized)
+    }
+
+    fun setBlackMaiaRating(rating: Int) {
+        val normalized = MaiaRatings.normalize(rating)
+        _uiState.update { it.copy(blackMaiaRating = normalized) }
+        settingsStorage?.saveBlackMaiaRating(normalized)
     }
 
     fun effectiveWhiteEngine(): EngineChoice = with(_uiState.value) {
@@ -1347,7 +1384,9 @@ class ChessViewModel @JvmOverloads constructor(
                 whiteEngine = demoMode.whiteEngine,
                 blackEngine = demoMode.blackEngine,
                 whiteStockfishRating = demoMode.whiteStockfishRating,
-                blackStockfishRating = demoMode.blackStockfishRating
+                blackStockfishRating = demoMode.blackStockfishRating,
+                whiteMaiaRating = demoMode.whiteMaiaRating,
+                blackMaiaRating = demoMode.blackMaiaRating
             )
         }
     }
@@ -1519,12 +1558,13 @@ class ChessViewModel @JvmOverloads constructor(
         val current = _uiState.value
         val opponentEngine = current.effectiveVsComputerEngine(humanColor)
         val appliedRating = current.effectiveVsComputerStockfishRating(humanColor)
+        val appliedMaiaRating = current.effectiveVsComputerMaiaRating(humanColor)
         val initial = ChessEngine.initialState()
         val message = ChessStrings.vsComputerStart(
             humanColor = humanColor,
             difficulty = difficulty,
             lang = lang,
-            includeDifficulty = (appliedRating == null),
+            includeDifficulty = (appliedRating == null && appliedMaiaRating == null),
             announceTurn = current.turnAnnouncementEnabled
         )
         _uiState.update {
@@ -1534,7 +1574,8 @@ class ChessViewModel @JvmOverloads constructor(
                     humanColor = humanColor,
                     difficulty = difficulty,
                     engine = opponentEngine,
-                    stockfishRating = appliedRating
+                    stockfishRating = appliedRating,
+                    maiaRating = appliedMaiaRating
                 ),
                 setupHumanColor = humanColor,
                 setupDifficulty = difficulty,
@@ -1593,6 +1634,16 @@ class ChessViewModel @JvmOverloads constructor(
         } else {
             null
         }
+        val whiteMaiaRating = if (whiteEngine == EngineChoice.MAIA) {
+            MaiaRatings.normalize(cur.whiteMaiaRating)
+        } else {
+            null
+        }
+        val blackMaiaRating = if (blackEngine == EngineChoice.MAIA) {
+            MaiaRatings.normalize(cur.blackMaiaRating)
+        } else {
+            null
+        }
         val initial = ChessEngine.initialState()
         demoPositionCounts.clear()
         demoPositionCounts[initial.positionKey()] = 1
@@ -1601,8 +1652,8 @@ class ChessViewModel @JvmOverloads constructor(
             level = clampedLevel,
             userSide = userSide,
             lang = lang,
-            whiteStockfishRating = whiteRating,
-            blackStockfishRating = blackRating,
+            whiteStockfishRating = whiteRating ?: whiteMaiaRating,
+            blackStockfishRating = blackRating ?: blackMaiaRating,
             announceTurn = cur.turnAnnouncementEnabled
         )
         _uiState.update {
@@ -1615,7 +1666,9 @@ class ChessViewModel @JvmOverloads constructor(
                     whiteEngine = whiteEngine,
                     blackEngine = blackEngine,
                     whiteStockfishRating = whiteRating,
-                    blackStockfishRating = blackRating
+                    blackStockfishRating = blackRating,
+                    whiteMaiaRating = whiteMaiaRating,
+                    blackMaiaRating = blackMaiaRating
                 ),
                 setupDemoLevel = clampedLevel,
                 setupDemoSide = userSide,
@@ -1649,7 +1702,9 @@ class ChessViewModel @JvmOverloads constructor(
             whiteEngine = whiteEngine,
             blackEngine = blackEngine,
             whiteStockfishRating = whiteRating,
-            blackStockfishRating = blackRating
+            blackStockfishRating = blackRating,
+            whiteMaiaRating = whiteMaiaRating,
+            blackMaiaRating = blackMaiaRating
         )
     }
 
@@ -1682,6 +1737,16 @@ class ChessViewModel @JvmOverloads constructor(
         } else {
             null
         }
+        val whiteMaiaRating = if (whiteEngine == EngineChoice.MAIA) {
+            MaiaRatings.normalize(cur.whiteMaiaRating)
+        } else {
+            null
+        }
+        val blackMaiaRating = if (blackEngine == EngineChoice.MAIA) {
+            MaiaRatings.normalize(cur.blackMaiaRating)
+        } else {
+            null
+        }
         val epPlan = if (pattern == DemoPattern.EN_PASSANT) {
             ChessDemoPositions.enPassantDemoPlan(userSide)
         } else {
@@ -1711,7 +1776,9 @@ class ChessViewModel @JvmOverloads constructor(
                     whiteEngine = whiteEngine,
                     blackEngine = blackEngine,
                     whiteStockfishRating = whiteRating,
-                    blackStockfishRating = blackRating
+                    blackStockfishRating = blackRating,
+                    whiteMaiaRating = whiteMaiaRating,
+                    blackMaiaRating = blackMaiaRating
                 ),
                 setupDemoLevel = clampedLevel,
                 setupDemoSide = userSide,
@@ -1739,7 +1806,9 @@ class ChessViewModel @JvmOverloads constructor(
             whiteEngine = whiteEngine,
             blackEngine = blackEngine,
             whiteStockfishRating = whiteRating,
-            blackStockfishRating = blackRating
+            blackStockfishRating = blackRating,
+            whiteMaiaRating = whiteMaiaRating,
+            blackMaiaRating = blackMaiaRating
         )
     }
 
@@ -1801,7 +1870,9 @@ class ChessViewModel @JvmOverloads constructor(
             whiteEngine = demoMode.whiteEngine,
             blackEngine = demoMode.blackEngine,
             whiteStockfishRating = demoMode.whiteStockfishRating,
-            blackStockfishRating = demoMode.blackStockfishRating
+            blackStockfishRating = demoMode.blackStockfishRating,
+            whiteMaiaRating = demoMode.whiteMaiaRating,
+            blackMaiaRating = demoMode.blackMaiaRating
         )
     }
 
@@ -2755,7 +2826,10 @@ class ChessViewModel @JvmOverloads constructor(
                     is MaiaMoveEngine -> engine.chooseMoveVsComputerWithFallback(
                         state = snapshot.gameState,
                         difficulty = difficulty,
-                        recentPositionKeys = recentPositionKeys
+                        recentPositionKeys = recentPositionKeys,
+                        maiaRating = vsMode?.maiaRating
+                            ?: snapshot.effectiveVsComputerMaiaRating(snapshot.setupHumanColor)
+                            ?: MaiaRatings.DEFAULT_RATING
                     )
                     else -> EngineMoveSelection(
                         move = engine.chooseMoveVsComputer(
@@ -2799,7 +2873,9 @@ class ChessViewModel @JvmOverloads constructor(
         whiteEngine: EngineChoice = EngineChoice.CLASSIC,
         blackEngine: EngineChoice = EngineChoice.CLASSIC,
         whiteStockfishRating: Int? = null,
-        blackStockfishRating: Int? = null
+        blackStockfishRating: Int? = null,
+        whiteMaiaRating: Int? = null,
+        blackMaiaRating: Int? = null
     ) {
         val stepDelayMs = demoMoveIntervalOverrideMs ?: ChessAi.demoMoveDelayMsForLevel(level)
         val firstDelayMs = demoMoveIntervalOverrideMs ?: (stepDelayMs * 0.65).toLong().coerceAtLeast(1200L)
@@ -2883,10 +2959,16 @@ class ChessViewModel @JvmOverloads constructor(
                                 result.move
                             }
                             is MaiaMoveEngine -> {
+                                val sideMaiaRating = if (activeTurn == PieceColor.WHITE) {
+                                    whiteMaiaRating
+                                } else {
+                                    blackMaiaRating
+                                }
                                 val result = engine.chooseMoveForDemoWithFallback(
                                     state = snapshot.gameState,
                                     level = level,
-                                    recentPositionKeys = demoPositionCounts.toMap()
+                                    recentPositionKeys = demoPositionCounts.toMap(),
+                                    maiaRating = sideMaiaRating ?: MaiaRatings.DEFAULT_RATING
                                 )
                                 maiaFallbackUsedForMove = result.usedMaiaFallback
                                 result.move

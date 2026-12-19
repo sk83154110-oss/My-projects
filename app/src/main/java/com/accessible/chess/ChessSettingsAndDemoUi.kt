@@ -2013,6 +2013,8 @@ internal fun EngineSettingsScreen(
     blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     whiteStockfishRatingEnabled: Boolean = true,
     blackStockfishRatingEnabled: Boolean = true,
+    whiteMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
+    blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     downloadedMaiaModels: Set<MaiaModel> = emptySet(),
     maiaActiveModelId: String = "",
     maiaDownload: MaiaDownloadState? = null,
@@ -2025,6 +2027,8 @@ internal fun EngineSettingsScreen(
     onBlackStockfishRatingChange: (Int) -> Unit = {},
     onToggleWhiteStockfishRating: (Boolean) -> Unit = {},
     onToggleBlackStockfishRating: (Boolean) -> Unit = {},
+    onWhiteMaiaRatingChange: (Int) -> Unit = {},
+    onBlackMaiaRatingChange: (Int) -> Unit = {},
     onOpenMaiaModel: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -2138,6 +2142,20 @@ internal fun EngineSettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("engine_maia_licence")
                         )
+
+                        MaiaRatingSliderCard(
+                            label = "White Maia rating",
+                            rating = whiteMaiaRating,
+                            sliderTag = "engine_white_maia_rating_slider",
+                            onRatingChange = onWhiteMaiaRatingChange
+                        )
+
+                        MaiaRatingSliderCard(
+                            label = "Black Maia rating",
+                            rating = blackMaiaRating,
+                            sliderTag = "engine_black_maia_rating_slider",
+                            onRatingChange = onBlackMaiaRatingChange
+                        )
                     }
                 } else {
                     AccessibleDropdownSection(
@@ -2174,6 +2192,13 @@ internal fun EngineSettingsScreen(
                                 onRatingChange = onWhiteStockfishRatingChange
                             )
                         }
+                    } else if (selectedWhiteEngine == EngineChoice.MAIA) {
+                        MaiaRatingSliderCard(
+                            label = "White Maia rating",
+                            rating = whiteMaiaRating,
+                            sliderTag = "engine_white_maia_rating_slider",
+                            onRatingChange = onWhiteMaiaRatingChange
+                        )
                     }
 
                     Text(
@@ -2239,6 +2264,13 @@ internal fun EngineSettingsScreen(
                                 onRatingChange = onBlackStockfishRatingChange
                             )
                         }
+                    } else if (selectedBlackEngine == EngineChoice.MAIA) {
+                        MaiaRatingSliderCard(
+                            label = "Black Maia rating",
+                            rating = blackMaiaRating,
+                            sliderTag = "engine_black_maia_rating_slider",
+                            onRatingChange = onBlackMaiaRatingChange
+                        )
                     }
 
                     Text(
@@ -3059,6 +3091,81 @@ internal fun StockfishRatingSliderCard(
                 },
                 valueRange = 0f..StockfishRatings.MAX_INDEX.toFloat(),
                 steps = StockfishRatings.SLIDER_STEPS,
+                colors = SliderDefaults.colors(
+                    thumbColor = HighContrastPalette.AccentGold,
+                    activeTrackColor = HighContrastPalette.AccentGold,
+                    inactiveTrackColor = HighContrastPalette.Surface,
+                    activeTickColor = HighContrastPalette.Background,
+                    inactiveTickColor = HighContrastPalette.TextSecondary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(sliderTag)
+                    .semantics {
+                        contentDescription = label
+                        stateDescription = ratingText
+                    }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MaiaRatingSliderCard(
+    label: String,
+    rating: Int,
+    sliderTag: String,
+    onRatingChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val normalized = MaiaRatings.normalize(rating)
+    val currentIndex = MaiaRatings.indexFor(normalized)
+    val ratingText = normalized.toString()
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = HighContrastPalette.SurfaceElevated,
+        border = BorderStroke(2.dp, HighContrastPalette.Border),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = label,
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = ratingText,
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Slider(
+                value = currentIndex.toFloat(),
+                onValueChange = { raw ->
+                    val idx = raw.roundToInt().coerceIn(0, MaiaRatings.MAX_INDEX)
+                    val nextRating = MaiaRatings.ratingForIndex(idx)
+                    if (nextRating != normalized) {
+                        onRatingChange(nextRating)
+                    }
+                },
+                valueRange = 0f..MaiaRatings.MAX_INDEX.toFloat(),
+                steps = MaiaRatings.SLIDER_STEPS,
                 colors = SliderDefaults.colors(
                     thumbColor = HighContrastPalette.AccentGold,
                     activeTrackColor = HighContrastPalette.AccentGold,

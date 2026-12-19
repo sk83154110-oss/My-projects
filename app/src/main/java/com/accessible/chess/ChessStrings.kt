@@ -400,6 +400,33 @@ class SettingsStorage(context: Context) {
         prefs.edit().putBoolean(KEY_BLACK_STOCKFISH_RATING_ENABLED, enabled).apply()
     }
 
+    fun loadVsComputerMaiaRating(): Int =
+        MaiaRatings.normalize(
+            prefs.getInt(KEY_VS_COMPUTER_MAIA_RATING, MaiaRatings.DEFAULT_RATING)
+        )
+
+    fun saveVsComputerMaiaRating(rating: Int) {
+        prefs.edit().putInt(KEY_VS_COMPUTER_MAIA_RATING, MaiaRatings.normalize(rating)).apply()
+    }
+
+    fun loadWhiteMaiaRating(): Int =
+        MaiaRatings.normalize(
+            prefs.getInt(KEY_WHITE_MAIA_RATING, MaiaRatings.DEFAULT_RATING)
+        )
+
+    fun saveWhiteMaiaRating(rating: Int) {
+        prefs.edit().putInt(KEY_WHITE_MAIA_RATING, MaiaRatings.normalize(rating)).apply()
+    }
+
+    fun loadBlackMaiaRating(): Int =
+        MaiaRatings.normalize(
+            prefs.getInt(KEY_BLACK_MAIA_RATING, MaiaRatings.DEFAULT_RATING)
+        )
+
+    fun saveBlackMaiaRating(rating: Int) {
+        prefs.edit().putInt(KEY_BLACK_MAIA_RATING, MaiaRatings.normalize(rating)).apply()
+    }
+
     fun loadVoiceInputLanguage(): VoiceInputLanguage =
         VoiceInputLanguage.fromCode(prefs.getString(KEY_VOICE_INPUT_LANGUAGE, VoiceInputLanguage.HINDI.code))
 
@@ -442,6 +469,9 @@ class SettingsStorage(context: Context) {
         private const val KEY_BLACK_STOCKFISH_RATING = "black_stockfish_rating"
         private const val KEY_WHITE_STOCKFISH_RATING_ENABLED = "white_stockfish_rating_enabled"
         private const val KEY_BLACK_STOCKFISH_RATING_ENABLED = "black_stockfish_rating_enabled"
+        private const val KEY_VS_COMPUTER_MAIA_RATING = "vs_computer_maia_rating"
+        private const val KEY_WHITE_MAIA_RATING = "white_maia_rating"
+        private const val KEY_BLACK_MAIA_RATING = "black_maia_rating"
         private const val KEY_VOICE_INPUT_LANGUAGE = "voice_input_language"
         private const val KEY_MAIA_ACTIVE_MODEL_ID = "maia_active_model_id"
         private const val TYPE_BUILTIN = "builtin"

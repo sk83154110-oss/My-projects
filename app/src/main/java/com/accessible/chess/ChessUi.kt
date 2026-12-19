@@ -206,6 +206,9 @@ fun AccessibleChessApp(
     onBlackStockfishRatingChange: (Int) -> Unit = {},
     onToggleWhiteStockfishRating: (Boolean) -> Unit = {},
     onToggleBlackStockfishRating: (Boolean) -> Unit = {},
+    onVsComputerMaiaRatingChange: (Int) -> Unit = {},
+    onWhiteMaiaRatingChange: (Int) -> Unit = {},
+    onBlackMaiaRatingChange: (Int) -> Unit = {},
     onBackFromEngineSettings: () -> Unit = {},
     onOpenMaiaModel: () -> Unit = {},
     onBackFromMaiaModel: () -> Unit = {},
@@ -281,10 +284,12 @@ fun AccessibleChessApp(
             effectiveOpponentEngine = uiState.effectiveVsComputerEngine(uiState.setupHumanColor),
             useRatingSlider = uiState.vsComputerUseRatingSlider,
             stockfishRating = uiState.vsComputerStockfishRating,
+            maiaRating = uiState.vsComputerMaiaRating,
             onSelectColor = onSelectSetupColor,
             onSelectDifficulty = onSelectSetupDifficulty,
             onToggleUseRatingSlider = onToggleVsComputerRatingSlider,
             onStockfishRatingChange = onVsComputerStockfishRatingChange,
+            onMaiaRatingChange = onVsComputerMaiaRatingChange,
             onStart = onConfirmStartVsComputer,
             onBack = onBackToStart
         )
@@ -349,6 +354,8 @@ fun AccessibleChessApp(
             blackStockfishRating = uiState.blackStockfishRating,
             whiteStockfishRatingEnabled = uiState.whiteStockfishRatingEnabled,
             blackStockfishRatingEnabled = uiState.blackStockfishRatingEnabled,
+            whiteMaiaRating = uiState.whiteMaiaRating,
+            blackMaiaRating = uiState.blackMaiaRating,
             downloadedMaiaModels = uiState.downloadedMaiaModels,
             maiaActiveModelId = uiState.maiaActiveModelId,
             maiaDownload = uiState.maiaDownload,
@@ -361,6 +368,8 @@ fun AccessibleChessApp(
             onBlackStockfishRatingChange = onBlackStockfishRatingChange,
             onToggleWhiteStockfishRating = onToggleWhiteStockfishRating,
             onToggleBlackStockfishRating = onToggleBlackStockfishRating,
+            onWhiteMaiaRatingChange = onWhiteMaiaRatingChange,
+            onBlackMaiaRatingChange = onBlackMaiaRatingChange,
             onOpenMaiaModel = onOpenMaiaModel,
             onBack = onBackFromEngineSettings
         )
@@ -754,10 +763,12 @@ internal fun VsComputerSetupScreen(
     effectiveOpponentEngine: EngineChoice = EngineChoice.CLASSIC,
     useRatingSlider: Boolean = false,
     stockfishRating: Int = StockfishRatings.DEFAULT_RATING,
+    maiaRating: Int = MaiaRatings.DEFAULT_RATING,
     onSelectColor: (PieceColor) -> Unit,
     onSelectDifficulty: (AiDifficulty) -> Unit,
     onToggleUseRatingSlider: (Boolean) -> Unit = {},
     onStockfishRatingChange: (Int) -> Unit = {},
+    onMaiaRatingChange: (Int) -> Unit = {},
     onStart: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -899,7 +910,15 @@ internal fun VsComputerSetupScreen(
                     }
                 }
 
-                if (isStockfishOpponent && useRatingSlider) {
+                val isMaiaOpponent = effectiveOpponentEngine == EngineChoice.MAIA
+                if (isMaiaOpponent) {
+                    MaiaRatingSliderCard(
+                        label = "Maia rating",
+                        rating = maiaRating,
+                        sliderTag = "setup_maia_rating_slider",
+                        onRatingChange = onMaiaRatingChange
+                    )
+                } else if (isStockfishOpponent && useRatingSlider) {
                     StockfishRatingSliderCard(
                         label = "Stockfish rating",
                         rating = stockfishRating,

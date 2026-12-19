@@ -1,5 +1,3 @@
-- Stockfish is warmed up before your first move, gets more time to answer, and is tried twice before the app falls back.
-- The app now says whether Stockfish was missing, failed to start, or did not answer in time.
-- Move sounds now start instantly and stay in step with the spoken move.
-- Background music loads without holding up the game, and the computer's thinking never holds up sound or speech.
-- Nothing else changes.
+Maia plays at a human rating from 600 to 2600.
+The Maia rating slider appears wherever Maia is chosen, in Chess engine settings and in Play vs Computer setup.
+In Play vs Computer, choosing Maia replaces the Easy, Medium and Hard presets with the Maia rating slider.

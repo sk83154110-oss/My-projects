@@ -1436,15 +1436,18 @@ class SettingsAccessibilityRobolectricTest {
             .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
         assertEquals(listOf(ChessStrings.MAIA_LICENCE_LINE), licenceText)
 
-        // Single mode swipe order: dropdown -> description -> licence -> model row.
+        // Single mode swipe order: dropdown -> description -> licence -> white Maia slider -> black Maia slider -> model row.
         val singleStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         val dropIdx = singleStops.indexOf("engine_default_dropdown")
         val descIdx = singleStops.indexOf("engine_single_description")
         val licIdx = singleStops.indexOf("engine_maia_licence")
+        val whiteMaiaIdx = singleStops.indexOf("engine_white_maia_rating_slider")
+        val blackMaiaIdx = singleStops.indexOf("engine_black_maia_rating_slider")
         val modelIdx = singleStops.indexOf("engine_maia_model_row")
         assertTrue(
             "Single Maia swipe order invalid: $singleStops",
-            dropIdx >= 0 && descIdx == dropIdx + 1 && licIdx == descIdx + 1 && modelIdx == licIdx + 1
+            dropIdx >= 0 && descIdx == dropIdx + 1 && licIdx == descIdx + 1 &&
+                whiteMaiaIdx == licIdx + 1 && blackMaiaIdx == whiteMaiaIdx + 1 && modelIdx == blackMaiaIdx + 1
         )
 
         // Same English name, summary, and licence in Hindi.
@@ -1578,6 +1581,7 @@ class SettingsAccessibilityRobolectricTest {
         val dualStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         assertEquals("engine_maia_model_row", dualStops.last())
         val wDrop = dualStops.indexOf("engine_white_dropdown")
+        val wMaia = dualStops.indexOf("engine_white_maia_rating_slider")
         val wDesc = dualStops.indexOf("engine_white_description")
         val wLic = dualStops.indexOf("engine_white_maia_licence")
         val bHeading = dualStops.indexOf("Black engine")
@@ -1586,7 +1590,7 @@ class SettingsAccessibilityRobolectricTest {
         val modelStop = dualStops.indexOf("engine_maia_model_row")
         assertTrue(
             "Dual Maia focus order invalid: $dualStops",
-            wDrop >= 0 && wDesc == wDrop + 1 && wLic == wDesc + 1 &&
+            wDrop >= 0 && wMaia == wDrop + 1 && wDesc == wMaia + 1 && wLic == wDesc + 1 &&
                 bHeading == wLic + 1 && bDrop == bHeading + 1 &&
                 bDesc == bDrop + 1 && modelStop == bDesc + 1
         )
@@ -3037,7 +3041,376 @@ class SettingsAccessibilityRobolectricTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun maiaRatingSlidersAppearOnlyWhereMaiaIsChosen() {
+        var separateEngines by mutableStateOf(false)
+        var defaultEngine by mutableStateOf(EngineChoice.MAIA)
+        var whiteEngine by mutableStateOf(EngineChoice.MAIA)
+        var blackEngine by mutableStateOf(EngineChoice.CLASSIC)
+        var whiteMaiaRating by mutableIntStateOf(MaiaRatings.DEFAULT_RATING)
+        var blackMaiaRating by mutableIntStateOf(MaiaRatings.DEFAULT_RATING)
+        var whiteStockfishRating by mutableIntStateOf(StockfishRatings.DEFAULT_RATING)
+        var blackStockfishRating by mutableIntStateOf(StockfishRatings.DEFAULT_RATING)
+        var whiteStockfishEnabled by mutableStateOf(true)
+        var blackStockfishEnabled by mutableStateOf(true)
+
+        composeRule.setContent {
+            EngineSettingsScreen(
+                selectedEngine = defaultEngine,
+                separateEnginesEnabled = separateEngines,
+                selectedWhiteEngine = whiteEngine,
+                selectedBlackEngine = blackEngine,
+                whiteStockfishRating = whiteStockfishRating,
+                blackStockfishRating = blackStockfishRating,
+                whiteStockfishRatingEnabled = whiteStockfishEnabled,
+                blackStockfishRatingEnabled = blackStockfishEnabled,
+                whiteMaiaRating = whiteMaiaRating,
+                blackMaiaRating = blackMaiaRating,
+                language = AppLanguage.ENGLISH_US,
+                onSelectEngine = { defaultEngine = it },
+                onToggleSeparateEngines = { separateEngines = it },
+                onSelectWhiteEngine = { whiteEngine = it },
+                onSelectBlackEngine = { blackEngine = it },
+                onWhiteStockfishRatingChange = { whiteStockfishRating = it },
+                onBlackStockfishRatingChange = { blackStockfishRating = it },
+                onToggleWhiteStockfishRating = { whiteStockfishEnabled = it },
+                onToggleBlackStockfishRating = { blackStockfishEnabled = it },
+                onWhiteMaiaRatingChange = { whiteMaiaRating = it },
+                onBlackMaiaRatingChange = { blackMaiaRating = it },
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Single engine mode with Maia: White then Black Maia rating sliders, no checkbox, no Stockfish slider.
+        composeRule.onNodeWithTag("engine_white_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_white_rating_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_rating_toggle").assertDoesNotExist()
+
+        val singleWhiteMaia = composeRule.onNodeWithTag("engine_white_maia_rating_slider")
+        val singleBlackMaia = composeRule.onNodeWithTag("engine_black_maia_rating_slider")
+        singleWhiteMaia.performScrollTo().assertIsDisplayed()
+        singleWhiteMaia.assertContentDescriptionEquals("White Maia rating")
+        assertEquals("1500", singleWhiteMaia.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        singleBlackMaia.performScrollTo().assertIsDisplayed()
+        singleBlackMaia.assertContentDescriptionEquals("Black Maia rating")
+        assertEquals("1500", singleBlackMaia.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+
+        val singleStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val dropIdx = singleStops.indexOf("engine_default_dropdown")
+        val descIdx = singleStops.indexOf("engine_single_description")
+        val licIdx = singleStops.indexOf("engine_maia_licence")
+        val wMaiaIdx = singleStops.indexOf("engine_white_maia_rating_slider")
+        val bMaiaIdx = singleStops.indexOf("engine_black_maia_rating_slider")
+        val modelIdx = singleStops.indexOf("engine_maia_model_row")
+        assertTrue(
+            "Single Maia focus order must be dropdown -> desc -> licence -> white slider -> black slider -> model row: $singleStops",
+            dropIdx >= 0 && descIdx == dropIdx + 1 && licIdx == descIdx + 1 &&
+                wMaiaIdx == licIdx + 1 && bMaiaIdx == wMaiaIdx + 1 && modelIdx == bMaiaIdx + 1
+        )
+
+        // Move White slider to 1600 (index 10) and Black slider to 1200 (index 6).
+        singleWhiteMaia.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(10f) }
+        singleBlackMaia.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
+        composeRule.waitForIdle()
+        assertEquals(1600, whiteMaiaRating)
+        assertEquals(1200, blackMaiaRating)
+
+        // 2. Classic and Strong show no Maia sliders at all.
+        defaultEngine = EngineChoice.CLASSIC
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_maia_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_maia_rating_slider").assertDoesNotExist()
+
+        defaultEngine = EngineChoice.STRONG
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_maia_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_maia_rating_slider").assertDoesNotExist()
+
+        // 3. Stockfish keeps its own sliders and no Maia slider.
+        defaultEngine = EngineChoice.STOCKFISH
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_maia_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_black_maia_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_white_rating_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("engine_black_rating_slider").performScrollTo().assertIsDisplayed()
+
+        // 4. Dual mode with Maia only on White: exactly one Maia slider directly under White dropdown and above White description.
+        separateEngines = true
+        whiteEngine = EngineChoice.MAIA
+        blackEngine = EngineChoice.CLASSIC
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_maia_rating_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("engine_black_maia_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_white_rating_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("engine_white_rating_slider").assertDoesNotExist()
+
+        val dualStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val dwDropIdx = dualStops.indexOf("engine_white_dropdown")
+        val dwMaiaIdx = dualStops.indexOf("engine_white_maia_rating_slider")
+        val dwDescIdx = dualStops.indexOf("engine_white_description")
+        val dwLicIdx = dualStops.indexOf("engine_white_maia_licence")
+        val dModelIdx = dualStops.indexOf("engine_maia_model_row")
+        assertTrue(
+            "Dual Maia White focus order must be dropdown -> slider -> desc -> licence -> ... -> model row: $dualStops",
+            dwDropIdx >= 0 && dwMaiaIdx == dwDropIdx + 1 && dwDescIdx == dwMaiaIdx + 1 &&
+                dwLicIdx == dwDescIdx + 1 && dModelIdx > dwLicIdx
+        )
+
+        // 5. Dual mode with Maia on White and Stockfish on Black shows both sliders simultaneously with independent values.
+        blackEngine = EngineChoice.STOCKFISH
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("engine_white_maia_rating_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("engine_black_rating_toggle").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("engine_black_rating_slider").performScrollTo().assertIsDisplayed()
+        assertEquals(
+            "1600",
+            composeRule.onNodeWithTag("engine_white_maia_rating_slider")
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        )
+        assertEquals(
+            StockfishRatings.DEFAULT_RATING.toString(),
+            composeRule.onNodeWithTag("engine_black_rating_slider")
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        )
+    }
+
+    @Test
+    fun maiaRatingSliderOnSetupReplacesTheDifficultyPresets() {
+        var opponentEngine by mutableStateOf(EngineChoice.MAIA)
+        var useStockfishSlider by mutableStateOf(false)
+        var stockfishRating by mutableIntStateOf(StockfishRatings.DEFAULT_RATING)
+        var maiaRating by mutableIntStateOf(MaiaRatings.DEFAULT_RATING)
+
+        composeRule.setContent {
+            VsComputerSetupScreen(
+                selectedColor = PieceColor.WHITE,
+                selectedDifficulty = AiDifficulty.EASY,
+                effectiveOpponentEngine = opponentEngine,
+                useRatingSlider = useStockfishSlider,
+                stockfishRating = stockfishRating,
+                maiaRating = maiaRating,
+                onSelectColor = {},
+                onSelectDifficulty = {},
+                onToggleUseRatingSlider = { useStockfishSlider = it },
+                onStockfishRatingChange = { stockfishRating = it },
+                onMaiaRatingChange = { maiaRating = it },
+                onStart = {},
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Maia opponent: Maia rating slider replaces heading, presets, and Stockfish checkbox.
+        val slider = composeRule.onNodeWithTag("setup_maia_rating_slider")
+        slider.performScrollTo().assertIsDisplayed()
+        slider.assertContentDescriptionEquals("Maia rating")
+        assertEquals("1500", slider.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        composeRule.onNodeWithText("Choose difficulty").assertDoesNotExist()
+        composeRule.onNodeWithTag("setup_difficulty_easy").assertDoesNotExist()
+        composeRule.onNodeWithTag("setup_difficulty_medium").assertDoesNotExist()
+        composeRule.onNodeWithTag("setup_difficulty_hard").assertDoesNotExist()
+        composeRule.onNodeWithTag("setup_rating_slider_checkbox").assertDoesNotExist()
+
+        val maiaStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val blackSideIdx = maiaStops.indexOf("setup_side_black")
+        val sliderIdx = maiaStops.indexOf("setup_maia_rating_slider")
+        val startIdx = maiaStops.indexOf("setup_start_game")
+        assertTrue(
+            "Maia setup focus order must place Maia slider between side buttons and Start: $maiaStops",
+            blackSideIdx >= 0 && sliderIdx == blackSideIdx + 1 && startIdx == sliderIdx + 1
+        )
+
+        slider.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(15f) }
+        composeRule.waitForIdle()
+        assertEquals(2100, maiaRating)
+
+        // 2. Stockfish opponent keeps checkbox and presets when unchecked, slider when checked.
+        opponentEngine = EngineChoice.STOCKFISH
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("setup_maia_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("setup_rating_slider_checkbox").performScrollTo().assertIsDisplayed().assertIsOff()
+        composeRule.onNodeWithText("Choose difficulty").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_difficulty_easy").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_difficulty_medium").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_difficulty_hard").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("setup_rating_slider_checkbox").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("setup_stockfish_rating_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_maia_rating_slider").assertDoesNotExist()
+
+        // 3. Classic and Strong keep the three presets and heading unchanged, with no checkbox or Maia slider.
+        opponentEngine = EngineChoice.CLASSIC
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("setup_maia_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("setup_rating_slider_checkbox").assertDoesNotExist()
+        composeRule.onNodeWithText("Choose difficulty").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_difficulty_easy").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_difficulty_medium").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_difficulty_hard").performScrollTo().assertIsDisplayed()
+
+        opponentEngine = EngineChoice.STRONG
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("setup_maia_rating_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("setup_rating_slider_checkbox").assertDoesNotExist()
+        composeRule.onNodeWithText("Choose difficulty").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_difficulty_easy").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_difficulty_medium").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_difficulty_hard").performScrollTo().assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun maiaRatingIsStoredNormalizedAndUsedInTheGame() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("accessible_chess_settings", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val storage = SettingsStorage(context)
+
+        // Round-trip valid ratings across all three Maia keys.
+        storage.saveVsComputerMaiaRating(1800)
+        storage.saveWhiteMaiaRating(1600)
+        storage.saveBlackMaiaRating(1200)
+        assertEquals(1800, prefs.getInt("vs_computer_maia_rating", -1))
+        assertEquals(1600, prefs.getInt("white_maia_rating", -1))
+        assertEquals(1200, prefs.getInt("black_maia_rating", -1))
+        assertEquals(1800, storage.loadVsComputerMaiaRating())
+        assertEquals(1600, storage.loadWhiteMaiaRating())
+        assertEquals(1200, storage.loadBlackMaiaRating())
+
+        // Invalid stored value reads back as 1500.
+        prefs.edit()
+            .putInt("vs_computer_maia_rating", 1234)
+            .putInt("white_maia_rating", 9999)
+            .putInt("black_maia_rating", 100)
+            .commit()
+        assertEquals(1500, storage.loadVsComputerMaiaRating())
+        assertEquals(1500, storage.loadWhiteMaiaRating())
+        assertEquals(1500, storage.loadBlackMaiaRating())
+
+        // effectiveVsComputerMaiaRating returns normalized rating only when opponent is Maia.
+        val classicState = ChessUiState(defaultEngine = EngineChoice.CLASSIC, vsComputerMaiaRating = 1900)
+        assertNull(classicState.effectiveVsComputerMaiaRating(PieceColor.WHITE))
+        val maiaState = ChessUiState(defaultEngine = EngineChoice.MAIA, vsComputerMaiaRating = 1900)
+        assertEquals(1900, maiaState.effectiveVsComputerMaiaRating(PieceColor.WHITE))
+        val invalidMaiaState = ChessUiState(defaultEngine = EngineChoice.MAIA, vsComputerMaiaRating = 777)
+        assertEquals(1500, invalidMaiaState.effectiveVsComputerMaiaRating(PieceColor.WHITE))
+        val dualState = ChessUiState(
+            separateEnginesEnabled = true,
+            whiteEngineChoice = EngineChoice.MAIA,
+            blackEngineChoice = EngineChoice.STOCKFISH,
+            vsComputerMaiaRating = 2000
+        )
+        assertNull(dualState.effectiveVsComputerMaiaRating(PieceColor.WHITE))
+        assertEquals(2000, dualState.effectiveVsComputerMaiaRating(PieceColor.BLACK))
+
+        // startVsComputerGame with Maia sets maiaRating in mode and omits difficulty level in announcement.
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val vm = ChessViewModel(
+                computeDispatcher = dispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 50L,
+                initialSettingsStorage = storage
+            )
+            vm.selectDefaultEngine(EngineChoice.MAIA)
+            vm.setVsComputerMaiaRating(1900)
+            vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.HARD)
+
+            val mode = vm.uiState.value.mode as GameMode.VsComputer
+            assertEquals(EngineChoice.MAIA, mode.engine)
+            assertEquals(1900, mode.maiaRating)
+            assertEquals(
+                "Play versus computer. You are playing white. White to move.",
+                vm.uiState.value.lastAnnouncement
+            )
+            assertEquals(1900, storage.loadVsComputerMaiaRating())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun maiaRatingReachesTheEngineAndTheDemoStart() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val capturedElos = mutableListOf<Pair<Float, Float>>()
+
+        try {
+            MaiaEngine.resetForTest(
+                testModelDir = java.io.File("/fake/maia"),
+                activeModel = MaiaModel.M5
+            ) { _, _ ->
+                object : MaiaSession {
+                    override fun moveLogits(tokens: FloatArray, eloSelf: Float, eloOppo: Float): FloatArray {
+                        capturedElos.add(eloSelf to eloOppo)
+                        return FloatArray(MaiaEngine.NUM_MOVE_LOGITS) { -10f }.apply { this[796] = 10f }
+                    }
+                    override fun close() {}
+                }
+            }
+
+            // 1. Live demo with Maia as White at rating 2100 and Classic as Black at level 5.
+            val vm = ChessViewModel(
+                computeDispatcher = dispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 50L
+            )
+            vm.setMaiaActiveModel(MaiaModel.M5)
+            vm.setSeparateEnginesEnabled(true)
+            vm.selectWhiteEngine(EngineChoice.MAIA)
+            vm.selectBlackEngine(EngineChoice.CLASSIC)
+            vm.setWhiteMaiaRating(2100)
+            vm.startComputerDemo(level = 5, userSide = PieceColor.WHITE)
+
+            val demoMode = vm.uiState.value.mode as GameMode.Demo
+            assertEquals(2100, demoMode.whiteMaiaRating)
+            assertNull(demoMode.blackMaiaRating)
+            assertEquals(
+                ChessStrings.demoStarted(
+                    level = 5,
+                    userSide = PieceColor.WHITE,
+                    lang = AppLanguage.ENGLISH_US,
+                    whiteStockfishRating = 2100,
+                    blackStockfishRating = null
+                ),
+                vm.uiState.value.lastAnnouncement
+            )
+            assertTrue(vm.uiState.value.lastAnnouncement.contains("White rating 2100"))
+
+            advanceTimeBy(70L)
+            vm.stopDemo()
+            assertTrue("Expected Maia engine to receive 2100 elo: $capturedElos", capturedElos.isNotEmpty())
+            assertEquals(2100f, capturedElos.first().first, 0.001f)
+            assertEquals(2100f, capturedElos.first().second, 0.001f)
+
+            // 2. Stockfish on both sides keeps exact existing demoStarted wording.
+            vm.selectWhiteEngine(EngineChoice.STOCKFISH)
+            vm.selectBlackEngine(EngineChoice.STOCKFISH)
+            vm.setWhiteStockfishRatingEnabled(true)
+            vm.setBlackStockfishRatingEnabled(true)
+            vm.setWhiteStockfishRating(1500)
+            vm.setBlackStockfishRating(2500)
+            vm.startComputerDemo(level = 4, userSide = PieceColor.WHITE)
+            assertEquals(
+                ChessStrings.demoStarted(
+                    level = 4,
+                    userSide = PieceColor.WHITE,
+                    lang = AppLanguage.ENGLISH_US,
+                    whiteStockfishRating = 1500,
+                    blackStockfishRating = 2500
+                ),
+                vm.uiState.value.lastAnnouncement
+            )
+            vm.stopDemo()
+        } finally {
+            MaiaEngine.resetForTest()
+            Dispatchers.resetMain()
+        }
+    }
 }
-
-
-

@@ -82,6 +82,9 @@ class MainActivity : ComponentActivity() {
         val savedBlackStockfishRating = settingsStorage.loadBlackStockfishRating()
         val savedWhiteStockfishRatingEnabled = settingsStorage.loadWhiteStockfishRatingEnabled()
         val savedBlackStockfishRatingEnabled = settingsStorage.loadBlackStockfishRatingEnabled()
+        val savedVsComputerMaiaRating = settingsStorage.loadVsComputerMaiaRating()
+        val savedWhiteMaiaRating = settingsStorage.loadWhiteMaiaRating()
+        val savedBlackMaiaRating = settingsStorage.loadBlackMaiaRating()
         val savedVoiceInputLanguage = settingsStorage.loadVoiceInputLanguage()
         val hasMicPermission = ContextCompat.checkSelfPermission(
             this,
@@ -126,6 +129,9 @@ class MainActivity : ComponentActivity() {
             blackStockfishRating = savedBlackStockfishRating,
             whiteStockfishRatingEnabled = savedWhiteStockfishRatingEnabled,
             blackStockfishRatingEnabled = savedBlackStockfishRatingEnabled,
+            vsComputerMaiaRating = savedVsComputerMaiaRating,
+            whiteMaiaRating = savedWhiteMaiaRating,
+            blackMaiaRating = savedBlackMaiaRating,
             voiceInputLanguage = savedVoiceInputLanguage,
             hasMicPermission = hasMicPermission,
             downloadedVoicePacks = downloadedVoicePacks,
@@ -373,6 +379,21 @@ class MainActivity : ComponentActivity() {
                     onToggleBlackStockfishRating = { enabled ->
                         settingsStorage.saveBlackStockfishRatingEnabled(enabled)
                         viewModel.setBlackStockfishRatingEnabled(enabled)
+                    },
+                    onVsComputerMaiaRatingChange = { rating ->
+                        val normalized = MaiaRatings.normalize(rating)
+                        settingsStorage.saveVsComputerMaiaRating(normalized)
+                        viewModel.setVsComputerMaiaRating(normalized)
+                    },
+                    onWhiteMaiaRatingChange = { rating ->
+                        val normalized = MaiaRatings.normalize(rating)
+                        settingsStorage.saveWhiteMaiaRating(normalized)
+                        viewModel.setWhiteMaiaRating(normalized)
+                    },
+                    onBlackMaiaRatingChange = { rating ->
+                        val normalized = MaiaRatings.normalize(rating)
+                        settingsStorage.saveBlackMaiaRating(normalized)
+                        viewModel.setBlackMaiaRating(normalized)
                     },
                     onBackFromEngineSettings = viewModel::openSettings,
                     onOpenMaiaModel = viewModel::openMaiaModelScreen,
