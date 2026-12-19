@@ -1,6 +1,6 @@
 {
-  "versionCode": 26,
-  "versionName": "1.26",
-  "whatsNew": "- Stockfish is warmed up before your first move, gets more time to answer, and is tried twice before the app falls back.\n- The app now says whether Stockfish was missing, failed to start, or did not answer in time.\n- Move sounds now start instantly and stay in step with the spoken move.\n- Background music loads without holding up the game, and the computer's thinking never holds up sound or speech.\n- Nothing else changes.",
+  "versionCode": 27,
+  "versionName": "1.27",
+  "whatsNew": "Maia plays at a human rating from 600 to 2600.\nThe Maia rating slider appears wherever Maia is chosen, in Chess engine settings and in Play vs Computer setup.\nIn Play vs Computer, choosing Maia replaces the Easy, Medium and Hard presets with the Maia rating slider.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
