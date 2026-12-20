@@ -1,6 +1,6 @@
 {
-  "versionCode": 28,
-  "versionName": "1.28",
-  "whatsNew": "Move explanations now describe an improving position as still improving, in both English and Hindi.\nA piece that saves another from check now says it has saved it, instead of saying it saved it away.",
+  "versionCode": 29,
+  "versionName": "1.29",
+  "whatsNew": "The voice pack download and delete popup now follows the app's own UI language, so it is in English like every other screen.\nA new welcome screen explains the app, asks for your name, and saves it until you reset it in Settings.\nThe home screen greets you by your saved name.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
