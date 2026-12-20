@@ -1559,6 +1559,11 @@ object ChessStrings {
         else -> "Your rating has started at $rating."
     }
 
+    fun playerLevelReached(level: PlayerLevel, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "अब आप ${level.hindiName} हैं, लेवल ${level.number}।"
+        else -> "You are now ${level.displayName}, level ${level.number}."
+    }
+
     fun playerRatingReset(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "रेटिंग रीसेट हो गई। अब आप फिर अनरेटेड हैं, 5 में से 0 गेम खेले।"
         else -> "Rating reset. You are unrated again, 0 of 5 games played."

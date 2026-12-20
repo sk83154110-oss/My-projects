@@ -99,6 +99,43 @@ data class MaiaDownloadState(
     val progress: Float
 )
 
+enum class PlayerLevel(
+    val number: Int,
+    val displayName: String,
+    val hindiName: String,
+    val minRating: Int,
+    val maxRating: Int
+) {
+    BEGINNER(1, "Beginner", "शुरुआती", 600, 749),
+    NOVICE(2, "Novice", "नौसिखिया", 750, 899),
+    LEARNER(3, "Learner", "सीखने वाला", 900, 1049),
+    APPRENTICE(4, "Apprentice", "प्रशिक्षु", 1050, 1199),
+    CLUB_PLAYER(5, "Club Player", "क्लब खिलाड़ी", 1200, 1349),
+    STEADY_PLAYER(6, "Steady Player", "स्थिर खिलाड़ी", 1350, 1499),
+    TACTICIAN(7, "Tactician", "युक्ति-कुशल खिलाड़ी", 1500, 1649),
+    SHARP_PLAYER(8, "Sharp Player", "तेज़ खिलाड़ी", 1650, 1799),
+    STRATEGIST(9, "Strategist", "रणनीतिकार", 1800, 1949),
+    ADVANCED(10, "Advanced", "उन्नत खिलाड़ी", 1950, 2099),
+    STRONG_PLAYER(11, "Strong Player", "मज़बूत खिलाड़ी", 2100, 2249),
+    EXPERT(12, "Expert", "विशेषज्ञ", 2250, 2399),
+    CANDIDATE_MASTER(13, "Candidate Master", "कैंडिडेट मास्टर", 2400, 2549),
+    CHAMPION(14, "Champion", "चैंपियन", 2550, 2699),
+    MASTER(15, "Master", "मास्टर", 2700, 2849),
+    INTERNATIONAL_MASTER(16, "International Master", "इंटरनेशनल मास्टर", 2850, 2999),
+    SENIOR_MASTER(17, "Senior Master", "सीनियर मास्टर", 3000, 3149),
+    GRANDMASTER(18, "Grandmaster", "ग्रैंडमास्टर", 3150, PlayerRating.MAX_RATING);
+
+    companion object {
+        fun all(): List<PlayerLevel> = values().toList()
+
+        /** A rating below the lowest band reads as the lowest, one above the highest as the highest, so a rating of 0 (no rating yet) reads as Beginner. */
+        fun forRating(rating: Int): PlayerLevel {
+            val clamped = rating.coerceIn(PlayerRating.MIN_RATING, PlayerRating.MAX_RATING)
+            return values().first { clamped in it.minRating..it.maxRating }
+        }
+    }
+}
+
 object PlayerRating {
     const val UNRATED_GAMES = 5
     const val STARTING_RATING = 600
@@ -233,13 +270,15 @@ data class ChessUiState(
         }
 
     val hasPlayerRating: Boolean get() = playerRating > 0
+    /** The player's level: the band the rating falls in, worked out here and never stored. */
+    val playerLevel: PlayerLevel get() = PlayerLevel.forRating(playerRating)
     val ratingSummary: String
-        get() = if (hasPlayerRating) "your rating is $playerRating"
+        get() = if (hasPlayerRating) "your level is ${playerLevel.displayName}, your rating is $playerRating"
         else "you are unrated, ${gamesPlayed.coerceAtMost(PlayerRating.UNRATED_GAMES)} of ${PlayerRating.UNRATED_GAMES} games played"
     val homeGreeting: String
         get() = if (playerName.isBlank()) "Welcome, $ratingSummary" else "Welcome to $playerName, $ratingSummary"
     val ratingRowLabel: String
-        get() = if (hasPlayerRating) "Rating $playerRating"
+        get() = if (hasPlayerRating) "${playerLevel.displayName}, rating $playerRating"
         else "Unrated, ${gamesPlayed.coerceAtMost(PlayerRating.UNRATED_GAMES)} of ${PlayerRating.UNRATED_GAMES} games played"
     val savedBgMusicTrack: CustomSoundEntry?
         get() = bgMusicTracks.firstOrNull { it.id == bgMusicSelectedTrackId }
@@ -3163,16 +3202,20 @@ class ChessViewModel @JvmOverloads constructor(
         val drawn = current.gamesDrawn + if (score == 0.5) 1 else 0
         val opponentRating = PlayerRating.opponentRating(vsMode.difficulty, vsMode.stockfishRating, vsMode.maiaRating)
         var rating = current.playerRating
+        val previousLevel = if (rating > 0) PlayerLevel.forRating(rating) else null
         val speech = when {
             rating > 0 -> {
                 val updated = PlayerRating.updatedRating(rating, opponentRating, score)
                 val change = updated - rating
                 rating = updated
-                ChessStrings.playerRatingUpdated(updated, change, lang)
+                val ratingLine = ChessStrings.playerRatingUpdated(updated, change, lang)
+                val newLevel = PlayerLevel.forRating(updated)
+                if (newLevel != previousLevel) ratingLine + " " + ChessStrings.playerLevelReached(newLevel, lang) else ratingLine
             }
             played >= PlayerRating.UNRATED_GAMES -> {
                 rating = PlayerRating.STARTING_RATING
-                ChessStrings.playerRatingStarted(rating, lang)
+                ChessStrings.playerRatingStarted(rating, lang) + " " +
+                    ChessStrings.playerLevelReached(PlayerLevel.forRating(rating), lang)
             }
             else -> ""
         }

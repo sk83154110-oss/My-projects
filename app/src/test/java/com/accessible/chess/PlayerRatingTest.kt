@@ -25,4 +25,31 @@ class PlayerRatingTest {
         assertEquals(0, PlayerRating.clamp(0))
         assertEquals(3190, PlayerRating.clamp(4000))
     }
+
+    @Test fun levelBandsMeetAtTheirEdges() {
+        assertEquals(PlayerLevel.BEGINNER, PlayerLevel.forRating(599))
+        assertEquals(PlayerLevel.BEGINNER, PlayerLevel.forRating(600))
+        assertEquals(PlayerLevel.BEGINNER, PlayerLevel.forRating(749))
+        assertEquals(PlayerLevel.NOVICE, PlayerLevel.forRating(750))
+        assertEquals(PlayerLevel.NOVICE, PlayerLevel.forRating(899))
+        assertEquals(PlayerLevel.LEARNER, PlayerLevel.forRating(900))
+        assertEquals(PlayerLevel.SENIOR_MASTER, PlayerLevel.forRating(3149))
+        assertEquals(PlayerLevel.GRANDMASTER, PlayerLevel.forRating(3150))
+        assertEquals(PlayerLevel.GRANDMASTER, PlayerLevel.forRating(3190))
+    }
+
+    @Test fun levelsAreEighteenBandsInOrder() {
+        val levels = PlayerLevel.all()
+        assertEquals(18, levels.size)
+        levels.forEachIndexed { index, level ->
+            assertEquals(index + 1, level.number)
+            if (index > 0) assertEquals(levels[index - 1].maxRating + 1, level.minRating)
+        }
+        assertEquals(600, levels.first().minRating)
+        assertEquals(3190, levels.last().maxRating)
+        assertEquals("Beginner", PlayerLevel.BEGINNER.displayName)
+        assertEquals("Novice", PlayerLevel.NOVICE.displayName)
+        assertEquals("Senior Master", PlayerLevel.SENIOR_MASTER.displayName)
+        assertEquals("Grandmaster", PlayerLevel.GRANDMASTER.displayName)
+    }
 }

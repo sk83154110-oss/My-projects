@@ -1,4 +1,3 @@
-The app now keeps a player rating from finished Play vs Computer games, starting at 600 after your first five games.
-Your rating moves after every finished game against the engine you chose, and a draw counts as half a point.
-The home screen greeting now names your rating, and Settings shows it under Reset rating.
-The rating can be reset from Settings.
+Your level now follows your rating, from Beginner at 600 up to Grandmaster at 3150 and above.
+The home screen greeting and the Reset rating row now show your level as well as your rating.
+A new level is announced in speech whenever your rating moves into it.
