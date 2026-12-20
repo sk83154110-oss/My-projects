@@ -980,12 +980,12 @@ class ChessUpgradeTest {
             ChessMoveExplainer.explainMoveReason(pinPos, pinMove, afterPin, AppLanguage.HINDI)
         )
 
-        // 8. Non-king blocking check uses ergative completed past tense "इसने राजा को शह से बचा दिया है।".
+        // 8. Non-king blocking check uses ergative completed past tense "इसने राजा को शह से बचा लिया है।".
         val blockCheckPos = ChessEngine.fromFen("4k3/8/8/4r3/8/8/3R4/4K3 w - - 0 1")
         val blockMove = ChessEngine.legalMovesFrom(blockCheckPos, sq("d2")).first { it.to == sq("e2") }
         val afterBlock = ChessEngine.applyMove(blockCheckPos, blockMove)
         assertEquals(
-            "क्योंकि इसने राजा को शह से बचा दिया है।",
+            "क्योंकि इसने राजा को शह से बचा लिया है।",
             ChessMoveExplainer.explainMoveReason(blockCheckPos, blockMove, afterBlock, AppLanguage.HINDI)
         )
     }

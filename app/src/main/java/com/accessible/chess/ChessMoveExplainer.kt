@@ -256,7 +256,7 @@ object ChessMoveExplainer {
                         if (move.piece.type == PieceType.KING) {
                             "क्योंकि राजा शह से बाहर निकल गया।"
                         } else {
-                            "क्योंकि इसने राजा को शह से बचा दिया है।"
+                            "क्योंकि इसने राजा को शह से बचा लिया है।"
                         }
                     ReasonKind.GIVE_CHECK ->
                         "क्योंकि इसने $enemyOblique राजा को शह दे दिया है।"
@@ -312,7 +312,7 @@ object ChessMoveExplainer {
                         "क्योंकि यह ${ChessStrings.pieceTypeName(movedPieceAfter.type, lang)} खेल में आगे $cameVerb।"
                     }
                     ReasonKind.IMPROVE_POSITION ->
-                        "क्योंकि इससे ${ChessStrings.pieceTypeObliqueHindi(movedPieceAfter.type)} की स्थिति बेहतर हो गई।"
+                        "क्योंकि इससे ${ChessStrings.pieceTypeObliqueHindi(movedPieceAfter.type)} की स्थिति बेहतर हो रही है।"
                 }
             }
 
@@ -364,7 +364,7 @@ object ChessMoveExplainer {
                 ReasonKind.DEVELOP_PIECE ->
                     "Because it brought the $movedType into the game."
                 ReasonKind.IMPROVE_POSITION ->
-                    "Because it improved the position of this $movedType."
+                    "Because it is improving the position of this $movedType."
             }
         }
     }
