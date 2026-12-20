@@ -1,6 +1,6 @@
 {
-  "versionCode": 30,
-  "versionName": "1.30",
-  "whatsNew": "The app now keeps a player rating from finished Play vs Computer games, starting at 600 after your first five games.\nYour rating moves after every finished game against the engine you chose, and a draw counts as half a point.\nThe home screen greeting now names your rating, and Settings shows it under Reset rating.\nThe rating can be reset from Settings.",
+  "versionCode": 31,
+  "versionName": "1.31",
+  "whatsNew": "Your level now follows your rating, from Beginner at 600 up to Grandmaster at 3150 and above.\nThe home screen greeting and the Reset rating row now show your level as well as your rating.\nA new level is announced in speech whenever your rating moves into it.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
