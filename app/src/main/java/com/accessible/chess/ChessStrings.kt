@@ -441,6 +441,12 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString(KEY_MAIA_ACTIVE_MODEL_ID, id.orEmpty()).apply()
     }
 
+    fun loadPlayerName(): String? = prefs.getString(KEY_PLAYER_NAME, null)?.takeIf { it.isNotBlank() }
+
+    fun savePlayerName(name: String?) {
+        prefs.edit().putString(KEY_PLAYER_NAME, name?.trim().orEmpty()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
@@ -474,6 +480,7 @@ class SettingsStorage(context: Context) {
         private const val KEY_BLACK_MAIA_RATING = "black_maia_rating"
         private const val KEY_VOICE_INPUT_LANGUAGE = "voice_input_language"
         private const val KEY_MAIA_ACTIVE_MODEL_ID = "maia_active_model_id"
+        private const val KEY_PLAYER_NAME = "player_name"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }
@@ -484,6 +491,11 @@ class SettingsStorage(context: Context) {
  * When Hindi is active and supported by the selected TTS voice, every game announcement uses Hindi.
  */
 object ChessStrings {
+
+    /** The language of the app's own visible text: every label, heading and dialog. All visible
+     *  labels are English today, so this is ENGLISH_US. Visible dialog text follows this constant,
+     *  never the announcement language; spoken lines keep following [AppLanguage]. */
+    val UI_LANGUAGE: AppLanguage = AppLanguage.ENGLISH_US
 
     private val HINDI_FILES = arrayOf("ए", "बी", "सी", "डी", "ई", "एफ़", "जी", "एच")
     private val HINDI_RANKS = arrayOf("एक", "दो", "तीन", "चार", "पांच", "छह", "सात", "आठ")
@@ -1474,30 +1486,14 @@ object ChessStrings {
         }
     }
 
-    fun voiceModelDeleteTitle(lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "मॉडल डिलीट करें?"
-        else -> "Delete model?"
-    }
+    fun voiceModelDeleteTitle(): String = if (UI_LANGUAGE == AppLanguage.HINDI) "मॉडल डिलीट करें?" else "Delete model?"
 
-    fun voiceModelDeleteMessage(language: VoiceInputLanguage, lang: AppLanguage): String {
-        val modelLang = voiceModelLanguageName(language, lang)
-        return when (lang) {
-            AppLanguage.HINDI ->
-                "$modelLang वॉइस मॉडल डाउनलोड है। डिलीट करने पर यह हट जाएगा, और आप इसे बाद में फिर डाउनलोड कर सकते हैं।"
-            else ->
-                "The downloaded $modelLang voice model will be removed. You can download it again later."
-        }
-    }
+    fun voiceModelDeleteMessage(language: VoiceInputLanguage): String =
+        "The downloaded ${voiceModelLanguageName(language, UI_LANGUAGE)} voice model will be removed. You can download it again later."
 
-    fun voiceModelDeleteCancel(lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "रद्द करें"
-        else -> "Cancel"
-    }
+    fun voiceModelDeleteCancel(): String = if (UI_LANGUAGE == AppLanguage.HINDI) "रद्द करें" else "Cancel"
 
-    fun voiceModelDeleteConfirm(lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "मॉडल डिलीट करें"
-        else -> "Delete model"
-    }
+    fun voiceModelDeleteConfirm(): String = if (UI_LANGUAGE == AppLanguage.HINDI) "मॉडल डिलीट करें" else "Delete model"
 
     fun voiceModelDeleted(language: VoiceInputLanguage, lang: AppLanguage): String {
         val modelLang = voiceModelLanguageName(language, lang)
@@ -1505,5 +1501,15 @@ object ChessStrings {
             AppLanguage.HINDI -> "$modelLang मॉडल डिलीट हो गया।"
             else -> "$modelLang model deleted."
         }
+    }
+
+    fun playerNameSaved(name: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "नाम सहेज लिया गया, $name।"
+        else -> "Name saved, $name."
+    }
+
+    fun playerNameReset(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "नाम रीसेट हो गया। अब नया नाम डाल सकते हैं।"
+        else -> "Name reset. You can enter a new name now."
     }
 }

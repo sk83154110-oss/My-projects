@@ -2522,7 +2522,6 @@ class SettingsAccessibilityRobolectricTest {
                     downloadedPacks = downloadedPacks,
                     downloadingPack = downloadingPack,
                     downloadProgress = downloadProgress,
-                    language = AppLanguage.ENGLISH_US,
                     onSelectLanguage = { voiceLang = it },
                     onDownloadPack = { downloadTriggeredFor = it },
                     onDeletePack = {

@@ -33,6 +33,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -60,6 +62,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -97,7 +100,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -174,6 +179,8 @@ internal val AccessibleChessColorScheme = darkColorScheme(
 fun AccessibleChessApp(
     uiState: ChessUiState,
     onStartTwoPlayers: () -> Unit,
+    onSavePlayerName: (String) -> Unit = {},
+    onResetPlayerName: () -> Unit = {},
     onOpenVsComputerSetup: () -> Unit,
     onOpenDemoSetup: () -> Unit,
     onStartPuzzles: () -> Unit,
@@ -268,7 +275,11 @@ fun AccessibleChessApp(
     onSpeakMove: () -> Unit = {}
 ) {
     when (val screen = uiState.screen) {
+        AppScreen.Welcome -> WelcomeScreen(
+            onSaveName = onSavePlayerName
+        )
         AppScreen.Start -> StartModeScreen(
+            greeting = uiState.homeGreeting,
             selectedLanguage = uiState.selectedLanguage,
             returnFocusMode = uiState.returnFocusMode,
             onReturnFocusHandled = onReturnFocusHandled,
@@ -318,6 +329,8 @@ fun AccessibleChessApp(
             onOpenSoundSettings = onOpenSoundSettings,
             onOpenEngineSettings = onOpenEngineSettings,
             onOpenVoiceInputSettings = onOpenVoiceInputSettings,
+            playerName = uiState.playerName,
+            onResetPlayerName = onResetPlayerName,
             onCheckForUpdates = onCheckForUpdates,
             onBack = onBackToStart
         )
@@ -388,7 +401,6 @@ fun AccessibleChessApp(
             downloadedPacks = uiState.downloadedVoicePacks,
             downloadingPack = uiState.downloadingVoicePack,
             downloadProgress = uiState.voicePackDownloadProgress,
-            language = uiState.selectedLanguage,
             onSelectLanguage = onSelectVoiceInputLanguage,
             onDownloadPack = onDownloadVoicePack,
             onDeletePack = onDeleteVoicePack,
@@ -474,6 +486,7 @@ fun AccessibleChessApp(
 
 @Composable
 private fun StartModeScreen(
+    greeting: String,
     selectedLanguage: AppLanguage,
     returnFocusMode: StartModeKey?,
     onReturnFocusHandled: () -> Unit,
@@ -601,6 +614,18 @@ private fun StartModeScreen(
             }
 
             Text(
+                text = greeting,
+                color = HighContrastPalette.TextSecondary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .testTag("start_greeting")
+                    .semantics { traversalIndex = 2f }
+            )
+
+            Text(
                 text = "Choose a mode",
                 color = HighContrastPalette.AccentGold,
                 fontSize = 18.sp,
@@ -610,7 +635,7 @@ private fun StartModeScreen(
                     .widthIn(max = 560.dp)
                     .semantics {
                         heading()
-                        traversalIndex = 2f
+                        traversalIndex = 2.5f
                     }
             )
 
@@ -653,6 +678,143 @@ private fun StartModeScreen(
                 focusRequester = puzzlesFocus,
                 onClick = onStartPuzzles
             )
+        }
+    }
+}
+
+@Composable
+private fun WelcomeScreen(
+    onSaveName: (String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    val trimmedName = name.trim()
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .semantics { isTraversalGroup = true },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Welcome to Accessible Chess",
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .testTag("welcome_title")
+                        .semantics {
+                            heading()
+                            traversalIndex = 0f
+                        }
+                )
+                Text(
+                    text = "This app is a chess game you play entirely by ear, with spoken moves and full TalkBack support.",
+                    color = HighContrastPalette.TextSecondary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .testTag("welcome_intro_1")
+                        .semantics { traversalIndex = 1f }
+                )
+                Text(
+                    text = "You can play against another player, play against the computer, watch two computers play, or solve puzzles.",
+                    color = HighContrastPalette.TextSecondary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .testTag("welcome_intro_2")
+                        .semantics { traversalIndex = 2f }
+                )
+                Text(
+                    text = "In a game, double tap a piece to select it, then double tap a square to move it.",
+                    color = HighContrastPalette.TextSecondary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .testTag("welcome_intro_3")
+                        .semantics { traversalIndex = 3f }
+                )
+                Text(
+                    text = "Enter your name",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .testTag("welcome_name_heading")
+                        .semantics {
+                            heading()
+                            traversalIndex = 4f
+                        }
+                )
+                Text(
+                    text = "Your name is needed to create your profile and to check your status and your rating.",
+                    color = HighContrastPalette.TextSecondary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .testTag("welcome_name_description")
+                        .semantics { traversalIndex = 5f }
+                )
+                Text(
+                    text = "Your name stays saved until you reset it in Settings",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .testTag("welcome_name_saved_heading")
+                        .semantics {
+                            heading()
+                            traversalIndex = 6f
+                        }
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Your name") },
+                    placeholder = { Text("Type your name") },
+                    singleLine = true,
+                    textStyle = TextStyle(color = HighContrastPalette.TextPrimary, fontSize = 18.sp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (trimmedName.isNotEmpty()) onSaveName(trimmedName) }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .testTag("welcome_name_field")
+                        .semantics { traversalIndex = 7f }
+                )
+                Button(
+                    onClick = { onSaveName(trimmedName) },
+                    enabled = trimmedName.isNotEmpty(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.AccentGold,
+                        contentColor = HighContrastPalette.Background,
+                        disabledContainerColor = HighContrastPalette.Surface,
+                        disabledContentColor = Color(0xFF7B879D)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 62.dp)
+                        .testTag("welcome_save_name")
+                        .semantics { traversalIndex = 8f }
+                ) {
+                    Text("Save", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
         }
     }
 }

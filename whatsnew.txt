@@ -1,2 +1,3 @@
-Move explanations now describe an improving position as still improving, in both English and Hindi.
-A piece that saves another from check now says it has saved it, instead of saying it saved it away.
+The voice pack download and delete popup now follows the app's own UI language, so it is in English like every other screen.
+A new welcome screen explains the app, asks for your name, and saves it until you reset it in Settings.
+The home screen greets you by your saved name.

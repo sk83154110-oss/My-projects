@@ -25,6 +25,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 sealed interface AppScreen {
+    data object Welcome : AppScreen
     data object Start : AppScreen
     data object VsComputerSetup : AppScreen
     data object DemoSetup : AppScreen
@@ -100,6 +101,7 @@ data class MaiaDownloadState(
 
 data class ChessUiState(
     val screen: AppScreen = AppScreen.Start,
+    val playerName: String = "",
     val mode: GameMode = GameMode.TwoPlayers,
     val setupHumanColor: PieceColor = PieceColor.WHITE,
     val setupDifficulty: AiDifficulty = AiDifficulty.EASY,
@@ -199,6 +201,14 @@ data class ChessUiState(
             MaiaRatings.normalize(vsComputerMaiaRating)
         } else {
             null
+        }
+
+    /** The one line the home screen shows under the title, read in a single TalkBack swipe. */
+    val homeGreeting: String
+        get() = if (playerName.isBlank()) {
+            "Welcome"
+        } else {
+            "Welcome to $playerName"
         }
     val savedBgMusicTrack: CustomSoundEntry?
         get() = bgMusicTracks.firstOrNull { it.id == bgMusicSelectedTrackId }
@@ -404,6 +414,7 @@ class ChessViewModel @JvmOverloads constructor(
 
     fun applyInitialSettings(
         language: AppLanguage,
+        playerName: String = "",
         enginePackage: String?,
         voiceName: String?,
         soundChoices: Map<SoundEvent, SoundChoice>,
@@ -457,6 +468,7 @@ class ChessViewModel @JvmOverloads constructor(
             soundEnabled[event] ?: true
         }
         val normalizedSpeechRate = SpeechRateConfig.normalize(speechRate)
+        val resolvedPlayerName = playerName.trim()
         val validBgTrackId = bgMusicSelectedTrackId?.takeIf { id -> bgMusicTracks.any { it.id == id } }
         val clampedBgVolume = bgMusicVolume.coerceIn(
             BackgroundMusicPlayer.MIN_VOLUME,
@@ -465,6 +477,8 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 selectedLanguage = language,
+                playerName = resolvedPlayerName,
+                screen = if (resolvedPlayerName.isBlank()) AppScreen.Welcome else AppScreen.Start,
                 selectedEnginePackage = enginePackage,
                 selectedVoiceName = voiceName,
                 defaultEngine = defaultEngine,
@@ -1405,6 +1419,22 @@ class ChessViewModel @JvmOverloads constructor(
 
     fun consumeAnnouncementReturnFocus() {
         _uiState.update { it.copy(returnFocusToAnnouncementSettings = false) }
+    }
+
+    /** Saves the player's name for good and opens the home screen. */
+    fun savePlayerName(rawName: String) {
+        val name = rawName.trim()
+        if (name.isEmpty()) return
+        val message = ChessStrings.playerNameSaved(name, lang)
+        _uiState.update { it.copy(playerName = name, screen = AppScreen.Start, lastAnnouncement = message) }
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
+    /** Clears the saved name and goes back to the welcome screen so a new one can be entered. */
+    fun resetPlayerName() {
+        val message = ChessStrings.playerNameReset(lang)
+        _uiState.update { it.copy(playerName = "", screen = AppScreen.Welcome, lastAnnouncement = message) }
+        emitFeedback(message, null, forceRepeat = true)
     }
 
     fun openStartMenu(focusMode: StartModeKey? = null) {

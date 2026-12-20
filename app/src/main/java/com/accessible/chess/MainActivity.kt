@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
 
         settingsStorage = SettingsStorage(this)
         val savedLanguage = settingsStorage.loadLanguage()
+        val savedPlayerName = settingsStorage.loadPlayerName().orEmpty()
         val savedEngine = settingsStorage.loadEnginePackage()
         val savedVoice = settingsStorage.loadVoiceName()
         val savedSounds = settingsStorage.loadSoundChoices()
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
+            playerName = savedPlayerName,
             enginePackage = savedEngine,
             voiceName = savedVoice,
             soundChoices = savedSounds,
@@ -288,6 +290,14 @@ class MainActivity : ComponentActivity() {
                 AccessibleChessApp(
                     uiState = uiState,
                     onStartTwoPlayers = viewModel::startTwoPlayerGame,
+                    onSavePlayerName = { name ->
+                        settingsStorage.savePlayerName(name)
+                        viewModel.savePlayerName(name)
+                    },
+                    onResetPlayerName = {
+                        settingsStorage.savePlayerName(null)
+                        viewModel.resetPlayerName()
+                    },
                     onOpenVsComputerSetup = viewModel::openVsComputerSetup,
                     onOpenDemoSetup = viewModel::openDemoSetup,
                     onStartPuzzles = { viewModel.startRandomPuzzleSession() },

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -112,6 +113,8 @@ internal fun SettingsScreen(
     onOpenSoundSettings: () -> Unit,
     onOpenEngineSettings: () -> Unit = {},
     onOpenVoiceInputSettings: () -> Unit = {},
+    playerName: String = "",
+    onResetPlayerName: () -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -371,6 +374,67 @@ internal fun SettingsScreen(
                             )
                             Text(
                                 text = voiceInputLanguage.displayLabel,
+                                color = HighContrastPalette.TextSecondary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Profile section for resetting the saved player name
+                Text(
+                    text = "Profile",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Button(
+                    onClick = onResetPlayerName,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentDanger),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.Surface,
+                        contentColor = HighContrastPalette.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 62.dp)
+                        .testTag("settings_reset_name")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestartAlt,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentDanger,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Reset name",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = playerName.ifBlank { "No name saved" },
                                 color = HighContrastPalette.TextSecondary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -2763,7 +2827,6 @@ internal fun VoiceInputSettingsScreen(
     downloadedPacks: Set<VoiceInputLanguage>,
     downloadingPack: VoiceInputLanguage?,
     downloadProgress: Float,
-    language: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectLanguage: (VoiceInputLanguage) -> Unit,
     onDownloadPack: (VoiceInputLanguage) -> Unit,
     onDeletePack: (VoiceInputLanguage) -> Unit = {},
@@ -2914,7 +2977,7 @@ internal fun VoiceInputSettingsScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = ChessStrings.voiceModelDeleteTitle(language),
+                        text = ChessStrings.voiceModelDeleteTitle(),
                         color = HighContrastPalette.TextPrimary,
                         fontSize = 21.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -2925,7 +2988,7 @@ internal fun VoiceInputSettingsScreen(
                     )
 
                     Text(
-                        text = ChessStrings.voiceModelDeleteMessage(selectedLanguage, language),
+                        text = ChessStrings.voiceModelDeleteMessage(selectedLanguage),
                         color = HighContrastPalette.TextSecondary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
@@ -2946,7 +3009,7 @@ internal fun VoiceInputSettingsScreen(
                                 .testTag("voice_pack_delete_cancel")
                         ) {
                             Text(
-                                text = ChessStrings.voiceModelDeleteCancel(language),
+                                text = ChessStrings.voiceModelDeleteCancel(),
                                 color = HighContrastPalette.TextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -2970,7 +3033,7 @@ internal fun VoiceInputSettingsScreen(
                                 .testTag("voice_pack_delete_confirm")
                         ) {
                             Text(
-                                text = ChessStrings.voiceModelDeleteConfirm(language),
+                                text = ChessStrings.voiceModelDeleteConfirm(),
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 textAlign = TextAlign.Center
