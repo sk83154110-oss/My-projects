@@ -99,9 +99,38 @@ data class MaiaDownloadState(
     val progress: Float
 )
 
+object PlayerRating {
+    const val UNRATED_GAMES = 5
+    const val STARTING_RATING = 600
+    const val MIN_RATING = 600
+    const val MAX_RATING = 3190
+    const val K_FACTOR = 32
+    fun clamp(rating: Int): Int = if (rating <= 0) 0 else rating.coerceIn(MIN_RATING, MAX_RATING)
+    fun opponentRating(difficulty: AiDifficulty, stockfishRating: Int? = null, maiaRating: Int? = null): Int = when {
+        maiaRating != null -> MaiaRatings.normalize(maiaRating)
+        stockfishRating != null -> StockfishRatings.normalize(stockfishRating)
+        else -> when (difficulty) {
+            AiDifficulty.EASY -> 800
+            AiDifficulty.MEDIUM -> 1200
+            AiDifficulty.HARD -> 1600
+        }
+    }
+    fun expectedScore(rating: Int, opponentRating: Int): Double =
+        1.0 / (1.0 + Math.pow(10.0, (opponentRating - rating) / 400.0))
+    fun updatedRating(rating: Int, opponentRating: Int, score: Double): Int {
+        val base = rating.coerceIn(MIN_RATING, MAX_RATING)
+        return (base + K_FACTOR * (score - expectedScore(base, opponentRating))).roundToInt()
+            .coerceIn(MIN_RATING, MAX_RATING)
+    }
+}
+
 data class ChessUiState(
     val screen: AppScreen = AppScreen.Start,
     val playerName: String = "",
+    val playerRating: Int = 0,
+    val gamesPlayed: Int = 0,
+    val gamesWon: Int = 0,
+    val gamesDrawn: Int = 0,
     val mode: GameMode = GameMode.TwoPlayers,
     val setupHumanColor: PieceColor = PieceColor.WHITE,
     val setupDifficulty: AiDifficulty = AiDifficulty.EASY,
@@ -203,13 +232,15 @@ data class ChessUiState(
             null
         }
 
-    /** The one line the home screen shows under the title, read in a single TalkBack swipe. */
+    val hasPlayerRating: Boolean get() = playerRating > 0
+    val ratingSummary: String
+        get() = if (hasPlayerRating) "your rating is $playerRating"
+        else "you are unrated, ${gamesPlayed.coerceAtMost(PlayerRating.UNRATED_GAMES)} of ${PlayerRating.UNRATED_GAMES} games played"
     val homeGreeting: String
-        get() = if (playerName.isBlank()) {
-            "Welcome"
-        } else {
-            "Welcome to $playerName"
-        }
+        get() = if (playerName.isBlank()) "Welcome, $ratingSummary" else "Welcome to $playerName, $ratingSummary"
+    val ratingRowLabel: String
+        get() = if (hasPlayerRating) "Rating $playerRating"
+        else "Unrated, ${gamesPlayed.coerceAtMost(PlayerRating.UNRATED_GAMES)} of ${PlayerRating.UNRATED_GAMES} games played"
     val savedBgMusicTrack: CustomSoundEntry?
         get() = bgMusicTracks.firstOrNull { it.id == bgMusicSelectedTrackId }
 
@@ -287,6 +318,7 @@ class ChessViewModel @JvmOverloads constructor(
     val voicePermissionRequests: SharedFlow<Unit> = _voicePermissionRequests.asSharedFlow()
 
     private var settingsStorage: SettingsStorage? = initialSettingsStorage
+    private var vsComputerGameRecorded = false
     private var engineJob: Job? = null
     private var warmupJob: Job? = null
     private var maiaWarmupJob: Job? = null
@@ -415,6 +447,10 @@ class ChessViewModel @JvmOverloads constructor(
     fun applyInitialSettings(
         language: AppLanguage,
         playerName: String = "",
+        playerRating: Int = 0,
+        gamesPlayed: Int = 0,
+        gamesWon: Int = 0,
+        gamesDrawn: Int = 0,
         enginePackage: String?,
         voiceName: String?,
         soundChoices: Map<SoundEvent, SoundChoice>,
@@ -469,6 +505,10 @@ class ChessViewModel @JvmOverloads constructor(
         }
         val normalizedSpeechRate = SpeechRateConfig.normalize(speechRate)
         val resolvedPlayerName = playerName.trim()
+        val resolvedGamesPlayed = gamesPlayed.coerceAtLeast(0)
+        val resolvedGamesWon = gamesWon.coerceIn(0, resolvedGamesPlayed)
+        val resolvedGamesDrawn = gamesDrawn.coerceIn(0, resolvedGamesPlayed - resolvedGamesWon)
+        val resolvedRating = PlayerRating.clamp(playerRating)
         val validBgTrackId = bgMusicSelectedTrackId?.takeIf { id -> bgMusicTracks.any { it.id == id } }
         val clampedBgVolume = bgMusicVolume.coerceIn(
             BackgroundMusicPlayer.MIN_VOLUME,
@@ -478,6 +518,10 @@ class ChessViewModel @JvmOverloads constructor(
             it.copy(
                 selectedLanguage = language,
                 playerName = resolvedPlayerName,
+                playerRating = resolvedRating,
+                gamesPlayed = resolvedGamesPlayed,
+                gamesWon = resolvedGamesWon,
+                gamesDrawn = resolvedGamesDrawn,
                 screen = if (resolvedPlayerName.isBlank()) AppScreen.Welcome else AppScreen.Start,
                 selectedEnginePackage = enginePackage,
                 selectedVoiceName = voiceName,
@@ -1437,6 +1481,16 @@ class ChessViewModel @JvmOverloads constructor(
         emitFeedback(message, null, forceRepeat = true)
     }
 
+    fun resetPlayerRating() {
+        val message = ChessStrings.playerRatingReset(lang)
+        _uiState.update { it.copy(playerRating = 0, gamesPlayed = 0, gamesWon = 0, gamesDrawn = 0, lastAnnouncement = message) }
+        settingsStorage?.savePlayerRating(0)
+        settingsStorage?.saveGamesPlayed(0)
+        settingsStorage?.saveGamesWon(0)
+        settingsStorage?.saveGamesDrawn(0)
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
     fun openStartMenu(focusMode: StartModeKey? = null) {
         cancelEngineJob()
         demoWasRunningBeforeLeaveDialog = false
@@ -1582,6 +1636,7 @@ class ChessViewModel @JvmOverloads constructor(
 
     fun startVsComputerGame(humanColor: PieceColor, difficulty: AiDifficulty) {
         cancelEngineJob()
+        vsComputerGameRecorded = false
         EngineLearning.beginNewGame()
         activeEnPassantDemoPlan = null
         enPassantDemoStep = 0
@@ -3093,6 +3148,42 @@ class ChessViewModel @JvmOverloads constructor(
         return commitMoveWithSpeechTracking(move, extraAnnouncementPrefix, extraAnnouncementSuffix).first
     }
 
+    private fun recordCompletedVsComputerGame(mode: GameMode, status: GameStatus): String {
+        val vsMode = mode as? GameMode.VsComputer ?: return ""
+        if (vsComputerGameRecorded) return ""
+        vsComputerGameRecorded = true
+        val score = when (status) {
+            is GameStatus.Checkmate -> if (status.winner == vsMode.humanColor) 1.0 else 0.0
+            is GameStatus.Stalemate, is GameStatus.DrawInsufficientMaterial, is GameStatus.DrawFiftyMove -> 0.5
+            else -> return ""
+        }
+        val current = _uiState.value
+        val played = current.gamesPlayed + 1
+        val won = current.gamesWon + if (score == 1.0) 1 else 0
+        val drawn = current.gamesDrawn + if (score == 0.5) 1 else 0
+        val opponentRating = PlayerRating.opponentRating(vsMode.difficulty, vsMode.stockfishRating, vsMode.maiaRating)
+        var rating = current.playerRating
+        val speech = when {
+            rating > 0 -> {
+                val updated = PlayerRating.updatedRating(rating, opponentRating, score)
+                val change = updated - rating
+                rating = updated
+                ChessStrings.playerRatingUpdated(updated, change, lang)
+            }
+            played >= PlayerRating.UNRATED_GAMES -> {
+                rating = PlayerRating.STARTING_RATING
+                ChessStrings.playerRatingStarted(rating, lang)
+            }
+            else -> ""
+        }
+        _uiState.update { it.copy(playerRating = rating, gamesPlayed = played, gamesWon = won, gamesDrawn = drawn) }
+        settingsStorage?.savePlayerRating(rating)
+        settingsStorage?.saveGamesPlayed(played)
+        settingsStorage?.saveGamesWon(won)
+        settingsStorage?.saveGamesDrawn(drawn)
+        return speech
+    }
+
     private fun commitMoveWithSpeechTracking(
         move: ChessMove,
         extraAnnouncementPrefix: String? = null,
@@ -3159,6 +3250,7 @@ class ChessViewModel @JvmOverloads constructor(
         } else {
             ""
         }
+        val ratingSpeech = if (nextState.status.isGameOver) recordCompletedVsComputerGame(current.mode, nextState.status) else ""
         val moveExplanation = if (shouldExplainMove && current.moveAndExplanationEnabled) {
             ChessMoveExplainer.explainMoveDetail(previousState, move, nextState, lang)
         } else {
@@ -3170,11 +3262,15 @@ class ChessViewModel @JvmOverloads constructor(
         } else {
             null
         }
+        val trailingSpeech = listOfNotNull(
+            trailingTurnSpeech?.takeIf { it.isNotBlank() },
+            ratingSpeech.takeIf { it.isNotBlank() }
+        ).joinToString(" ").takeIf { it.isNotBlank() }
         val cue = soundCueForMove(previousState, move, nextState, current.mode)
 
         val hasSpokenParts = announcement.isNotBlank() ||
             moveExplanation.isNotBlank() ||
-            !trailingTurnSpeech.isNullOrBlank()
+            !trailingSpeech.isNullOrBlank()
         val vsComputerMode = current.mode as? GameMode.VsComputer
         val shouldAwaitVoiceComputerReply = fromVoice &&
             vsComputerMode != null &&
@@ -3193,7 +3289,7 @@ class ChessViewModel @JvmOverloads constructor(
         val fullAnnouncement = listOfNotNull(
             announcement.takeIf { it.isNotBlank() },
             moveExplanation.takeIf { it.isNotBlank() },
-            trailingTurnSpeech
+            trailingSpeech
         ).joinToString(" ")
 
         _uiState.update {
@@ -3216,7 +3312,7 @@ class ChessViewModel @JvmOverloads constructor(
                 cue = cue,
                 forceRepeat = false,
                 followUpSpeech = moveExplanation.takeIf { it.isNotBlank() },
-                trailingSpeech = trailingTurnSpeech,
+                trailingSpeech = trailingSpeech,
                 completionId = completionId
             )
         )

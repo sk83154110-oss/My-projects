@@ -57,6 +57,10 @@ class MainActivity : ComponentActivity() {
         settingsStorage = SettingsStorage(this)
         val savedLanguage = settingsStorage.loadLanguage()
         val savedPlayerName = settingsStorage.loadPlayerName().orEmpty()
+        val savedPlayerRating = settingsStorage.loadPlayerRating()
+        val savedGamesPlayed = settingsStorage.loadGamesPlayed()
+        val savedGamesWon = settingsStorage.loadGamesWon()
+        val savedGamesDrawn = settingsStorage.loadGamesDrawn()
         val savedEngine = settingsStorage.loadEnginePackage()
         val savedVoice = settingsStorage.loadVoiceName()
         val savedSounds = settingsStorage.loadSoundChoices()
@@ -105,6 +109,10 @@ class MainActivity : ComponentActivity() {
         viewModel.applyInitialSettings(
             language = savedLanguage,
             playerName = savedPlayerName,
+            playerRating = savedPlayerRating,
+            gamesPlayed = savedGamesPlayed,
+            gamesWon = savedGamesWon,
+            gamesDrawn = savedGamesDrawn,
             enginePackage = savedEngine,
             voiceName = savedVoice,
             soundChoices = savedSounds,
@@ -298,6 +306,7 @@ class MainActivity : ComponentActivity() {
                         settingsStorage.savePlayerName(null)
                         viewModel.resetPlayerName()
                     },
+                    onResetPlayerRating = viewModel::resetPlayerRating,
                     onOpenVsComputerSetup = viewModel::openVsComputerSetup,
                     onOpenDemoSetup = viewModel::openDemoSetup,
                     onStartPuzzles = { viewModel.startRandomPuzzleSession() },

@@ -447,6 +447,30 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString(KEY_PLAYER_NAME, name?.trim().orEmpty()).apply()
     }
 
+    fun loadPlayerRating(): Int = prefs.getInt(KEY_PLAYER_RATING, 0).coerceAtLeast(0)
+
+    fun savePlayerRating(rating: Int) {
+        prefs.edit().putInt(KEY_PLAYER_RATING, PlayerRating.clamp(rating)).apply()
+    }
+
+    fun loadGamesPlayed(): Int = prefs.getInt(KEY_GAMES_PLAYED, 0).coerceAtLeast(0)
+
+    fun saveGamesPlayed(count: Int) {
+        prefs.edit().putInt(KEY_GAMES_PLAYED, count.coerceAtLeast(0)).apply()
+    }
+
+    fun loadGamesWon(): Int = prefs.getInt(KEY_GAMES_WON, 0).coerceAtLeast(0)
+
+    fun saveGamesWon(count: Int) {
+        prefs.edit().putInt(KEY_GAMES_WON, count.coerceAtLeast(0)).apply()
+    }
+
+    fun loadGamesDrawn(): Int = prefs.getInt(KEY_GAMES_DRAWN, 0).coerceAtLeast(0)
+
+    fun saveGamesDrawn(count: Int) {
+        prefs.edit().putInt(KEY_GAMES_DRAWN, count.coerceAtLeast(0)).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
@@ -481,6 +505,10 @@ class SettingsStorage(context: Context) {
         private const val KEY_VOICE_INPUT_LANGUAGE = "voice_input_language"
         private const val KEY_MAIA_ACTIVE_MODEL_ID = "maia_active_model_id"
         private const val KEY_PLAYER_NAME = "player_name"
+        private const val KEY_PLAYER_RATING = "player_rating"
+        private const val KEY_GAMES_PLAYED = "games_played"
+        private const val KEY_GAMES_WON = "games_won"
+        private const val KEY_GAMES_DRAWN = "games_drawn"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
     }
@@ -1511,5 +1539,28 @@ object ChessStrings {
     fun playerNameReset(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "नाम रीसेट हो गया। अब नया नाम डाल सकते हैं।"
         else -> "Name reset. You can enter a new name now."
+    }
+
+    fun playerRatingUpdated(rating: Int, change: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> when {
+            change > 0 -> "आपकी रेटिंग अब $rating है, $change अंक बढ़ गई।"
+            change < 0 -> "आपकी रेटिंग अब $rating है, ${-change} अंक घट गई।"
+            else -> "आपकी रेटिंग अब $rating है, कोई बदलाव नहीं।"
+        }
+        else -> when {
+            change > 0 -> "Your rating is now $rating, up $change."
+            change < 0 -> "Your rating is now $rating, down ${-change}."
+            else -> "Your rating is now $rating, unchanged."
+        }
+    }
+
+    fun playerRatingStarted(rating: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "आपकी रेटिंग शुरू हो गई है, $rating।"
+        else -> "Your rating has started at $rating."
+    }
+
+    fun playerRatingReset(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "रेटिंग रीसेट हो गई। अब आप फिर अनरेटेड हैं, 5 में से 0 गेम खेले।"
+        else -> "Rating reset. You are unrated again, 0 of 5 games played."
     }
 }

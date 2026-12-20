@@ -1,3 +1,4 @@
-The voice pack download and delete popup now follows the app's own UI language, so it is in English like every other screen.
-A new welcome screen explains the app, asks for your name, and saves it until you reset it in Settings.
-The home screen greets you by your saved name.
+The app now keeps a player rating from finished Play vs Computer games, starting at 600 after your first five games.
+Your rating moves after every finished game against the engine you chose, and a draw counts as half a point.
+The home screen greeting now names your rating, and Settings shows it under Reset rating.
+The rating can be reset from Settings.

@@ -115,6 +115,8 @@ internal fun SettingsScreen(
     onOpenVoiceInputSettings: () -> Unit = {},
     playerName: String = "",
     onResetPlayerName: () -> Unit = {},
+    ratingRowLabel: String = "Unrated, 0 of 5 games played",
+    onResetPlayerRating: () -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -435,6 +437,56 @@ internal fun SettingsScreen(
                             )
                             Text(
                                 text = playerName.ifBlank { "No name saved" },
+                                color = HighContrastPalette.TextSecondary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onResetPlayerRating,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.Surface,
+                        contentColor = HighContrastPalette.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 62.dp)
+                        .testTag("settings_reset_rating")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestartAlt,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentCyan,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Reset rating",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = ratingRowLabel,
                                 color = HighContrastPalette.TextSecondary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,

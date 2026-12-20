@@ -181,6 +181,7 @@ fun AccessibleChessApp(
     onStartTwoPlayers: () -> Unit,
     onSavePlayerName: (String) -> Unit = {},
     onResetPlayerName: () -> Unit = {},
+    onResetPlayerRating: () -> Unit = {},
     onOpenVsComputerSetup: () -> Unit,
     onOpenDemoSetup: () -> Unit,
     onStartPuzzles: () -> Unit,
@@ -331,6 +332,8 @@ fun AccessibleChessApp(
             onOpenVoiceInputSettings = onOpenVoiceInputSettings,
             playerName = uiState.playerName,
             onResetPlayerName = onResetPlayerName,
+            ratingRowLabel = uiState.ratingRowLabel,
+            onResetPlayerRating = onResetPlayerRating,
             onCheckForUpdates = onCheckForUpdates,
             onBack = onBackToStart
         )
