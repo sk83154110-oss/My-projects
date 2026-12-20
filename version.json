@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "1.29",
-  "whatsNew": "The voice pack download and delete popup now follows the app's own UI language, so it is in English like every other screen.\nA new welcome screen explains the app, asks for your name, and saves it until you reset it in Settings.\nThe home screen greets you by your saved name.",
+  "versionCode": 30,
+  "versionName": "1.30",
+  "whatsNew": "The app now keeps a player rating from finished Play vs Computer games, starting at 600 after your first five games.\nYour rating moves after every finished game against the engine you chose, and a draw counts as half a point.\nThe home screen greeting now names your rating, and Settings shows it under Reset rating.\nThe rating can be reset from Settings.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
