@@ -190,7 +190,8 @@ fun AccessibleChessApp(
     onSelectSetupDifficulty: (AiDifficulty) -> Unit,
     onConfirmStartVsComputer: () -> Unit,
     onSelectDemoSide: (PieceColor) -> Unit,
-    onSelectDemoLevel: (Int) -> Unit,
+    onSelectDemoWhiteLevel: (Int) -> Unit,
+    onSelectDemoBlackLevel: (Int) -> Unit,
     onConfirmStartDemo: () -> Unit,
     onStartPatternDemo: (DemoPattern) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
@@ -208,12 +209,9 @@ fun AccessibleChessApp(
     onToggleSeparateEngines: (Boolean) -> Unit = {},
     onSelectWhiteEngine: (EngineChoice) -> Unit = {},
     onSelectBlackEngine: (EngineChoice) -> Unit = {},
-    onToggleVsComputerRatingSlider: (Boolean) -> Unit = {},
     onVsComputerStockfishRatingChange: (Int) -> Unit = {},
     onWhiteStockfishRatingChange: (Int) -> Unit = {},
     onBlackStockfishRatingChange: (Int) -> Unit = {},
-    onToggleWhiteStockfishRating: (Boolean) -> Unit = {},
-    onToggleBlackStockfishRating: (Boolean) -> Unit = {},
     onVsComputerMaiaRatingChange: (Int) -> Unit = {},
     onWhiteMaiaRatingChange: (Int) -> Unit = {},
     onBlackMaiaRatingChange: (Int) -> Unit = {},
@@ -294,12 +292,10 @@ fun AccessibleChessApp(
             selectedColor = uiState.setupHumanColor,
             selectedDifficulty = uiState.setupDifficulty,
             effectiveOpponentEngine = uiState.effectiveVsComputerEngine(uiState.setupHumanColor),
-            useRatingSlider = uiState.vsComputerUseRatingSlider,
             stockfishRating = uiState.vsComputerStockfishRating,
             maiaRating = uiState.vsComputerMaiaRating,
             onSelectColor = onSelectSetupColor,
             onSelectDifficulty = onSelectSetupDifficulty,
-            onToggleUseRatingSlider = onToggleVsComputerRatingSlider,
             onStockfishRatingChange = onVsComputerStockfishRatingChange,
             onMaiaRatingChange = onVsComputerMaiaRatingChange,
             onStart = onConfirmStartVsComputer,
@@ -307,10 +303,22 @@ fun AccessibleChessApp(
         )
         AppScreen.DemoSetup -> DemoSetupScreen(
             selectedSide = uiState.setupDemoSide,
-            selectedLevel = uiState.setupDemoLevel,
+            whiteEngine = uiState.effectiveWhiteEngine(),
+            blackEngine = uiState.effectiveBlackEngine(),
+            whiteLevel = uiState.demoWhiteLevel,
+            blackLevel = uiState.demoBlackLevel,
+            whiteStockfishRating = uiState.whiteStockfishRating,
+            blackStockfishRating = uiState.blackStockfishRating,
+            whiteMaiaRating = uiState.whiteMaiaRating,
+            blackMaiaRating = uiState.blackMaiaRating,
             selectedLanguage = uiState.selectedLanguage,
             onSelectSide = onSelectDemoSide,
-            onSelectLevel = onSelectDemoLevel,
+            onSelectWhiteLevel = onSelectDemoWhiteLevel,
+            onSelectBlackLevel = onSelectDemoBlackLevel,
+            onWhiteStockfishRatingChange = onWhiteStockfishRatingChange,
+            onBlackStockfishRatingChange = onBlackStockfishRatingChange,
+            onWhiteMaiaRatingChange = onWhiteMaiaRatingChange,
+            onBlackMaiaRatingChange = onBlackMaiaRatingChange,
             onStartDemo = onConfirmStartDemo,
             onStartPatternDemo = onStartPatternDemo,
             onBack = onBackToStart
@@ -368,8 +376,6 @@ fun AccessibleChessApp(
             selectedBlackEngine = uiState.blackEngineChoice,
             whiteStockfishRating = uiState.whiteStockfishRating,
             blackStockfishRating = uiState.blackStockfishRating,
-            whiteStockfishRatingEnabled = uiState.whiteStockfishRatingEnabled,
-            blackStockfishRatingEnabled = uiState.blackStockfishRatingEnabled,
             whiteMaiaRating = uiState.whiteMaiaRating,
             blackMaiaRating = uiState.blackMaiaRating,
             downloadedMaiaModels = uiState.downloadedMaiaModels,
@@ -382,8 +388,6 @@ fun AccessibleChessApp(
             onSelectBlackEngine = onSelectBlackEngine,
             onWhiteStockfishRatingChange = onWhiteStockfishRatingChange,
             onBlackStockfishRatingChange = onBlackStockfishRatingChange,
-            onToggleWhiteStockfishRating = onToggleWhiteStockfishRating,
-            onToggleBlackStockfishRating = onToggleBlackStockfishRating,
             onWhiteMaiaRatingChange = onWhiteMaiaRatingChange,
             onBlackMaiaRatingChange = onBlackMaiaRatingChange,
             onOpenMaiaModel = onOpenMaiaModel,
@@ -926,12 +930,10 @@ internal fun VsComputerSetupScreen(
     selectedColor: PieceColor,
     selectedDifficulty: AiDifficulty,
     effectiveOpponentEngine: EngineChoice = EngineChoice.CLASSIC,
-    useRatingSlider: Boolean = false,
     stockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     maiaRating: Int = MaiaRatings.DEFAULT_RATING,
     onSelectColor: (PieceColor) -> Unit,
     onSelectDifficulty: (AiDifficulty) -> Unit,
-    onToggleUseRatingSlider: (Boolean) -> Unit = {},
     onStockfishRatingChange: (Int) -> Unit = {},
     onMaiaRatingChange: (Int) -> Unit = {},
     onStart: () -> Unit,
@@ -1023,74 +1025,20 @@ internal fun VsComputerSetupScreen(
                     )
                 }
 
-                val isStockfishOpponent = effectiveOpponentEngine == EngineChoice.STOCKFISH
-                if (isStockfishOpponent) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = HighContrastPalette.SurfaceElevated,
-                        border = BorderStroke(
-                            width = 2.dp,
-                            color = if (useRatingSlider) HighContrastPalette.AccentGold else HighContrastPalette.Border
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 58.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .testTag("setup_rating_slider_checkbox")
-                            .toggleable(
-                                value = useRatingSlider,
-                                role = Role.Checkbox,
-                                onValueChange = onToggleUseRatingSlider
-                            )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Checkbox(
-                                checked = useRatingSlider,
-                                onCheckedChange = null,
-                                colors = CheckboxDefaults.colors(
-                                    checkedColor = HighContrastPalette.AccentGold,
-                                    checkmarkColor = HighContrastPalette.Background,
-                                    uncheckedColor = HighContrastPalette.TextSecondary
-                                ),
-                                modifier = Modifier.clearAndSetSemantics {}
-                            )
-                            Text(
-                                text = "Show rating as slider",
-                                color = if (useRatingSlider) {
-                                    HighContrastPalette.AccentGold
-                                } else {
-                                    HighContrastPalette.TextPrimary
-                                },
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-
-                val isMaiaOpponent = effectiveOpponentEngine == EngineChoice.MAIA
-                if (isMaiaOpponent) {
-                    MaiaRatingSliderCard(
+                when (effectiveOpponentEngine) {
+                    EngineChoice.MAIA -> MaiaRatingSliderCard(
                         label = "Maia rating",
                         rating = maiaRating,
                         sliderTag = "setup_maia_rating_slider",
                         onRatingChange = onMaiaRatingChange
                     )
-                } else if (isStockfishOpponent && useRatingSlider) {
-                    StockfishRatingSliderCard(
+                    EngineChoice.STOCKFISH -> StockfishRatingSliderCard(
                         label = "Stockfish rating",
                         rating = stockfishRating,
                         sliderTag = "setup_stockfish_rating_slider",
                         onRatingChange = onStockfishRatingChange
                     )
-                } else {
+                    else -> {
                     Text(
                         text = "Choose difficulty",
                         color = HighContrastPalette.AccentGold,
@@ -1109,6 +1057,7 @@ internal fun VsComputerSetupScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
+                    }
                     }
                 }
 
@@ -1844,7 +1793,14 @@ private fun TopModeBar(
             "Vs Computer ($levelOrRating) · ${mode.humanColor.capitalized()}"
         }
         is GameMode.Demo -> {
-            val base = mode.pattern?.barLabel ?: "Computer vs Computer · Level ${mode.level}"
+            val detail = ChessStrings.demoLevelsDetail(
+                whiteLevel = mode.whiteLevel,
+                blackLevel = mode.blackLevel,
+                whiteRating = mode.whiteStockfishRating ?: mode.whiteMaiaRating,
+                blackRating = mode.blackStockfishRating ?: mode.blackMaiaRating,
+                lang = ChessStrings.UI_LANGUAGE
+            )
+            val base = mode.pattern?.barLabel ?: "Computer vs Computer · $detail"
             val side = mode.userSide.capitalized()
             when {
                 uiState.isDemoRunning -> "$base · $side"

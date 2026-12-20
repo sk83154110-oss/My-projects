@@ -234,7 +234,8 @@ class ChessUpgradeTest {
 
         // Choose Black side and start live demo.
         vm.selectSetupDemoSide(PieceColor.BLACK)
-        vm.selectSetupDemoLevel(3)
+        vm.selectSetupWhiteDemoLevel(3)
+        vm.selectSetupBlackDemoLevel(3)
         vm.confirmStartDemo()
         assertTrue(vm.uiState.value.isDemoRunning)
         assertFalse(vm.uiState.value.isDemoPaused)
@@ -274,7 +275,7 @@ class ChessUpgradeTest {
         vm.onNewGame()
         assertEquals(AppScreen.VsComputerSetup, vm.uiState.value.screen)
 
-        vm.startComputerDemo(level = 4, userSide = PieceColor.BLACK)
+        vm.startComputerDemo(whiteLevel = 4, blackLevel = 4, userSide = PieceColor.BLACK)
         vm.onNewGame()
         assertEquals(AppScreen.DemoSetup, vm.uiState.value.screen)
     }
@@ -439,7 +440,7 @@ class ChessUpgradeTest {
         val cases = listOf(
             StartModeKey.TWO_PLAYERS to { vm.startTwoPlayerGame() },
             StartModeKey.VS_COMPUTER to { vm.startVsComputerGame(PieceColor.WHITE, AiDifficulty.EASY) },
-            StartModeKey.DEMO to { vm.startComputerDemo(level = 2, userSide = PieceColor.WHITE) },
+            StartModeKey.DEMO to { vm.startComputerDemo(whiteLevel = 2, blackLevel = 2, userSide = PieceColor.WHITE) },
             StartModeKey.PUZZLES to { vm.startRandomPuzzleSession(ChessPuzzleRepository.puzzles.take(10)) }
         )
 
@@ -488,7 +489,7 @@ class ChessUpgradeTest {
         val events = mutableListOf<AudioFeedbackEvent>()
         val job = launch { vm.audioEvents.collect { events.add(it) } }
 
-        vm.startPatternDemo(DemoPattern.EN_PASSANT, userSide = PieceColor.WHITE, level = 3)
+        vm.startPatternDemo(DemoPattern.EN_PASSANT, userSide = PieceColor.WHITE, whiteLevel = 3, blackLevel = 3)
         // Step 1 (d7->d5) at 50ms, Step 2 (e5->d6 en passant) at 100ms.
         advanceTimeBy(115L)
         vm.stopDemo()
@@ -626,7 +627,8 @@ class ChessUpgradeTest {
         vm.selectSetupDifficulty(AiDifficulty.HARD)
         vm.openDemoSetup()
         vm.selectSetupDemoSide(PieceColor.BLACK)
-        vm.selectSetupDemoLevel(8)
+        vm.selectSetupWhiteDemoLevel(8)
+        vm.selectSetupBlackDemoLevel(8)
         vm.openSettings()
         vm.openSoundPicker(SoundEvent.PIECE_MOVE)
         vm.selectDraftSound(SoundChoice.BuiltIn(2))
@@ -768,7 +770,7 @@ class ChessUpgradeTest {
         val events = mutableListOf<AudioFeedbackEvent>()
         val job = launch { liveVm.audioEvents.collect { events.add(it) } }
 
-        liveVm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+        liveVm.startComputerDemo(whiteLevel = 2, blackLevel = 2, userSide = PieceColor.WHITE)
         advanceTimeBy(60L)
 
         // Move 1 has happened with non-empty explanation detail and pending completionId.
@@ -812,7 +814,7 @@ class ChessUpgradeTest {
         val fastEvents = mutableListOf<AudioFeedbackEvent>()
         val fastJob = launch { fastVm.audioEvents.collect { fastEvents.add(it) } }
 
-        fastVm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+        fastVm.startComputerDemo(whiteLevel = 2, blackLevel = 2, userSide = PieceColor.WHITE)
         advanceTimeBy(160L)
         fastVm.stopDemo()
         advanceUntilIdle()
@@ -879,7 +881,7 @@ class ChessUpgradeTest {
         val events = mutableListOf<AudioFeedbackEvent>()
         val job = launch { vm.audioEvents.collect { events.add(it) } }
 
-        vm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+        vm.startComputerDemo(whiteLevel = 2, blackLevel = 2, userSide = PieceColor.WHITE)
         advanceTimeBy(60L)
         vm.stopDemo()
         advanceUntilIdle()
@@ -902,7 +904,7 @@ class ChessUpgradeTest {
         offVm.setMoveExplanationEnabled(false)
         val offEvents = mutableListOf<AudioFeedbackEvent>()
         val offJob = launch { offVm.audioEvents.collect { offEvents.add(it) } }
-        offVm.startComputerDemo(level = 2, userSide = PieceColor.WHITE)
+        offVm.startComputerDemo(whiteLevel = 2, blackLevel = 2, userSide = PieceColor.WHITE)
         advanceTimeBy(60L)
         offVm.stopDemo()
         advanceUntilIdle()
@@ -1200,7 +1202,7 @@ class ChessUpgradeTest {
         assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
         assertTrue("Starting Vs Computer must restart background music from beginning", events.last().restartBackgroundMusic)
 
-        vm.startComputerDemo(level = 4, userSide = PieceColor.WHITE)
+        vm.startComputerDemo(whiteLevel = 4, blackLevel = 4, userSide = PieceColor.WHITE)
         testDispatcher.scheduler.runCurrent()
         assertEquals(SoundCue.Event(SoundEvent.GAME_START), events.last().cue)
         assertTrue("Starting Computer vs Computer must restart background music from beginning", events.last().restartBackgroundMusic)
@@ -1730,7 +1732,8 @@ class ChessUpgradeTest {
 
         // Default setup choices: Easy for Play vs Computer, Level 1 for Computer vs Computer.
         assertEquals(AiDifficulty.EASY, vm.uiState.value.setupDifficulty)
-        assertEquals(1, vm.uiState.value.setupDemoLevel)
+        assertEquals(1, vm.uiState.value.demoWhiteLevel)
+        assertEquals(1, vm.uiState.value.demoBlackLevel)
 
         // Confirming defaults starts Easy / Level 1 respectively.
         vm.openVsComputerSetup()
@@ -1741,7 +1744,8 @@ class ChessUpgradeTest {
         vm.openDemoSetup()
         vm.confirmStartDemo()
         val demoMode = vm.uiState.value.mode as GameMode.Demo
-        assertEquals(1, demoMode.level)
+        assertEquals(1, demoMode.whiteLevel)
+        assertEquals(1, demoMode.blackLevel)
         vm.stopDemo()
         advanceUntilIdle()
 
@@ -1752,9 +1756,12 @@ class ChessUpgradeTest {
         assertEquals(AiDifficulty.HARD, (vm.uiState.value.mode as GameMode.VsComputer).difficulty)
 
         vm.openDemoSetup()
-        vm.selectSetupDemoLevel(7)
+        vm.selectSetupWhiteDemoLevel(7)
+        vm.selectSetupBlackDemoLevel(4)
         vm.confirmStartDemo()
-        assertEquals(7, (vm.uiState.value.mode as GameMode.Demo).level)
+        val updatedDemo = vm.uiState.value.mode as GameMode.Demo
+        assertEquals(7, updatedDemo.whiteLevel)
+        assertEquals(4, updatedDemo.blackLevel)
         vm.stopDemo()
         advanceUntilIdle()
     }
@@ -1836,7 +1843,7 @@ class ChessUpgradeTest {
                 val captured = mutableListOf<AudioFeedbackEvent>()
                 val job = launch { vm.audioEvents.collect { captured.add(it) } }
                 runCurrent()
-                vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+                vm.startComputerDemo(whiteLevel = 1, blackLevel = 1, userSide = PieceColor.WHITE)
                 advanceTimeBy(60L)
                 runCurrent()
                 val moveEvent = captured.last { it.cue != SoundCue.Event(SoundEvent.GAME_START) }
@@ -1897,7 +1904,7 @@ class ChessUpgradeTest {
             val silentEvents = mutableListOf<AudioFeedbackEvent>()
             val silentJob = launch { silentVm.audioEvents.collect { silentEvents.add(it) } }
             runCurrent()
-            silentVm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+            silentVm.startComputerDemo(whiteLevel = 1, blackLevel = 1, userSide = PieceColor.WHITE)
             advanceTimeBy(160L)
             runCurrent()
             silentJob.cancel()
@@ -1959,7 +1966,7 @@ class ChessUpgradeTest {
         val events = mutableListOf<AudioFeedbackEvent>()
         val job = launch { vm.audioEvents.collect { events.add(it) } }
         runCurrent()
-        vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+        vm.startComputerDemo(whiteLevel = 1, blackLevel = 1, userSide = PieceColor.WHITE)
         advanceTimeBy(60L)
         runCurrent()
         assertEquals(1, vm.uiState.value.history.size)
@@ -2167,7 +2174,7 @@ class ChessUpgradeTest {
             runCurrent()
 
             // Start demo, pause immediately, and play manual opening leading to White kingside castling.
-            vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+            vm.startComputerDemo(whiteLevel = 1, blackLevel = 1, userSide = PieceColor.WHITE)
             vm.pauseDemo()
             runCurrent()
 
@@ -2317,7 +2324,7 @@ class ChessUpgradeTest {
         vm.requestLeaveGame()
         vm.confirmLeaveGame()
         runCurrent()
-        vm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+        vm.startComputerDemo(whiteLevel = 1, blackLevel = 1, userSide = PieceColor.WHITE)
         runCurrent()
         assertTrue(events.last().restartBackgroundMusic)
         val countBeforePauseResume = events.size
@@ -2404,7 +2411,7 @@ class ChessUpgradeTest {
         assertFalse("Hindi Black turn must NOT announce White pieces: $blackSpeechHi", blackSpeechHi.contains("सफ़ेद मोहरे"))
 
         // 3. Computer vs Computer when user chose WHITE, paused on Black's turn -> announces Black's pieces.
-        vm.startComputerDemo(level = 5, userSide = PieceColor.WHITE)
+        vm.startComputerDemo(whiteLevel = 5, blackLevel = 5, userSide = PieceColor.WHITE)
         vm.pauseDemo()
         runCurrent()
         assertEquals(PieceColor.WHITE, vm.uiState.value.gameState.turn)
@@ -2671,7 +2678,7 @@ class ChessUpgradeTest {
         assertFalse(shouldFlipBoard(GameMode.VsComputer(PieceColor.WHITE, AiDifficulty.MEDIUM)))
         assertFalse(shouldFlipBoard(GameMode.TwoPlayers))
         assertFalse(shouldFlipBoard(GameMode.Puzzles))
-        assertFalse(shouldFlipBoard(GameMode.Demo(level = 5, userSide = PieceColor.BLACK)))
+        assertFalse(shouldFlipBoard(GameMode.Demo(whiteLevel = 5, blackLevel = 5, userSide = PieceColor.BLACK)))
         assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7), boardDisplayRanks(flipped = true))
         assertEquals(listOf(7, 6, 5, 4, 3, 2, 1, 0), boardDisplayFiles(flipped = true))
         assertEquals(listOf(7, 6, 5, 4, 3, 2, 1, 0), boardDisplayRanks(flipped = false))
@@ -3579,7 +3586,7 @@ class ChessUpgradeTest {
         demoVm.onLanguageUpdated(AppLanguage.HINDI, "hi-voice", supportsHindi = true)
         demoVm.setMoveExplanationEnabled(true)
         demoVm.setTurnAnnouncementEnabled(false)
-        demoVm.startComputerDemo(level = 1, userSide = PieceColor.WHITE)
+        demoVm.startComputerDemo(whiteLevel = 1, blackLevel = 1, userSide = PieceColor.WHITE)
         advanceTimeBy(200L)
         for (ev in demoEvents) {
             assertFalse("Demo speech must omit turn line: ${ev.speech}", ev.speech.contains("की चाल है") || ev.speech.contains("to move"))

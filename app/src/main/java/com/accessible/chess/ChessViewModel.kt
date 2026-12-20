@@ -58,7 +58,8 @@ sealed interface GameMode {
         val maiaRating: Int? = null
     ) : GameMode
     data class Demo(
-        val level: Int = 5,
+        val whiteLevel: Int = 5,
+        val blackLevel: Int = 5,
         val userSide: PieceColor = PieceColor.WHITE,
         val pattern: DemoPattern? = null,
         val whiteEngine: EngineChoice = EngineChoice.CLASSIC,
@@ -172,17 +173,15 @@ data class ChessUiState(
     val setupHumanColor: PieceColor = PieceColor.WHITE,
     val setupDifficulty: AiDifficulty = AiDifficulty.EASY,
     val setupDemoSide: PieceColor = PieceColor.WHITE,
-    val setupDemoLevel: Int = 1,
+    val demoWhiteLevel: Int = 1,
+    val demoBlackLevel: Int = 1,
     val defaultEngine: EngineChoice = EngineChoice.CLASSIC,
     val separateEnginesEnabled: Boolean = false,
     val whiteEngineChoice: EngineChoice = EngineChoice.CLASSIC,
     val blackEngineChoice: EngineChoice = EngineChoice.CLASSIC,
-    val vsComputerUseRatingSlider: Boolean = false,
     val vsComputerStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     val whiteStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     val blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
-    val whiteStockfishRatingEnabled: Boolean = true,
-    val blackStockfishRatingEnabled: Boolean = true,
     val vsComputerMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     val whiteMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     val blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
@@ -255,8 +254,14 @@ data class ChessUiState(
             defaultEngine
         }
 
+    fun effectiveWhiteEngine(): EngineChoice =
+        if (separateEnginesEnabled) whiteEngineChoice else defaultEngine
+
+    fun effectiveBlackEngine(): EngineChoice =
+        if (separateEnginesEnabled) blackEngineChoice else defaultEngine
+
     fun effectiveVsComputerStockfishRating(humanColor: PieceColor = setupHumanColor): Int? =
-        if (effectiveVsComputerEngine(humanColor) == EngineChoice.STOCKFISH && vsComputerUseRatingSlider) {
+        if (effectiveVsComputerEngine(humanColor) == EngineChoice.STOCKFISH) {
             StockfishRatings.normalize(vsComputerStockfishRating)
         } else {
             null
@@ -510,15 +515,14 @@ class ChessViewModel @JvmOverloads constructor(
         separateEnginesEnabled: Boolean = false,
         whiteEngineChoice: EngineChoice = EngineChoice.CLASSIC,
         blackEngineChoice: EngineChoice = EngineChoice.CLASSIC,
-        vsComputerUseRatingSlider: Boolean = false,
         vsComputerStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
         whiteStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
         blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
-        whiteStockfishRatingEnabled: Boolean = true,
-        blackStockfishRatingEnabled: Boolean = true,
         vsComputerMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
         whiteMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
         blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
+        demoWhiteLevel: Int = 1,
+        demoBlackLevel: Int = 1,
         voiceInputLanguage: VoiceInputLanguage = VoiceInputLanguage.HINDI,
         hasMicPermission: Boolean = false,
         downloadedVoicePacks: Set<VoiceInputLanguage> = emptySet(),
@@ -568,15 +572,14 @@ class ChessViewModel @JvmOverloads constructor(
                 separateEnginesEnabled = separateEnginesEnabled,
                 whiteEngineChoice = whiteEngineChoice,
                 blackEngineChoice = blackEngineChoice,
-                vsComputerUseRatingSlider = vsComputerUseRatingSlider,
                 vsComputerStockfishRating = StockfishRatings.normalize(vsComputerStockfishRating),
                 whiteStockfishRating = StockfishRatings.normalize(whiteStockfishRating),
                 blackStockfishRating = StockfishRatings.normalize(blackStockfishRating),
-                whiteStockfishRatingEnabled = whiteStockfishRatingEnabled,
-                blackStockfishRatingEnabled = blackStockfishRatingEnabled,
                 vsComputerMaiaRating = MaiaRatings.normalize(vsComputerMaiaRating),
                 whiteMaiaRating = MaiaRatings.normalize(whiteMaiaRating),
                 blackMaiaRating = MaiaRatings.normalize(blackMaiaRating),
+                demoWhiteLevel = demoWhiteLevel.coerceIn(1, 10),
+                demoBlackLevel = demoBlackLevel.coerceIn(1, 10),
                 soundChoices = normalizedChoices,
                 soundEnabled = normalizedEnabled,
                 customSounds = normalizedCustom,
@@ -700,11 +703,6 @@ class ChessViewModel @JvmOverloads constructor(
         shutdownMaiaIfUnused()
     }
 
-    fun setVsComputerUseRatingSlider(enabled: Boolean) {
-        _uiState.update { it.copy(vsComputerUseRatingSlider = enabled) }
-        settingsStorage?.saveVsComputerRatingSliderEnabled(enabled)
-    }
-
     fun setVsComputerStockfishRating(rating: Int) {
         val normalized = StockfishRatings.normalize(rating)
         _uiState.update { it.copy(vsComputerStockfishRating = normalized) }
@@ -721,16 +719,6 @@ class ChessViewModel @JvmOverloads constructor(
         val normalized = StockfishRatings.normalize(rating)
         _uiState.update { it.copy(blackStockfishRating = normalized) }
         settingsStorage?.saveBlackStockfishRating(normalized)
-    }
-
-    fun setWhiteStockfishRatingEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(whiteStockfishRatingEnabled = enabled) }
-        settingsStorage?.saveWhiteStockfishRatingEnabled(enabled)
-    }
-
-    fun setBlackStockfishRatingEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(blackStockfishRatingEnabled = enabled) }
-        settingsStorage?.saveBlackStockfishRatingEnabled(enabled)
     }
 
     fun setVsComputerMaiaRating(rating: Int) {
@@ -1475,7 +1463,8 @@ class ChessViewModel @JvmOverloads constructor(
         val demoMode = current.mode as? GameMode.Demo
         if (shouldResumeDemo && demoMode != null && !current.gameState.status.isGameOver) {
             launchLiveDemoLoop(
-                level = demoMode.level,
+                whiteLevel = demoMode.whiteLevel,
+                blackLevel = demoMode.blackLevel,
                 userSide = demoMode.userSide,
                 pattern = demoMode.pattern,
                 whiteEngine = demoMode.whiteEngine,
@@ -1624,9 +1613,14 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(setupDemoSide = color) }
     }
 
-    fun selectSetupDemoLevel(level: Int) {
+    fun selectSetupWhiteDemoLevel(level: Int) {
         // Silent state update: TalkBack already announces the selected level once.
-        _uiState.update { it.copy(setupDemoLevel = level.coerceIn(1, 10)) }
+        _uiState.update { it.copy(demoWhiteLevel = level.coerceIn(1, 10)) }
+    }
+
+    fun selectSetupBlackDemoLevel(level: Int) {
+        // Silent state update: TalkBack already announces the selected level once.
+        _uiState.update { it.copy(demoBlackLevel = level.coerceIn(1, 10)) }
     }
 
     fun confirmStartVsComputer() {
@@ -1637,7 +1631,8 @@ class ChessViewModel @JvmOverloads constructor(
     fun confirmStartDemo() {
         val cur = _uiState.value
         startComputerDemo(
-            level = cur.setupDemoLevel,
+            whiteLevel = cur.demoWhiteLevel,
+            blackLevel = cur.demoBlackLevel,
             userSide = cur.setupDemoSide
         )
     }
@@ -1731,9 +1726,10 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Starts an unscripted live AI-vs-AI demo game at [level] with the user's chosen [userSide] using the configured engines. */
+    /** Starts an unscripted live AI-vs-AI demo game at [whiteLevel] and [blackLevel] with the user's chosen [userSide] using the configured engines. */
     fun startComputerDemo(
-        level: Int = _uiState.value.setupDemoLevel,
+        whiteLevel: Int = _uiState.value.demoWhiteLevel,
+        blackLevel: Int = _uiState.value.demoBlackLevel,
         userSide: PieceColor = _uiState.value.setupDemoSide
     ) {
         cancelEngineJob()
@@ -1741,19 +1737,16 @@ class ChessViewModel @JvmOverloads constructor(
         activeEnPassantDemoPlan = null
         enPassantDemoStep = 0
         val cur = _uiState.value
-        val clampedLevel = level.coerceIn(1, 10)
+        val clampedWhiteLevel = whiteLevel.coerceIn(1, 10)
+        val clampedBlackLevel = blackLevel.coerceIn(1, 10)
         val whiteEngine = effectiveWhiteEngine()
         val blackEngine = effectiveBlackEngine()
-        val whiteRating = if (whiteEngine == EngineChoice.STOCKFISH &&
-            (!cur.separateEnginesEnabled || cur.whiteStockfishRatingEnabled)
-        ) {
+        val whiteRating = if (whiteEngine == EngineChoice.STOCKFISH) {
             StockfishRatings.normalize(cur.whiteStockfishRating)
         } else {
             null
         }
-        val blackRating = if (blackEngine == EngineChoice.STOCKFISH &&
-            (!cur.separateEnginesEnabled || cur.blackStockfishRatingEnabled)
-        ) {
+        val blackRating = if (blackEngine == EngineChoice.STOCKFISH) {
             StockfishRatings.normalize(cur.blackStockfishRating)
         } else {
             null
@@ -1773,18 +1766,21 @@ class ChessViewModel @JvmOverloads constructor(
         demoPositionCounts[initial.positionKey()] = 1
 
         val message = ChessStrings.demoStarted(
-            level = clampedLevel,
+            level = clampedWhiteLevel,
             userSide = userSide,
             lang = lang,
             whiteStockfishRating = whiteRating ?: whiteMaiaRating,
             blackStockfishRating = blackRating ?: blackMaiaRating,
-            announceTurn = cur.turnAnnouncementEnabled
+            announceTurn = cur.turnAnnouncementEnabled,
+            whiteLevel = clampedWhiteLevel,
+            blackLevel = clampedBlackLevel
         )
         _uiState.update {
             it.copy(
                 screen = AppScreen.Board,
                 mode = GameMode.Demo(
-                    level = clampedLevel,
+                    whiteLevel = clampedWhiteLevel,
+                    blackLevel = clampedBlackLevel,
                     userSide = userSide,
                     pattern = null,
                     whiteEngine = whiteEngine,
@@ -1794,7 +1790,8 @@ class ChessViewModel @JvmOverloads constructor(
                     whiteMaiaRating = whiteMaiaRating,
                     blackMaiaRating = blackMaiaRating
                 ),
-                setupDemoLevel = clampedLevel,
+                demoWhiteLevel = clampedWhiteLevel,
+                demoBlackLevel = clampedBlackLevel,
                 setupDemoSide = userSide,
                 gameState = initial,
                 selectedSquare = null,
@@ -1820,7 +1817,8 @@ class ChessViewModel @JvmOverloads constructor(
             warmupMaiaInBackground()
         }
         launchLiveDemoLoop(
-            level = clampedLevel,
+            whiteLevel = clampedWhiteLevel,
+            blackLevel = clampedBlackLevel,
             userSide = userSide,
             pattern = null,
             whiteEngine = whiteEngine,
@@ -1839,24 +1837,22 @@ class ChessViewModel @JvmOverloads constructor(
     fun startPatternDemo(
         pattern: DemoPattern,
         userSide: PieceColor = _uiState.value.setupDemoSide,
-        level: Int = _uiState.value.setupDemoLevel
+        whiteLevel: Int = _uiState.value.demoWhiteLevel,
+        blackLevel: Int = _uiState.value.demoBlackLevel
     ) {
         cancelEngineJob()
         EngineLearning.beginNewGame()
         val cur = _uiState.value
-        val clampedLevel = level.coerceIn(1, 10)
+        val clampedWhiteLevel = whiteLevel.coerceIn(1, 10)
+        val clampedBlackLevel = blackLevel.coerceIn(1, 10)
         val whiteEngine = effectiveWhiteEngine()
         val blackEngine = effectiveBlackEngine()
-        val whiteRating = if (whiteEngine == EngineChoice.STOCKFISH &&
-            (!cur.separateEnginesEnabled || cur.whiteStockfishRatingEnabled)
-        ) {
+        val whiteRating = if (whiteEngine == EngineChoice.STOCKFISH) {
             StockfishRatings.normalize(cur.whiteStockfishRating)
         } else {
             null
         }
-        val blackRating = if (blackEngine == EngineChoice.STOCKFISH &&
-            (!cur.separateEnginesEnabled || cur.blackStockfishRatingEnabled)
-        ) {
+        val blackRating = if (blackEngine == EngineChoice.STOCKFISH) {
             StockfishRatings.normalize(cur.blackStockfishRating)
         } else {
             null
@@ -1894,7 +1890,8 @@ class ChessViewModel @JvmOverloads constructor(
             it.copy(
                 screen = AppScreen.Board,
                 mode = GameMode.Demo(
-                    level = clampedLevel,
+                    whiteLevel = clampedWhiteLevel,
+                    blackLevel = clampedBlackLevel,
                     userSide = userSide,
                     pattern = pattern,
                     whiteEngine = whiteEngine,
@@ -1904,7 +1901,8 @@ class ChessViewModel @JvmOverloads constructor(
                     whiteMaiaRating = whiteMaiaRating,
                     blackMaiaRating = blackMaiaRating
                 ),
-                setupDemoLevel = clampedLevel,
+                demoWhiteLevel = clampedWhiteLevel,
+                demoBlackLevel = clampedBlackLevel,
                 setupDemoSide = userSide,
                 gameState = initial,
                 selectedSquare = null,
@@ -1924,7 +1922,8 @@ class ChessViewModel @JvmOverloads constructor(
         }
         emitFeedback(message, SoundCue.Event(SoundEvent.GAME_START), restartBackgroundMusic = true)
         launchLiveDemoLoop(
-            level = clampedLevel,
+            whiteLevel = clampedWhiteLevel,
+            blackLevel = clampedBlackLevel,
             userSide = userSide,
             pattern = pattern,
             whiteEngine = whiteEngine,
@@ -1988,7 +1987,8 @@ class ChessViewModel @JvmOverloads constructor(
         }
         emitFeedback(message, null)
         launchLiveDemoLoop(
-            level = demoMode.level,
+            whiteLevel = demoMode.whiteLevel,
+            blackLevel = demoMode.blackLevel,
             userSide = demoMode.userSide,
             pattern = demoMode.pattern,
             whiteEngine = demoMode.whiteEngine,
@@ -2991,7 +2991,8 @@ class ChessViewModel @JvmOverloads constructor(
      * a 2.5-second gap before the next side moves automatically.
      */
     private fun launchLiveDemoLoop(
-        level: Int,
+        whiteLevel: Int,
+        blackLevel: Int,
         userSide: PieceColor,
         pattern: DemoPattern?,
         whiteEngine: EngineChoice = EngineChoice.CLASSIC,
@@ -3001,8 +3002,9 @@ class ChessViewModel @JvmOverloads constructor(
         whiteMaiaRating: Int? = null,
         blackMaiaRating: Int? = null
     ) {
-        val stepDelayMs = demoMoveIntervalOverrideMs ?: ChessAi.demoMoveDelayMsForLevel(level)
-        val firstDelayMs = demoMoveIntervalOverrideMs ?: (stepDelayMs * 0.65).toLong().coerceAtLeast(1200L)
+        val initialLevel = if (_uiState.value.gameState.turn == PieceColor.WHITE) whiteLevel else blackLevel
+        val initialStepDelayMs = demoMoveIntervalOverrideMs ?: ChessAi.demoMoveDelayMsForLevel(initialLevel)
+        val firstDelayMs = demoMoveIntervalOverrideMs ?: (initialStepDelayMs * 0.65).toLong().coerceAtLeast(1200L)
 
         engineJob = viewModelScope.launch {
             var isFirstMove = true
@@ -3018,6 +3020,10 @@ class ChessViewModel @JvmOverloads constructor(
                     _uiState.update { it.copy(isDemoRunning = false, isDemoPaused = false, isComputerThinking = false) }
                     break
                 }
+
+                val activeTurn = snapshot.gameState.turn
+                val sideLevel = if (activeTurn == PieceColor.WHITE) whiteLevel else blackLevel
+                val stepDelayMs = demoMoveIntervalOverrideMs ?: ChessAi.demoMoveDelayMsForLevel(sideLevel)
 
                 _uiState.update { it.copy(isComputerThinking = true) }
 
@@ -3058,11 +3064,10 @@ class ChessViewModel @JvmOverloads constructor(
                             state = snapshot.gameState,
                             pattern = pattern,
                             focusSide = userSide,
-                            level = level,
+                            level = sideLevel,
                             recentPositionKeys = demoPositionCounts.toMap()
                         )
                     } else {
-                        val activeTurn = snapshot.gameState.turn
                         val engine = ChessEngines.engineFor(
                             if (activeTurn == PieceColor.WHITE) whiteEngine else blackEngine
                         )
@@ -3075,7 +3080,7 @@ class ChessViewModel @JvmOverloads constructor(
                             is StockfishMoveEngine -> {
                                 val result = engine.chooseMoveForDemoWithFallback(
                                     state = snapshot.gameState,
-                                    level = level,
+                                    level = sideLevel,
                                     recentPositionKeys = demoPositionCounts.toMap(),
                                     stockfishRating = sideRating
                                 )
@@ -3090,7 +3095,7 @@ class ChessViewModel @JvmOverloads constructor(
                                 }
                                 val result = engine.chooseMoveForDemoWithFallback(
                                     state = snapshot.gameState,
-                                    level = level,
+                                    level = sideLevel,
                                     recentPositionKeys = demoPositionCounts.toMap(),
                                     maiaRating = sideMaiaRating ?: MaiaRatings.DEFAULT_RATING
                                 )
@@ -3100,7 +3105,7 @@ class ChessViewModel @JvmOverloads constructor(
                             else -> {
                                 engine.chooseMoveForDemo(
                                     state = snapshot.gameState,
-                                    level = level,
+                                    level = sideLevel,
                                     recentPositionKeys = demoPositionCounts.toMap()
                                 )
                             }

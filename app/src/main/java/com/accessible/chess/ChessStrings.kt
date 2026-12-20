@@ -352,13 +352,6 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString(KEY_BLACK_ENGINE, choice.id).apply()
     }
 
-    fun loadVsComputerRatingSliderEnabled(): Boolean =
-        prefs.getBoolean(KEY_VS_COMPUTER_RATING_SLIDER, false)
-
-    fun saveVsComputerRatingSliderEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_VS_COMPUTER_RATING_SLIDER, enabled).apply()
-    }
-
     fun loadVsComputerStockfishRating(): Int =
         StockfishRatings.normalize(
             prefs.getInt(KEY_VS_COMPUTER_STOCKFISH_RATING, StockfishRatings.DEFAULT_RATING)
@@ -384,20 +377,6 @@ class SettingsStorage(context: Context) {
 
     fun saveBlackStockfishRating(rating: Int) {
         prefs.edit().putInt(KEY_BLACK_STOCKFISH_RATING, StockfishRatings.normalize(rating)).apply()
-    }
-
-    fun loadWhiteStockfishRatingEnabled(): Boolean =
-        prefs.getBoolean(KEY_WHITE_STOCKFISH_RATING_ENABLED, true)
-
-    fun saveWhiteStockfishRatingEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_WHITE_STOCKFISH_RATING_ENABLED, enabled).apply()
-    }
-
-    fun loadBlackStockfishRatingEnabled(): Boolean =
-        prefs.getBoolean(KEY_BLACK_STOCKFISH_RATING_ENABLED, true)
-
-    fun saveBlackStockfishRatingEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BLACK_STOCKFISH_RATING_ENABLED, enabled).apply()
     }
 
     fun loadVsComputerMaiaRating(): Int =
@@ -471,6 +450,20 @@ class SettingsStorage(context: Context) {
         prefs.edit().putInt(KEY_GAMES_DRAWN, count.coerceAtLeast(0)).apply()
     }
 
+    fun loadDemoWhiteLevel(): Int =
+        prefs.getInt(KEY_DEMO_WHITE_LEVEL, 1).coerceIn(1, 10)
+
+    fun saveDemoWhiteLevel(level: Int) {
+        prefs.edit().putInt(KEY_DEMO_WHITE_LEVEL, level.coerceIn(1, 10)).apply()
+    }
+
+    fun loadDemoBlackLevel(): Int =
+        prefs.getInt(KEY_DEMO_BLACK_LEVEL, 1).coerceIn(1, 10)
+
+    fun saveDemoBlackLevel(level: Int) {
+        prefs.edit().putInt(KEY_DEMO_BLACK_LEVEL, level.coerceIn(1, 10)).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
@@ -493,15 +486,14 @@ class SettingsStorage(context: Context) {
         private const val KEY_SEPARATE_ENGINES = "separate_engines_enabled"
         private const val KEY_WHITE_ENGINE = "white_engine_choice"
         private const val KEY_BLACK_ENGINE = "black_engine_choice"
-        private const val KEY_VS_COMPUTER_RATING_SLIDER = "vs_computer_rating_slider_enabled"
         private const val KEY_VS_COMPUTER_STOCKFISH_RATING = "vs_computer_stockfish_rating"
         private const val KEY_WHITE_STOCKFISH_RATING = "white_stockfish_rating"
         private const val KEY_BLACK_STOCKFISH_RATING = "black_stockfish_rating"
-        private const val KEY_WHITE_STOCKFISH_RATING_ENABLED = "white_stockfish_rating_enabled"
-        private const val KEY_BLACK_STOCKFISH_RATING_ENABLED = "black_stockfish_rating_enabled"
         private const val KEY_VS_COMPUTER_MAIA_RATING = "vs_computer_maia_rating"
         private const val KEY_WHITE_MAIA_RATING = "white_maia_rating"
         private const val KEY_BLACK_MAIA_RATING = "black_maia_rating"
+        private const val KEY_DEMO_WHITE_LEVEL = "demo_white_level"
+        private const val KEY_DEMO_BLACK_LEVEL = "demo_black_level"
         private const val KEY_VOICE_INPUT_LANGUAGE = "voice_input_language"
         private const val KEY_MAIA_ACTIVE_MODEL_ID = "maia_active_model_id"
         private const val KEY_PLAYER_NAME = "player_name"
@@ -651,44 +643,47 @@ object ChessStrings {
         }
     }
 
+    fun demoLevelsDetail(
+        whiteLevel: Int,
+        blackLevel: Int,
+        whiteRating: Int?,
+        blackRating: Int?,
+        lang: AppLanguage
+    ): String {
+        val whiteText = if (whiteRating != null) {
+            if (lang == AppLanguage.HINDI) "रेटिंग $whiteRating" else "rating $whiteRating"
+        } else {
+            "Level $whiteLevel"
+        }
+        val blackText = if (blackRating != null) {
+            if (lang == AppLanguage.HINDI) "रेटिंग $blackRating" else "rating $blackRating"
+        } else {
+            "Level $blackLevel"
+        }
+        return when {
+            whiteText == blackText -> whiteText
+            lang == AppLanguage.HINDI -> "सफ़ेद $whiteText, काला $blackText"
+            else -> "White $whiteText, Black $blackText"
+        }
+    }
+
     fun demoStarted(
         level: Int,
         userSide: PieceColor,
         lang: AppLanguage,
         whiteStockfishRating: Int? = null,
         blackStockfishRating: Int? = null,
-        announceTurn: Boolean = true
+        announceTurn: Boolean = true,
+        whiteLevel: Int = level,
+        blackLevel: Int = level
     ): String {
-        val detail = when (lang) {
-            AppLanguage.HINDI -> when {
-                whiteStockfishRating != null && blackStockfishRating != null ->
-                    if (whiteStockfishRating == blackStockfishRating) {
-                        "रेटिंग $whiteStockfishRating"
-                    } else {
-                        "सफ़ेद रेटिंग $whiteStockfishRating, काला रेटिंग $blackStockfishRating"
-                    }
-                whiteStockfishRating != null ->
-                    "सफ़ेद रेटिंग $whiteStockfishRating, काला Level $level"
-                blackStockfishRating != null ->
-                    "सफ़ेद Level $level, काला रेटिंग $blackStockfishRating"
-                else ->
-                    "Level $level"
-            }
-            else -> when {
-                whiteStockfishRating != null && blackStockfishRating != null ->
-                    if (whiteStockfishRating == blackStockfishRating) {
-                        "rating $whiteStockfishRating"
-                    } else {
-                        "White rating $whiteStockfishRating, Black rating $blackStockfishRating"
-                    }
-                whiteStockfishRating != null ->
-                    "White rating $whiteStockfishRating, Black Level $level"
-                blackStockfishRating != null ->
-                    "White Level $level, Black rating $blackStockfishRating"
-                else ->
-                    "Level $level"
-            }
-        }
+        val detail = demoLevelsDetail(
+            whiteLevel = whiteLevel,
+            blackLevel = blackLevel,
+            whiteRating = whiteStockfishRating,
+            blackRating = blackStockfishRating,
+            lang = lang
+        )
         val turnSuffix = if (announceTurn) " ${turnToMove(PieceColor.WHITE, lang)}" else ""
         return when (lang) {
             AppLanguage.HINDI ->

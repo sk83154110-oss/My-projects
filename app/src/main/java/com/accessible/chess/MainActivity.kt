@@ -81,15 +81,14 @@ class MainActivity : ComponentActivity() {
         val savedSeparateEngines = settingsStorage.loadSeparateEnginesEnabled()
         val savedWhiteEngine = settingsStorage.loadWhiteEngineChoice()
         val savedBlackEngine = settingsStorage.loadBlackEngineChoice()
-        val savedVsComputerRatingSlider = settingsStorage.loadVsComputerRatingSliderEnabled()
         val savedVsComputerStockfishRating = settingsStorage.loadVsComputerStockfishRating()
         val savedWhiteStockfishRating = settingsStorage.loadWhiteStockfishRating()
         val savedBlackStockfishRating = settingsStorage.loadBlackStockfishRating()
-        val savedWhiteStockfishRatingEnabled = settingsStorage.loadWhiteStockfishRatingEnabled()
-        val savedBlackStockfishRatingEnabled = settingsStorage.loadBlackStockfishRatingEnabled()
         val savedVsComputerMaiaRating = settingsStorage.loadVsComputerMaiaRating()
         val savedWhiteMaiaRating = settingsStorage.loadWhiteMaiaRating()
         val savedBlackMaiaRating = settingsStorage.loadBlackMaiaRating()
+        val savedDemoWhiteLevel = settingsStorage.loadDemoWhiteLevel()
+        val savedDemoBlackLevel = settingsStorage.loadDemoBlackLevel()
         val savedVoiceInputLanguage = settingsStorage.loadVoiceInputLanguage()
         val hasMicPermission = ContextCompat.checkSelfPermission(
             this,
@@ -133,15 +132,14 @@ class MainActivity : ComponentActivity() {
             separateEnginesEnabled = savedSeparateEngines,
             whiteEngineChoice = savedWhiteEngine,
             blackEngineChoice = savedBlackEngine,
-            vsComputerUseRatingSlider = savedVsComputerRatingSlider,
             vsComputerStockfishRating = savedVsComputerStockfishRating,
             whiteStockfishRating = savedWhiteStockfishRating,
             blackStockfishRating = savedBlackStockfishRating,
-            whiteStockfishRatingEnabled = savedWhiteStockfishRatingEnabled,
-            blackStockfishRatingEnabled = savedBlackStockfishRatingEnabled,
             vsComputerMaiaRating = savedVsComputerMaiaRating,
             whiteMaiaRating = savedWhiteMaiaRating,
             blackMaiaRating = savedBlackMaiaRating,
+            demoWhiteLevel = savedDemoWhiteLevel,
+            demoBlackLevel = savedDemoBlackLevel,
             voiceInputLanguage = savedVoiceInputLanguage,
             hasMicPermission = hasMicPermission,
             downloadedVoicePacks = downloadedVoicePacks,
@@ -318,7 +316,14 @@ class MainActivity : ComponentActivity() {
                     onSelectSetupDifficulty = viewModel::selectSetupDifficulty,
                     onConfirmStartVsComputer = viewModel::confirmStartVsComputer,
                     onSelectDemoSide = viewModel::selectSetupDemoSide,
-                    onSelectDemoLevel = viewModel::selectSetupDemoLevel,
+                    onSelectDemoWhiteLevel = { level ->
+                        settingsStorage.saveDemoWhiteLevel(level)
+                        viewModel.selectSetupWhiteDemoLevel(level)
+                    },
+                    onSelectDemoBlackLevel = { level ->
+                        settingsStorage.saveDemoBlackLevel(level)
+                        viewModel.selectSetupBlackDemoLevel(level)
+                    },
                     onConfirmStartDemo = viewModel::confirmStartDemo,
                     onStartPatternDemo = { pattern -> viewModel.startPatternDemo(pattern) },
                     onSelectLanguage = { language ->
@@ -372,10 +377,6 @@ class MainActivity : ComponentActivity() {
                         settingsStorage.saveBlackEngineChoice(choice)
                         viewModel.selectBlackEngine(choice)
                     },
-                    onToggleVsComputerRatingSlider = { enabled ->
-                        settingsStorage.saveVsComputerRatingSliderEnabled(enabled)
-                        viewModel.setVsComputerUseRatingSlider(enabled)
-                    },
                     onVsComputerStockfishRatingChange = { rating ->
                         val normalized = StockfishRatings.normalize(rating)
                         settingsStorage.saveVsComputerStockfishRating(normalized)
@@ -390,14 +391,6 @@ class MainActivity : ComponentActivity() {
                         val normalized = StockfishRatings.normalize(rating)
                         settingsStorage.saveBlackStockfishRating(normalized)
                         viewModel.setBlackStockfishRating(normalized)
-                    },
-                    onToggleWhiteStockfishRating = { enabled ->
-                        settingsStorage.saveWhiteStockfishRatingEnabled(enabled)
-                        viewModel.setWhiteStockfishRatingEnabled(enabled)
-                    },
-                    onToggleBlackStockfishRating = { enabled ->
-                        settingsStorage.saveBlackStockfishRatingEnabled(enabled)
-                        viewModel.setBlackStockfishRatingEnabled(enabled)
                     },
                     onVsComputerMaiaRatingChange = { rating ->
                         val normalized = MaiaRatings.normalize(rating)

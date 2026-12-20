@@ -2127,8 +2127,6 @@ internal fun EngineSettingsScreen(
     selectedBlackEngine: EngineChoice,
     whiteStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
-    whiteStockfishRatingEnabled: Boolean = true,
-    blackStockfishRatingEnabled: Boolean = true,
     whiteMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     downloadedMaiaModels: Set<MaiaModel> = emptySet(),
@@ -2141,8 +2139,6 @@ internal fun EngineSettingsScreen(
     onSelectBlackEngine: (EngineChoice) -> Unit,
     onWhiteStockfishRatingChange: (Int) -> Unit = {},
     onBlackStockfishRatingChange: (Int) -> Unit = {},
-    onToggleWhiteStockfishRating: (Boolean) -> Unit = {},
-    onToggleBlackStockfishRating: (Boolean) -> Unit = {},
     onWhiteMaiaRatingChange: (Int) -> Unit = {},
     onBlackMaiaRatingChange: (Int) -> Unit = {},
     onOpenMaiaModel: () -> Unit = {},
@@ -2293,21 +2289,12 @@ internal fun EngineSettingsScreen(
                     )
 
                     if (selectedWhiteEngine == EngineChoice.STOCKFISH) {
-                        EngineRatingCheckboxRow(
-                            label = "White plays with rating instead of level",
-                            checked = whiteStockfishRatingEnabled,
-                            tag = "engine_white_rating_toggle",
-                            onCheckedChange = onToggleWhiteStockfishRating
+                        StockfishRatingSliderCard(
+                            label = "White Stockfish rating",
+                            rating = whiteStockfishRating,
+                            sliderTag = "engine_white_rating_slider",
+                            onRatingChange = onWhiteStockfishRatingChange
                         )
-
-                        if (whiteStockfishRatingEnabled) {
-                            StockfishRatingSliderCard(
-                                label = "White Stockfish rating",
-                                rating = whiteStockfishRating,
-                                sliderTag = "engine_white_rating_slider",
-                                onRatingChange = onWhiteStockfishRatingChange
-                            )
-                        }
                     } else if (selectedWhiteEngine == EngineChoice.MAIA) {
                         MaiaRatingSliderCard(
                             label = "White Maia rating",
@@ -2365,21 +2352,12 @@ internal fun EngineSettingsScreen(
                     )
 
                     if (selectedBlackEngine == EngineChoice.STOCKFISH) {
-                        EngineRatingCheckboxRow(
-                            label = "Black plays with rating instead of level",
-                            checked = blackStockfishRatingEnabled,
-                            tag = "engine_black_rating_toggle",
-                            onCheckedChange = onToggleBlackStockfishRating
+                        StockfishRatingSliderCard(
+                            label = "Black Stockfish rating",
+                            rating = blackStockfishRating,
+                            sliderTag = "engine_black_rating_slider",
+                            onRatingChange = onBlackStockfishRatingChange
                         )
-
-                        if (blackStockfishRatingEnabled) {
-                            StockfishRatingSliderCard(
-                                label = "Black Stockfish rating",
-                                rating = blackStockfishRating,
-                                sliderTag = "engine_black_rating_slider",
-                                onRatingChange = onBlackStockfishRatingChange
-                            )
-                        }
                     } else if (selectedBlackEngine == EngineChoice.MAIA) {
                         MaiaRatingSliderCard(
                             label = "Black Maia rating",
@@ -3099,59 +3077,6 @@ internal fun VoiceInputSettingsScreen(
 }
 
 @Composable
-private fun EngineRatingCheckboxRow(
-    label: String,
-    checked: Boolean,
-    tag: String,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = HighContrastPalette.SurfaceElevated,
-        border = BorderStroke(
-            width = 2.dp,
-            color = if (checked) HighContrastPalette.AccentGold else HighContrastPalette.Border
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 58.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .testTag(tag)
-            .toggleable(
-                value = checked,
-                role = Role.Checkbox,
-                onValueChange = onCheckedChange
-            )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = null,
-                colors = CheckboxDefaults.colors(
-                    checkedColor = HighContrastPalette.AccentGold,
-                    checkmarkColor = HighContrastPalette.Background,
-                    uncheckedColor = HighContrastPalette.TextSecondary
-                ),
-                modifier = Modifier.clearAndSetSemantics {}
-            )
-            Text(
-                text = label,
-                color = if (checked) HighContrastPalette.AccentGold else HighContrastPalette.TextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
 internal fun StockfishRatingSliderCard(
     label: String,
     rating: Int,
@@ -3308,10 +3233,22 @@ internal fun MaiaRatingSliderCard(
 @Composable
 internal fun DemoSetupScreen(
     selectedSide: PieceColor,
-    selectedLevel: Int,
+    whiteEngine: EngineChoice,
+    blackEngine: EngineChoice,
+    whiteLevel: Int,
+    blackLevel: Int,
+    whiteStockfishRating: Int,
+    blackStockfishRating: Int,
+    whiteMaiaRating: Int,
+    blackMaiaRating: Int,
     selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectSide: (PieceColor) -> Unit,
-    onSelectLevel: (Int) -> Unit,
+    onSelectWhiteLevel: (Int) -> Unit,
+    onSelectBlackLevel: (Int) -> Unit,
+    onWhiteStockfishRatingChange: (Int) -> Unit,
+    onBlackStockfishRatingChange: (Int) -> Unit,
+    onWhiteMaiaRatingChange: (Int) -> Unit,
+    onBlackMaiaRatingChange: (Int) -> Unit,
     onStartDemo: () -> Unit,
     onStartPatternDemo: (DemoPattern) -> Unit,
     onBack: () -> Unit
@@ -3371,23 +3308,67 @@ internal fun DemoSetupScreen(
                     )
                 }
 
-                // Single dropdown for levels 1..10 so TalkBack users swipe once instead of ten times.
-                AccessibleDropdownSection(
-                    headingText = "Level (1 to 10)",
-                    currentValue = "Level $selectedLevel",
-                    dropdownTag = "demo_level_dropdown",
-                    items = (1..10).map { level ->
-                        DropdownOption(
-                            id = level.toString(),
-                            label = "Level $level",
-                            isSelected = level == selectedLevel,
-                            tag = "demo_level_$level"
-                        )
-                    },
-                    onItemSelected = { id ->
-                        id.toIntOrNull()?.let(onSelectLevel)
-                    }
-                )
+                when (whiteEngine) {
+                    EngineChoice.STOCKFISH -> StockfishRatingSliderCard(
+                        label = "White Stockfish rating",
+                        rating = whiteStockfishRating,
+                        sliderTag = "demo_white_stockfish_rating_slider",
+                        onRatingChange = onWhiteStockfishRatingChange
+                    )
+                    EngineChoice.MAIA -> MaiaRatingSliderCard(
+                        label = "White Maia rating",
+                        rating = whiteMaiaRating,
+                        sliderTag = "demo_white_maia_rating_slider",
+                        onRatingChange = onWhiteMaiaRatingChange
+                    )
+                    else -> AccessibleDropdownSection(
+                        headingText = "White level (1 to 10)",
+                        currentValue = "Level $whiteLevel",
+                        dropdownTag = "demo_white_level_dropdown",
+                        items = (1..10).map { level ->
+                            DropdownOption(
+                                id = level.toString(),
+                                label = "Level $level",
+                                isSelected = level == whiteLevel,
+                                tag = "demo_white_level_$level"
+                            )
+                        },
+                        onItemSelected = { id ->
+                            id.toIntOrNull()?.let(onSelectWhiteLevel)
+                        }
+                    )
+                }
+
+                when (blackEngine) {
+                    EngineChoice.STOCKFISH -> StockfishRatingSliderCard(
+                        label = "Black Stockfish rating",
+                        rating = blackStockfishRating,
+                        sliderTag = "demo_black_stockfish_rating_slider",
+                        onRatingChange = onBlackStockfishRatingChange
+                    )
+                    EngineChoice.MAIA -> MaiaRatingSliderCard(
+                        label = "Black Maia rating",
+                        rating = blackMaiaRating,
+                        sliderTag = "demo_black_maia_rating_slider",
+                        onRatingChange = onBlackMaiaRatingChange
+                    )
+                    else -> AccessibleDropdownSection(
+                        headingText = "Black level (1 to 10)",
+                        currentValue = "Level $blackLevel",
+                        dropdownTag = "demo_black_level_dropdown",
+                        items = (1..10).map { level ->
+                            DropdownOption(
+                                id = level.toString(),
+                                label = "Level $level",
+                                isSelected = level == blackLevel,
+                                tag = "demo_black_level_$level"
+                            )
+                        },
+                        onItemSelected = { id ->
+                            id.toIntOrNull()?.let(onSelectBlackLevel)
+                        }
+                    )
+                }
 
                 Button(
                     onClick = onStartDemo,
