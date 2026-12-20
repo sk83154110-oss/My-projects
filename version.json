@@ -1,6 +1,6 @@
 {
-  "versionCode": 31,
-  "versionName": "1.31",
-  "whatsNew": "Your level now follows your rating, from Beginner at 600 up to Grandmaster at 3150 and above.\nThe home screen greeting and the Reset rating row now show your level as well as your rating.\nA new level is announced in speech whenever your rating moves into it.",
+  "versionCode": 32,
+  "versionName": "1.32",
+  "whatsNew": "The difficulty presets and the level now appear only when Classic or Strong is the opponent.\nA Maia or Stockfish opponent always shows its rating slider.\nThe Show rating as slider checkbox is gone.\nThe plays with rating instead of level checkboxes are gone from Chess engine settings.\nComputer vs Computer shows each side's own level or rating control.\nWhite and Black now have separate levels in Computer vs Computer.\nYour saved ratings are kept.",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
