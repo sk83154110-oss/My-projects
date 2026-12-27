@@ -38,6 +38,10 @@ sealed interface AppScreen {
     data object BackgroundMusicSettings : AppScreen
     data class SoundPicker(val event: SoundEvent) : AppScreen
     data object Board : AppScreen
+    data object LearnParts : AppScreen
+    data object LearnLesson : AppScreen
+    data object LearnPracticeQuiz : AppScreen
+    data object LearnPracticeBoard : AppScreen
 }
 
 /** Identifies which mode button on the Start screen should receive TalkBack focus on return. */
@@ -243,7 +247,12 @@ data class ChessUiState(
     val downloadedVoicePacks: Set<VoiceInputLanguage> = emptySet(),
     val maiaActiveModelId: String = "",
     val downloadedMaiaModels: Set<MaiaModel> = emptySet(),
-    val maiaDownload: MaiaDownloadState? = null
+    val maiaDownload: MaiaDownloadState? = null,
+    val learnQuizIndex: Int = 0,
+    val learnQuizFeedback: String = "",
+    val learnBoardFeedback: String = "",
+    val learnBoardTappedSquare: Square? = null,
+    val learnBoardPracticeComplete: Boolean = false
 ) {
     fun isSoundEnabled(event: SoundEvent): Boolean = soundEnabled[event] ?: true
 
@@ -1548,6 +1557,226 @@ class ChessViewModel @JvmOverloads constructor(
                 returnFocusToAnnouncementSettings = false
             )
         }
+    }
+
+    // ------------------------------------------------------------------------
+    // Learn tab (Part 1: Chess and the Board)
+    // ------------------------------------------------------------------------
+
+    fun openPlayTab() {
+        val wasInLearn = isLearnScreen(_uiState.value.screen)
+        if (wasInLearn) {
+            _audioEvents.tryEmit(AudioFeedbackEvent(speech = "", stopOnly = true))
+        }
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.Start,
+                returnFocusMode = null,
+                learnQuizIndex = 0,
+                learnQuizFeedback = "",
+                learnBoardFeedback = "",
+                learnBoardTappedSquare = null,
+                learnBoardPracticeComplete = false
+            )
+        }
+    }
+
+    fun openLearnTab() {
+        val wasInLearn = isLearnScreen(_uiState.value.screen)
+        if (wasInLearn && _uiState.value.screen != AppScreen.LearnParts) {
+            _audioEvents.tryEmit(AudioFeedbackEvent(speech = "", stopOnly = true))
+        }
+        cancelEngineJob()
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.LearnParts,
+                showLeaveConfirmDialog = false,
+                returnFocusMode = null,
+                isComputerThinking = false,
+                isDemoRunning = false,
+                isDemoPaused = false,
+                isListeningForVoiceMove = false,
+                learnQuizIndex = 0,
+                learnQuizFeedback = "",
+                learnBoardFeedback = "",
+                learnBoardTappedSquare = null,
+                learnBoardPracticeComplete = false
+            )
+        }
+    }
+
+    fun openLearnLesson() {
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.LearnLesson,
+                learnQuizIndex = 0,
+                learnQuizFeedback = "",
+                learnBoardFeedback = "",
+                learnBoardTappedSquare = null,
+                learnBoardPracticeComplete = false
+            )
+        }
+    }
+
+    fun backFromLearnLesson() {
+        _audioEvents.tryEmit(AudioFeedbackEvent(speech = "", stopOnly = true))
+        _uiState.update {
+            it.copy(screen = AppScreen.LearnParts)
+        }
+    }
+
+    fun listenLearnLesson() {
+        val selectedLang = _uiState.value.selectedLanguage
+        val parts = LearnContent.lessonSpeechParts(selectedLang)
+        recordAnnouncement(parts.joinToString(" "))
+        _audioEvents.tryEmit(
+            AudioFeedbackEvent(
+                speech = parts.first(),
+                forceRepeat = true,
+                queuedParts = parts
+            )
+        )
+    }
+
+    fun startLearnPractice() {
+        val selectedLang = _uiState.value.selectedLanguage
+        val firstQuestion = LearnContent.part1Questions.first()
+        val parts = LearnContent.quizQuestionSpeechParts(firstQuestion, selectedLang)
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.LearnPracticeQuiz,
+                learnQuizIndex = 0,
+                learnQuizFeedback = "",
+                learnBoardFeedback = "",
+                learnBoardTappedSquare = null,
+                learnBoardPracticeComplete = false
+            )
+        }
+        recordAnnouncement(parts.joinToString(" "))
+        _audioEvents.tryEmit(
+            AudioFeedbackEvent(
+                speech = parts.first(),
+                forceRepeat = true,
+                queuedParts = parts
+            )
+        )
+    }
+
+    fun backFromLearnPractice() {
+        _audioEvents.tryEmit(AudioFeedbackEvent(speech = "", stopOnly = true))
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.LearnLesson,
+                learnQuizIndex = 0,
+                learnQuizFeedback = "",
+                learnBoardFeedback = "",
+                learnBoardTappedSquare = null,
+                learnBoardPracticeComplete = false
+            )
+        }
+    }
+
+    fun answerLearnQuiz(optionIndex: Int) {
+        val state = _uiState.value
+        val selectedLang = state.selectedLanguage
+        val questions = LearnContent.part1Questions
+        val currentIndex = state.learnQuizIndex.coerceIn(0, questions.lastIndex)
+        val currentQuestion = questions[currentIndex]
+
+        if (optionIndex == currentQuestion.correctIndex) {
+            val praise = LearnContent.quizCorrectPraise(selectedLang)
+            if (currentIndex < questions.lastIndex) {
+                val nextIndex = currentIndex + 1
+                val nextQuestion = questions[nextIndex]
+                val parts = listOf(praise) + LearnContent.quizQuestionSpeechParts(nextQuestion, selectedLang)
+                _uiState.update {
+                    it.copy(
+                        learnQuizIndex = nextIndex,
+                        learnQuizFeedback = praise
+                    )
+                }
+                recordAnnouncement(parts.joinToString(" "))
+                _audioEvents.tryEmit(
+                    AudioFeedbackEvent(
+                        speech = praise,
+                        forceRepeat = true,
+                        queuedParts = parts,
+                        queueBehindCurrent = true
+                    )
+                )
+            } else {
+                val boardPrompt = LearnContent.boardPrompt(selectedLang)
+                val parts = listOf(praise, boardPrompt)
+                _uiState.update {
+                    it.copy(
+                        screen = AppScreen.LearnPracticeBoard,
+                        learnQuizFeedback = "",
+                        learnBoardFeedback = "",
+                        learnBoardTappedSquare = null,
+                        learnBoardPracticeComplete = false
+                    )
+                }
+                recordAnnouncement(parts.joinToString(" "))
+                _audioEvents.tryEmit(
+                    AudioFeedbackEvent(
+                        speech = praise,
+                        forceRepeat = true,
+                        queuedParts = parts,
+                        queueBehindCurrent = true
+                    )
+                )
+            }
+        } else {
+            val wrongLine = LearnContent.quizWrongFeedback(currentQuestion, selectedLang)
+            _uiState.update {
+                it.copy(learnQuizFeedback = wrongLine)
+            }
+            recordAnnouncement(wrongLine)
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(
+                    speech = wrongLine,
+                    forceRepeat = true,
+                    queueBehindCurrent = true
+                )
+            )
+        }
+    }
+
+    fun onLearnBoardSquareTap(square: Square) {
+        val selectedLang = _uiState.value.selectedLanguage
+        val isCorrect = square.file == LearnContent.TARGET_FILE_INDEX
+        val message = if (isCorrect) {
+            LearnContent.boardCorrectFeedback(square, selectedLang)
+        } else {
+            LearnContent.boardWrongFeedback(square, selectedLang)
+        }
+        _uiState.update {
+            it.copy(
+                learnBoardTappedSquare = square,
+                learnBoardFeedback = message,
+                learnBoardPracticeComplete = it.learnBoardPracticeComplete || isCorrect
+            )
+        }
+        recordAnnouncement(message)
+        _audioEvents.tryEmit(
+            AudioFeedbackEvent(
+                speech = message,
+                forceRepeat = true,
+                queueBehindCurrent = true
+            )
+        )
+    }
+
+    fun finishLearnPractice() {
+        openLearnTab()
+    }
+
+    private fun isLearnScreen(screen: AppScreen): Boolean = when (screen) {
+        AppScreen.LearnParts,
+        AppScreen.LearnLesson,
+        AppScreen.LearnPracticeQuiz,
+        AppScreen.LearnPracticeBoard -> true
+        else -> false
     }
 
     fun openSettings() {

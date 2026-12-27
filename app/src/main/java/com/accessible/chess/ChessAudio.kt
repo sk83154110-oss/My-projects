@@ -17,7 +17,9 @@ data class AudioFeedbackEvent(
     val trailingSpeech: String? = null,
     val completionId: Long? = null,
     val stopOnly: Boolean = false,
-    val restartBackgroundMusic: Boolean = false
+    val restartBackgroundMusic: Boolean = false,
+    val queuedParts: List<String>? = null,
+    val queueBehindCurrent: Boolean = false
 )
 
 /**
@@ -327,6 +329,24 @@ class ChessAudioController(
     }
 
     fun dispatch(event: AudioFeedbackEvent) {
+        val rawSpeechParts = event.queuedParts
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: buildList {
+                event.speech.trim().takeIf { it.isNotEmpty() }?.let(::add)
+                event.followUpSpeech?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                event.trailingSpeech?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            }
+        val completionId = event.completionId
+
+        if (event.queueBehindCurrent && !event.stopOnly && event.cue == null && completionId == null) {
+            if (rawSpeechParts.isNotEmpty()) {
+                appendPartsInOrder(rawSpeechParts)
+            }
+            return
+        }
+
         cancelPendingSequence()
         val generation = ++dispatchGeneration
         if (event.stopOnly) {
@@ -349,12 +369,7 @@ class ChessAudioController(
             false
         }
 
-        val speechParts = buildList {
-            event.speech.trim().takeIf { it.isNotEmpty() }?.let(::add)
-            event.followUpSpeech?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
-            event.trailingSpeech?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
-        }
-        val completionId = event.completionId
+        val speechParts = rawSpeechParts
 
         // Listening-success is emitted with empty speech right before the move/undo/promotion event;
         // mark it so the upcoming announcement waits for BOTH Listening success and the move sound.
@@ -602,6 +617,51 @@ class ChessAudioController(
         synchronized(speechDuckLock) {
             liveUtterances.clear()
             liveUtterances.addAll(utteranceIds)
+        }
+    }
+
+    /** Queues speech parts behind any currently active utterance without cutting it off. */
+    private fun appendPartsInOrder(parts: List<String>) {
+        if (parts.isEmpty()) return
+        val engine = tts
+        if (!ttsReady || engine == null) {
+            val combined = parts.joinToString(" ")
+            pendingSpeech = pendingSpeech?.takeIf { it.isNotBlank() }?.let { "$it $combined" } ?: combined
+            return
+        }
+        lastSpokenText = parts.last()
+        lastSpokenAtMs = System.currentTimeMillis()
+        try {
+            applySpeechRateIfChanged(engine)
+            val baseId = System.nanoTime()
+            val hadLiveSpeech: Boolean
+            val newIds = mutableListOf<String>()
+            synchronized(speechDuckLock) {
+                hadLiveSpeech = liveUtterances.isNotEmpty()
+                parts.forEachIndexed { idx, _ ->
+                    if (hadLiveSpeech || idx > 0) {
+                        newIds.add("chess_qgap_${baseId}_$idx")
+                    }
+                    newIds.add("chess_qpart_${baseId}_$idx")
+                }
+                liveUtterances.addAll(newIds)
+            }
+            parts.forEachIndexed { idx, part ->
+                if (hadLiveSpeech || idx > 0) {
+                    val gapId = "chess_qgap_${baseId}_$idx"
+                    val gapRes = engine.playSilentUtterance(280L, TextToSpeech.QUEUE_ADD, gapId)
+                    if (gapRes != TextToSpeech.SUCCESS) {
+                        handleSpeechUtteranceEnded(gapId)
+                    }
+                }
+                val utteranceId = "chess_qpart_${baseId}_$idx"
+                val res = engine.speak(part, TextToSpeech.QUEUE_ADD, null, utteranceId)
+                if (res != TextToSpeech.SUCCESS) {
+                    handleSpeechUtteranceEnded(utteranceId)
+                }
+            }
+        } catch (_: Throwable) {
+            // Leave existing utterances intact on transient errors.
         }
     }
 

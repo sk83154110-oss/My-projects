@@ -271,7 +271,17 @@ fun AccessibleChessApp(
     onCheckForUpdates: () -> Unit = {},
     onUpdateNow: (String) -> Unit = {},
     onDismissUpdate: () -> Unit = {},
-    onSpeakMove: () -> Unit = {}
+    onSpeakMove: () -> Unit = {},
+    onSelectPlayTab: () -> Unit = {},
+    onSelectLearnTab: () -> Unit = {},
+    onOpenLearnLesson: () -> Unit = {},
+    onBackFromLearnLesson: () -> Unit = {},
+    onListenLearnLesson: () -> Unit = {},
+    onStartLearnPractice: () -> Unit = {},
+    onBackFromLearnPractice: () -> Unit = {},
+    onAnswerLearnQuiz: (Int) -> Unit = {},
+    onLearnBoardSquareTap: (Square) -> Unit = {},
+    onFinishLearnPractice: () -> Unit = {}
 ) {
     when (val screen = uiState.screen) {
         AppScreen.Welcome -> WelcomeScreen(
@@ -286,7 +296,14 @@ fun AccessibleChessApp(
             onOpenVsComputerSetup = onOpenVsComputerSetup,
             onOpenDemoSetup = onOpenDemoSetup,
             onStartPuzzles = onStartPuzzles,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            bottomBar = {
+                AccessibleBottomNavBar(
+                    selectedTabIsLearn = false,
+                    onSelectPlay = onSelectPlayTab,
+                    onSelectLearn = onSelectLearnTab
+                )
+            }
         )
         AppScreen.VsComputerSetup -> VsComputerSetupScreen(
             selectedColor = uiState.setupHumanColor,
@@ -475,6 +492,34 @@ fun AccessibleChessApp(
             onNextPuzzle = onNextPuzzle,
             onSpeakMove = onSpeakMove
         )
+        AppScreen.LearnParts -> LearnPartsScreen(
+            selectedLanguage = uiState.selectedLanguage,
+            onOpenPart1 = onOpenLearnLesson,
+            onSelectPlay = onSelectPlayTab,
+            onSelectLearn = onSelectLearnTab
+        )
+        AppScreen.LearnLesson -> LearnLessonScreen(
+            selectedLanguage = uiState.selectedLanguage,
+            onListen = onListenLearnLesson,
+            onStartPractice = onStartLearnPractice,
+            onBack = onBackFromLearnLesson
+        )
+        AppScreen.LearnPracticeQuiz -> LearnPracticeQuizScreen(
+            selectedLanguage = uiState.selectedLanguage,
+            questionIndex = uiState.learnQuizIndex,
+            feedback = uiState.learnQuizFeedback,
+            onSelectOption = onAnswerLearnQuiz,
+            onBack = onBackFromLearnPractice
+        )
+        AppScreen.LearnPracticeBoard -> LearnPracticeBoardScreen(
+            selectedLanguage = uiState.selectedLanguage,
+            tappedSquare = uiState.learnBoardTappedSquare,
+            feedback = uiState.learnBoardFeedback,
+            isComplete = uiState.learnBoardPracticeComplete,
+            onSquareTap = onLearnBoardSquareTap,
+            onNext = onFinishLearnPractice,
+            onBack = onBackFromLearnPractice
+        )
     }
 
     val availableUpdate = uiState.availableUpdate
@@ -501,7 +546,8 @@ private fun StartModeScreen(
     onOpenVsComputerSetup: () -> Unit,
     onOpenDemoSetup: () -> Unit,
     onStartPuzzles: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    bottomBar: @Composable () -> Unit = {}
 ) {
     val windowInfo = LocalWindowInfo.current
     val twoPlayersFocus = remember { FocusRequester() }
@@ -532,7 +578,8 @@ private fun StartModeScreen(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = HighContrastPalette.Background,
-        contentWindowInsets = WindowInsets.safeDrawing
+        contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = bottomBar
     ) { innerPadding ->
         // Single flat scrollable column with explicit linear traversal order so TalkBack swipes
         // cleanly from Settings through Puzzles and never gets stuck or repeats boundary sounds.

@@ -715,7 +715,17 @@ class MainActivity : ComponentActivity() {
                         openUrlInBrowser(url)
                     },
                     onDismissUpdate = viewModel::dismissUpdateDialog,
-                    onSpeakMove = viewModel::onVoiceMovePressed
+                    onSpeakMove = viewModel::onVoiceMovePressed,
+                    onSelectPlayTab = viewModel::openPlayTab,
+                    onSelectLearnTab = viewModel::openLearnTab,
+                    onOpenLearnLesson = viewModel::openLearnLesson,
+                    onBackFromLearnLesson = viewModel::backFromLearnLesson,
+                    onListenLearnLesson = viewModel::listenLearnLesson,
+                    onStartLearnPractice = viewModel::startLearnPractice,
+                    onBackFromLearnPractice = viewModel::backFromLearnPractice,
+                    onAnswerLearnQuiz = viewModel::answerLearnQuiz,
+                    onLearnBoardSquareTap = viewModel::onLearnBoardSquareTap,
+                    onFinishLearnPractice = viewModel::finishLearnPractice
                 )
             }
         }

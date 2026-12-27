@@ -1,0 +1,741 @@
+package com.accessible.chess
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+internal fun AccessibleBottomNavBar(
+    selectedTabIsLearn: Boolean,
+    onSelectPlay: () -> Unit,
+    onSelectLearn: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = HighContrastPalette.Border
+        )
+        NavigationBar(
+            containerColor = HighContrastPalette.Surface,
+            contentColor = HighContrastPalette.TextPrimary,
+            windowInsets = WindowInsets.navigationBars
+        ) {
+            NavigationBarItem(
+                selected = !selectedTabIsLearn,
+                onClick = onSelectPlay,
+                icon = {
+                    Icon(
+                        imageVector = if (!selectedTabIsLearn) {
+                            Icons.Rounded.SportsEsports
+                        } else {
+                            Icons.Outlined.SportsEsports
+                        },
+                        contentDescription = null
+                    )
+                },
+                label = {
+                    Text(
+                        text = LearnContent.tabPlayLabel(),
+                        fontWeight = if (!selectedTabIsLearn) FontWeight.Bold else FontWeight.Medium
+                    )
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = HighContrastPalette.AccentGold,
+                    selectedTextColor = HighContrastPalette.AccentGold,
+                    indicatorColor = HighContrastPalette.SurfaceElevated,
+                    unselectedIconColor = HighContrastPalette.TextSecondary,
+                    unselectedTextColor = HighContrastPalette.TextSecondary
+                ),
+                modifier = Modifier.testTag("nav_tab_play")
+            )
+            NavigationBarItem(
+                selected = selectedTabIsLearn,
+                onClick = onSelectLearn,
+                icon = {
+                    Icon(
+                        imageVector = if (selectedTabIsLearn) {
+                            Icons.Rounded.School
+                        } else {
+                            Icons.Outlined.School
+                        },
+                        contentDescription = null
+                    )
+                },
+                label = {
+                    Text(
+                        text = LearnContent.tabLearnLabel(),
+                        fontWeight = if (selectedTabIsLearn) FontWeight.Bold else FontWeight.Medium
+                    )
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = HighContrastPalette.AccentGold,
+                    selectedTextColor = HighContrastPalette.AccentGold,
+                    indicatorColor = HighContrastPalette.SurfaceElevated,
+                    unselectedIconColor = HighContrastPalette.TextSecondary,
+                    unselectedTextColor = HighContrastPalette.TextSecondary
+                ),
+                modifier = Modifier.testTag("nav_tab_learn")
+            )
+        }
+    }
+}
+
+@Composable
+internal fun LearnPartsScreen(
+    selectedLanguage: AppLanguage,
+    onOpenPart1: () -> Unit,
+    onSelectPlay: () -> Unit,
+    onSelectLearn: () -> Unit
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = {
+            AccessibleBottomNavBar(
+                selectedTabIsLearn = true,
+                onSelectPlay = onSelectPlay,
+                onSelectLearn = onSelectLearn
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .semantics { isTraversalGroup = true },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = LearnContent.learnHeading(selectedLanguage),
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .semantics {
+                        heading()
+                        traversalIndex = 0f
+                    }
+            )
+
+            LearnContent.parts.forEachIndexed { index, part ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .heightIn(min = 68.dp)
+                        .testTag("learn_part_${index + 1}")
+                        .clickable(role = Role.Button, onClick = onOpenPart1)
+                        .semantics(mergeDescendants = true) {
+                            traversalIndex = (index + 1).toFloat()
+                        },
+                    shape = RoundedCornerShape(16.dp),
+                    color = HighContrastPalette.Surface,
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.School,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentCyan,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            text = part.title(selectedLanguage),
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LearnLessonScreen(
+    selectedLanguage: AppLanguage,
+    onListen: () -> Unit,
+    onStartPractice: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val paragraphs = remember(selectedLanguage) {
+        LearnContent.lessonParagraphs(selectedLanguage)
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .semantics { isTraversalGroup = true },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            LearnTopBackRow(
+                label = LearnContent.backLabel(selectedLanguage),
+                testTag = "learn_lesson_back",
+                onBack = onBack
+            )
+
+            Text(
+                text = LearnContent.part1.title(selectedLanguage),
+                color = HighContrastPalette.AccentGold,
+                fontSize = 26.sp,
+                lineHeight = 32.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .semantics {
+                        heading()
+                        traversalIndex = 1f
+                    }
+            )
+
+            paragraphs.forEachIndexed { idx, paragraph ->
+                Text(
+                    text = paragraph,
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 19.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .testTag("learn_paragraph_$idx")
+                        .semantics { traversalIndex = (idx + 2).toFloat() }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Button(
+                onClick = onListen,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HighContrastPalette.AccentGold,
+                    contentColor = Color(0xFF0B0F17)
+                ),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .heightIn(min = 56.dp)
+                    .testTag("learn_listen_button")
+                    .semantics { traversalIndex = 20f }
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = LearnContent.listenButtonLabel(selectedLanguage),
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            OutlinedButton(
+                onClick = onStartPractice,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .heightIn(min = 56.dp)
+                    .testTag("learn_practice_button")
+                    .semantics { traversalIndex = 21f }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.School,
+                    contentDescription = null,
+                    tint = HighContrastPalette.AccentCyan,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = LearnContent.practiceButtonLabel(selectedLanguage),
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LearnPracticeQuizScreen(
+    selectedLanguage: AppLanguage,
+    questionIndex: Int,
+    feedback: String,
+    onSelectOption: (Int) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val questions = LearnContent.part1Questions
+    val safeIndex = questionIndex.coerceIn(0, questions.lastIndex)
+    val question = questions[safeIndex]
+    val options = question.options(selectedLanguage)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .semantics { isTraversalGroup = true },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            LearnTopBackRow(
+                label = LearnContent.backLabel(selectedLanguage),
+                testTag = "learn_quiz_back",
+                onBack = onBack
+            )
+
+            Text(
+                text = LearnContent.quizProgressLabel(safeIndex, questions.size, selectedLanguage),
+                color = HighContrastPalette.AccentCyan,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .semantics {
+                        heading()
+                        traversalIndex = 1f
+                    }
+            )
+
+            Text(
+                text = question.prompt(selectedLanguage),
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 24.sp,
+                lineHeight = 32.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .testTag("learn_quiz_prompt")
+                    .semantics {
+                        heading()
+                        traversalIndex = 2f
+                    }
+            )
+
+            options.forEachIndexed { idx, optionText ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .heightIn(min = 58.dp)
+                        .testTag("learn_quiz_option_$idx")
+                        .clickable(role = Role.Button, onClick = { onSelectOption(idx) })
+                        .semantics(mergeDescendants = true) {
+                            traversalIndex = (idx + 3).toFloat()
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.Surface,
+                    border = BorderStroke(2.dp, HighContrastPalette.Border)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = optionText,
+                            color = HighContrastPalette.TextPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (feedback.isNotBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .testTag("learn_quiz_feedback"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.SurfaceElevated,
+                    border = BorderStroke(2.dp, HighContrastPalette.AccentGold)
+                ) {
+                    Text(
+                        text = feedback,
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 18.sp,
+                        lineHeight = 25.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LearnPracticeBoardScreen(
+    selectedLanguage: AppLanguage,
+    tappedSquare: Square?,
+    feedback: String,
+    isComplete: Boolean,
+    onSquareTap: (Square) -> Unit,
+    onNext: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .semantics { isTraversalGroup = true },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            LearnTopBackRow(
+                label = LearnContent.backLabel(selectedLanguage),
+                testTag = "learn_board_back",
+                onBack = onBack
+            )
+
+            Text(
+                text = LearnContent.boardPrompt(selectedLanguage),
+                color = HighContrastPalette.AccentGold,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .testTag("learn_board_prompt")
+                    .semantics {
+                        heading()
+                        traversalIndex = 1f
+                    }
+            )
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val boardSize = maxWidth.coerceAtMost(420.dp)
+                LearnEmptyBoard(
+                    boardSize = boardSize,
+                    selectedLanguage = selectedLanguage,
+                    tappedSquare = tappedSquare,
+                    onSquareTap = onSquareTap
+                )
+            }
+
+            if (feedback.isNotBlank()) {
+                val borderColor = if (tappedSquare?.file == LearnContent.TARGET_FILE_INDEX) {
+                    HighContrastPalette.AccentGreen
+                } else {
+                    HighContrastPalette.AccentDanger
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .testTag("learn_board_feedback"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = HighContrastPalette.SurfaceElevated,
+                    border = BorderStroke(2.dp, borderColor)
+                ) {
+                    Text(
+                        text = feedback,
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 18.sp,
+                        lineHeight = 25.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+
+            if (isComplete) {
+                Button(
+                    onClick = onNext,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.AccentGreen,
+                        contentColor = Color(0xFF0B0F17)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .heightIn(min = 56.dp)
+                        .testTag("learn_next_button")
+                ) {
+                    Text(
+                        text = LearnContent.nextButtonLabel(selectedLanguage),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LearnTopBackRow(
+    label: String,
+    testTag: String,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 560.dp),
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedButton(
+            onClick = onBack,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(2.dp, HighContrastPalette.Border),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag(testTag)
+                .semantics { traversalIndex = 0f }
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = null,
+                tint = HighContrastPalette.TextPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun LearnEmptyBoard(
+    boardSize: Dp,
+    selectedLanguage: AppLanguage,
+    tappedSquare: Square?,
+    onSquareTap: (Square) -> Unit
+) {
+    val coordLabelWidth = 14.dp
+    val innerBoardSize = (boardSize - coordLabelWidth - 6.dp).coerceAtLeast(240.dp)
+
+    Surface(
+        modifier = Modifier
+            .width(boardSize)
+            .testTag("learn_empty_board"),
+        shape = RoundedCornerShape(14.dp),
+        color = HighContrastPalette.Surface,
+        border = BorderStroke(2.dp, HighContrastPalette.Border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp)
+                .semantics { isTraversalGroup = true }
+        ) {
+            for (rank in 7 downTo 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${rank + 1}",
+                        color = HighContrastPalette.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .width(coordLabelWidth)
+                            .clearAndSetSemantics {}
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .width(innerBoardSize)
+                            .height(innerBoardSize / 8f)
+                    ) {
+                        for (file in 0..7) {
+                            val square = Square(rank, file)
+                            val isTapped = tappedSquare == square
+                            val isCorrectTap = isTapped && square.file == LearnContent.TARGET_FILE_INDEX
+                            val isWrongTap = isTapped && square.file != LearnContent.TARGET_FILE_INDEX
+                            val baseColor = if (square.isLightSquare) {
+                                HighContrastPalette.LightSquare
+                            } else {
+                                HighContrastPalette.DarkSquare
+                            }
+                            val overlayColor = when {
+                                isCorrectTap -> HighContrastPalette.AccentGreen.copy(alpha = 0.65f)
+                                isWrongTap -> HighContrastPalette.AccentDanger.copy(alpha = 0.65f)
+                                else -> Color.Transparent
+                            }
+                            val borderColor = when {
+                                isCorrectTap -> HighContrastPalette.AccentGreen
+                                isWrongTap -> HighContrastPalette.AccentDanger
+                                else -> Color.Transparent
+                            }
+                            val description = remember(square, selectedLanguage) {
+                                LearnContent.emptySquareLabel(square, selectedLanguage)
+                            }
+                            val swipeIndex = ((7 - rank) * 8 + file).toFloat()
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .background(baseColor)
+                                    .background(overlayColor)
+                                    .then(
+                                        if (isTapped) Modifier.border(3.dp, borderColor) else Modifier
+                                    )
+                                    .testTag("learn_square_${square.toAlgebraic()}")
+                                    .clickable(role = Role.Button, onClick = { onSquareTap(square) })
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = description
+                                        traversalIndex = swipeIndex
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+                    .clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Spacer(modifier = Modifier.width(coordLabelWidth))
+                Row(modifier = Modifier.width(innerBoardSize)) {
+                    for (file in 0..7) {
+                        Text(
+                            text = ('a'.code + file).toChar().toString(),
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
