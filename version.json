@@ -1,6 +1,6 @@
 {
-  "versionCode": 33,
-  "versionName": "1.33",
-  "whatsNew": "Added bottom navigation with Play on the left and Learn on the right\nAdded the Learn parts list with Part 1 Chess and the Board\nAdded the Part 1 lesson screen in Hindi and English with separate headings and paragraphs for TalkBack\nAdded a Listen button that reads the full lesson aloud using the app TTS settings\nAdded a Practice button with three multiple choice questions and queued voice feedback\nAdded an empty eight by eight practice board where tapping the e file completes the lesson\nAdded a Next button after board practice that returns to the Learn parts list",
+  "versionCode": 34,
+  "versionName": "1.34",
+  "whatsNew": "What's new in 1.34\nPractice questions are now chosen at random with shuffled answer order and four options each on every attempt\nAdded Chapter 2 The Pawn in Hindi and English with Listen and Practice\nAdded four randomized quiz questions and a white pawn move from e2 to e3 practical board for Chapter 2",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
