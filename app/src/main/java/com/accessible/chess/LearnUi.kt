@@ -46,9 +46,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -355,6 +359,8 @@ internal fun LearnPracticeQuizScreen(
     selectedLanguage: AppLanguage,
     questions: List<LearnShuffledQuestion>,
     questionIndex: Int,
+    stepIndex: Int = questionIndex,
+    totalSteps: Int = questions.size,
     feedback: String,
     onSelectOption: (Int) -> Unit,
     onBack: () -> Unit
@@ -366,6 +372,11 @@ internal fun LearnPracticeQuizScreen(
     val safeIndex = questionIndex.coerceIn(0, effectiveQuestions.lastIndex)
     val question = effectiveQuestions[safeIndex]
     val options = question.options(selectedLanguage)
+    val progressText = if (totalSteps > 0) {
+        LearnContent.practiceStepLabel(stepIndex.coerceIn(0, totalSteps - 1), totalSteps, selectedLanguage)
+    } else {
+        LearnContent.quizProgressLabel(safeIndex, effectiveQuestions.size, selectedLanguage)
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -389,7 +400,7 @@ internal fun LearnPracticeQuizScreen(
             )
 
             Text(
-                text = LearnContent.quizProgressLabel(safeIndex, effectiveQuestions.size, selectedLanguage),
+                text = progressText,
                 color = HighContrastPalette.AccentCyan,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -477,14 +488,50 @@ internal fun LearnPracticeQuizScreen(
 internal fun LearnPracticeBoardScreen(
     selectedLanguage: AppLanguage,
     partId: String = LearnContent.PART_1_ID,
+    task: LearnPracticalTask? = null,
+    uiState: ChessUiState = ChessUiState(
+        screen = AppScreen.LearnPracticeBoard,
+        selectedLanguage = selectedLanguage,
+        activeLearnPartId = partId,
+        learnBoardTask = task,
+        learnBoardState = task?.initialBoardState() ?: ChessEngine.initialState()
+    ),
+    stepIndex: Int = 0,
+    totalSteps: Int = 0,
     tappedSquare: Square?,
     feedback: String,
     isComplete: Boolean,
     onSquareTap: (Square) -> Unit,
+    onUndo: () -> Unit = {},
+    onRepeat: () -> Unit = {},
+    onReadMyPieces: () -> Unit = {},
+    onSpeakMove: () -> Unit = {},
     onNext: () -> Unit,
     onBack: () -> Unit
 ) {
-    BackHandler(onBack = onBack)
+    val activeTask = task ?: LearnContent.partById(partId).practicalPool.first()
+    var activeListDialog by remember { mutableStateOf<BoardListDialog?>(null) }
+    val moveHistoryFocus = remember { FocusRequester() }
+    val whitePiecesFocus = remember { FocusRequester() }
+    val blackPiecesFocus = remember { FocusRequester() }
+
+    BackHandler {
+        if (activeListDialog != null) {
+            activeListDialog = null
+        } else {
+            onBack()
+        }
+    }
+
+    val isFullBoard = activeTask.kind == LearnPracticalKind.FULL_BOARD_MOVE
+    val boardUiState = remember(uiState, isFullBoard) {
+        uiState.copy(
+            mode = GameMode.TwoPlayers,
+            gameState = uiState.learnBoardState,
+            selectedSquare = uiState.learnBoardSelectedSquare,
+            legalMovesForSelection = emptyList() // No "Show Moves" dots in Learn practice
+        )
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -496,10 +543,10 @@ internal fun LearnPracticeBoardScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
                 .semantics { isTraversalGroup = true },
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             LearnTopBackRow(
                 label = LearnContent.backLabel(selectedLanguage),
@@ -507,11 +554,28 @@ internal fun LearnPracticeBoardScreen(
                 onBack = onBack
             )
 
+            if (totalSteps > 0) {
+                Text(
+                    text = LearnContent.practiceStepLabel(
+                        stepIndex.coerceIn(0, totalSteps - 1),
+                        totalSteps,
+                        selectedLanguage
+                    ),
+                    color = HighContrastPalette.AccentCyan,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .semantics { heading() }
+                )
+            }
+
             Text(
-                text = LearnContent.boardPrompt(partId, selectedLanguage),
+                text = activeTask.prompt(selectedLanguage),
                 color = HighContrastPalette.AccentGold,
-                fontSize = 24.sp,
-                lineHeight = 30.sp,
+                fontSize = 23.sp,
+                lineHeight = 29.sp,
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -530,18 +594,26 @@ internal fun LearnPracticeBoardScreen(
                 contentAlignment = Alignment.Center
             ) {
                 val boardSize = maxWidth.coerceAtMost(420.dp)
-                LearnEmptyBoard(
-                    boardSize = boardSize,
-                    partId = partId,
-                    isComplete = isComplete,
-                    selectedLanguage = selectedLanguage,
-                    tappedSquare = tappedSquare,
-                    onSquareTap = onSquareTap
-                )
+                if (isFullBoard) {
+                    ChessBoardGrid(
+                        uiState = boardUiState,
+                        boardSize = boardSize,
+                        onSquareTap = onSquareTap,
+                        languageOverride = selectedLanguage
+                    )
+                } else {
+                    LearnEmptyBoard(
+                        boardSize = boardSize,
+                        task = activeTask,
+                        selectedLanguage = selectedLanguage,
+                        tappedSquare = tappedSquare,
+                        onSquareTap = onSquareTap
+                    )
+                }
             }
 
             if (feedback.isNotBlank()) {
-                val borderColor = if (tappedSquare != null && LearnContent.isBoardTarget(partId, tappedSquare)) {
+                val borderColor = if (isComplete) {
                     HighContrastPalette.AccentGreen
                 } else {
                     HighContrastPalette.AccentDanger
@@ -561,7 +633,7 @@ internal fun LearnPracticeBoardScreen(
                         fontSize = 18.sp,
                         lineHeight = 25.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(14.dp)
                     )
                 }
             }
@@ -588,6 +660,60 @@ internal fun LearnPracticeBoardScreen(
                     )
                 }
             }
+
+            if (isFullBoard) {
+                // Exact Play tab controls except Hint and Show Moves.
+                SpeakMoveButton(
+                    isListening = uiState.isListeningForVoiceMove,
+                    onClick = onSpeakMove,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                )
+
+                ControlsGrid(
+                    canUndo = uiState.learnBoardMoveHistory.isNotEmpty() || isComplete,
+                    showHint = false,
+                    hintLabel = "",
+                    showBoardLists = true,
+                    moveHistoryFocus = moveHistoryFocus,
+                    whitePiecesFocus = whitePiecesFocus,
+                    blackPiecesFocus = blackPiecesFocus,
+                    onUndo = onUndo,
+                    onRepeat = onRepeat,
+                    onReadMyPieces = onReadMyPieces,
+                    onHint = {},
+                    onOpenMoveHistory = { activeListDialog = BoardListDialog.MOVE_HISTORY },
+                    onOpenWhitePieces = { activeListDialog = BoardListDialog.WHITE_PIECES },
+                    onOpenBlackPieces = { activeListDialog = BoardListDialog.BLACK_PIECES },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                )
+            }
+        }
+    }
+
+    if (isFullBoard) {
+        when (activeListDialog) {
+            BoardListDialog.MOVE_HISTORY -> MoveHistoryDialog(
+                moveHistory = uiState.learnBoardMoveHistory,
+                language = selectedLanguage,
+                onDismiss = { activeListDialog = null }
+            )
+            BoardListDialog.WHITE_PIECES -> BoardPiecesDialog(
+                color = PieceColor.WHITE,
+                gameState = uiState.learnBoardState,
+                language = selectedLanguage,
+                onDismiss = { activeListDialog = null }
+            )
+            BoardListDialog.BLACK_PIECES -> BoardPiecesDialog(
+                color = PieceColor.BLACK,
+                gameState = uiState.learnBoardState,
+                language = selectedLanguage,
+                onDismiss = { activeListDialog = null }
+            )
+            null -> Unit
         }
     }
 }
@@ -635,8 +761,7 @@ private fun LearnTopBackRow(
 @Composable
 private fun LearnEmptyBoard(
     boardSize: Dp,
-    partId: String,
-    isComplete: Boolean,
+    task: LearnPracticalTask,
     selectedLanguage: AppLanguage,
     tappedSquare: Square?,
     onSquareTap: (Square) -> Unit
@@ -681,10 +806,9 @@ private fun LearnEmptyBoard(
                     ) {
                         for (file in 0..7) {
                             val square = Square(rank, file)
-                            val piece = LearnContent.squarePiece(partId, square, isComplete)
                             val isTapped = tappedSquare == square
-                            val isCorrectTap = isTapped && LearnContent.isBoardTarget(partId, square)
-                            val isWrongTap = isTapped && !LearnContent.isBoardTarget(partId, square)
+                            val isCorrectTap = isTapped && LearnContent.isEmptyBoardTarget(task, square)
+                            val isWrongTap = isTapped && !LearnContent.isEmptyBoardTarget(task, square)
                             val baseColor = if (square.isLightSquare) {
                                 HighContrastPalette.LightSquare
                             } else {
@@ -700,8 +824,8 @@ private fun LearnEmptyBoard(
                                 isWrongTap -> HighContrastPalette.AccentDanger
                                 else -> Color.Transparent
                             }
-                            val description = remember(partId, square, isComplete, selectedLanguage) {
-                                LearnContent.squareLabel(partId, square, isComplete, selectedLanguage)
+                            val description = remember(square, selectedLanguage) {
+                                LearnContent.emptySquareLabel(square, selectedLanguage)
                             }
                             val swipeIndex = ((7 - rank) * 8 + file).toFloat()
 
@@ -719,19 +843,8 @@ private fun LearnEmptyBoard(
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = description
                                         traversalIndex = swipeIndex
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (piece != null) {
-                                    PieceDisc(
-                                        piece = piece,
-                                        isCaptureHighlighted = false,
-                                        modifier = Modifier
-                                            .fillMaxSize(0.84f)
-                                            .clearAndSetSemantics {}
-                                    )
-                                }
-                            }
+                                    }
+                            )
                         }
                     }
                 }

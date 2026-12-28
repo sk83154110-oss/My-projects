@@ -725,6 +725,8 @@ class MainActivity : ComponentActivity() {
                     onBackFromLearnPractice = viewModel::backFromLearnPractice,
                     onAnswerLearnQuiz = viewModel::answerLearnQuiz,
                     onLearnBoardSquareTap = viewModel::onLearnBoardSquareTap,
+                    onLearnBoardUndo = viewModel::onLearnBoardUndo,
+                    onLearnBoardReadPieces = viewModel::onLearnBoardReadPieces,
                     onFinishLearnPractice = viewModel::finishLearnPractice
                 )
             }

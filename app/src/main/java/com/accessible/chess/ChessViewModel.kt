@@ -254,7 +254,13 @@ data class ChessUiState(
     val learnBoardTappedSquare: Square? = null,
     val learnBoardPracticeComplete: Boolean = false,
     val activeLearnPartId: String = LearnContent.PART_1_ID,
-    val learnQuizQuestions: List<LearnShuffledQuestion> = emptyList()
+    val learnQuizQuestions: List<LearnShuffledQuestion> = emptyList(),
+    val learnPracticeItems: List<LearnPracticeItem> = emptyList(),
+    val learnPracticeIndex: Int = 0,
+    val learnBoardTask: LearnPracticalTask? = null,
+    val learnBoardState: ChessState = ChessEngine.initialState(),
+    val learnBoardSelectedSquare: Square? = null,
+    val learnBoardMoveHistory: List<ChessMove> = emptyList()
 ) {
     fun isSoundEnabled(event: SoundEvent): Boolean = soundEnabled[event] ?: true
 
@@ -393,6 +399,7 @@ class ChessViewModel @JvmOverloads constructor(
     private var activeEnPassantDemoPlan: EnPassantDemoPlan? = null
     private var enPassantDemoStep: Int = 0
     private val lastLearnQuizPromptsByPart = mutableMapOf<String, List<String>>()
+    private val lastLearnPracticeSignatureByPart = mutableMapOf<String, List<String>>()
 
     private val lang: AppLanguage get() = _uiState.value.effectiveLanguage
 
@@ -1564,7 +1571,7 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     // ------------------------------------------------------------------------
-    // Learn tab (Part 1: Chess and the Board, Part 2: The Pawn)
+    // Learn tab (Chapters 1-4: Board, Pawn, Knight, Rook)
     // ------------------------------------------------------------------------
 
     fun openPlayTab() {
@@ -1576,9 +1583,15 @@ class ChessViewModel @JvmOverloads constructor(
             it.copy(
                 screen = AppScreen.Start,
                 returnFocusMode = null,
+                learnPracticeItems = emptyList(),
+                learnPracticeIndex = 0,
                 learnQuizQuestions = emptyList(),
                 learnQuizIndex = 0,
                 learnQuizFeedback = "",
+                learnBoardTask = null,
+                learnBoardState = ChessEngine.initialState(),
+                learnBoardSelectedSquare = null,
+                learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
                 learnBoardTappedSquare = null,
                 learnBoardPracticeComplete = false
@@ -1601,9 +1614,15 @@ class ChessViewModel @JvmOverloads constructor(
                 isDemoRunning = false,
                 isDemoPaused = false,
                 isListeningForVoiceMove = false,
+                learnPracticeItems = emptyList(),
+                learnPracticeIndex = 0,
                 learnQuizQuestions = emptyList(),
                 learnQuizIndex = 0,
                 learnQuizFeedback = "",
+                learnBoardTask = null,
+                learnBoardState = ChessEngine.initialState(),
+                learnBoardSelectedSquare = null,
+                learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
                 learnBoardTappedSquare = null,
                 learnBoardPracticeComplete = false
@@ -1617,9 +1636,15 @@ class ChessViewModel @JvmOverloads constructor(
             it.copy(
                 screen = AppScreen.LearnLesson,
                 activeLearnPartId = resolvedPart.id,
+                learnPracticeItems = emptyList(),
+                learnPracticeIndex = 0,
                 learnQuizQuestions = emptyList(),
                 learnQuizIndex = 0,
                 learnQuizFeedback = "",
+                learnBoardTask = null,
+                learnBoardState = ChessEngine.initialState(),
+                learnBoardSelectedSquare = null,
+                learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
                 learnBoardTappedSquare = null,
                 learnBoardPracticeComplete = false
@@ -1652,34 +1677,99 @@ class ChessViewModel @JvmOverloads constructor(
         val state = _uiState.value
         val selectedLang = state.selectedLanguage
         val part = LearnContent.partById(state.activeLearnPartId)
-        val previousPrompts = lastLearnQuizPromptsByPart[part.id].orEmpty()
-        val questions = LearnContent.buildShuffledPracticeQuiz(
+        val previousSignature = lastLearnPracticeSignatureByPart[part.id].orEmpty()
+        val items = LearnContent.buildMixedPracticeItems(
             part = part,
-            previousPrompts = previousPrompts,
+            previousSignature = previousSignature,
             random = learnRandom
         )
-        lastLearnQuizPromptsByPart[part.id] = questions.map { it.promptEnglish }
-        val firstQuestion = questions.first()
-        val parts = LearnContent.quizQuestionSpeechParts(firstQuestion, selectedLang)
-        _uiState.update {
-            it.copy(
-                screen = AppScreen.LearnPracticeQuiz,
-                learnQuizQuestions = questions,
-                learnQuizIndex = 0,
-                learnQuizFeedback = "",
-                learnBoardFeedback = "",
-                learnBoardTappedSquare = null,
-                learnBoardPracticeComplete = false
-            )
-        }
-        recordAnnouncement(parts.joinToString(" "))
-        _audioEvents.tryEmit(
-            AudioFeedbackEvent(
-                speech = parts.first(),
-                forceRepeat = true,
-                queuedParts = parts
-            )
+        lastLearnPracticeSignatureByPart[part.id] = items.map { it.signatureKey }
+        val quizQuestions = items.filterIsInstance<LearnPracticeItem.Quiz>().map { it.question }
+        lastLearnQuizPromptsByPart[part.id] = quizQuestions.map { it.promptEnglish }
+
+        presentLearnPracticeItem(
+            items = items,
+            itemIndex = 0,
+            selectedLang = selectedLang,
+            praisePrefix = null,
+            queueBehindCurrent = false
         )
+    }
+
+    private fun presentLearnPracticeItem(
+        items: List<LearnPracticeItem>,
+        itemIndex: Int,
+        selectedLang: AppLanguage,
+        praisePrefix: String?,
+        queueBehindCurrent: Boolean
+    ) {
+        val safeIndex = itemIndex.coerceIn(0, items.lastIndex)
+        val item = items[safeIndex]
+        val quizQuestions = items.filterIsInstance<LearnPracticeItem.Quiz>().map { it.question }
+        val quizIndex = items.take(safeIndex).count { it is LearnPracticeItem.Quiz }
+
+        when (item) {
+            is LearnPracticeItem.Quiz -> {
+                val promptParts = LearnContent.quizQuestionSpeechParts(item.question, selectedLang)
+                val speechParts = listOfNotNull(praisePrefix) + promptParts
+                _uiState.update {
+                    it.copy(
+                        screen = AppScreen.LearnPracticeQuiz,
+                        learnPracticeItems = items,
+                        learnPracticeIndex = safeIndex,
+                        learnQuizQuestions = quizQuestions,
+                        learnQuizIndex = quizIndex,
+                        learnQuizFeedback = praisePrefix.orEmpty(),
+                        learnBoardTask = null,
+                        learnBoardSelectedSquare = null,
+                        learnBoardMoveHistory = emptyList(),
+                        learnBoardFeedback = "",
+                        learnBoardTappedSquare = null,
+                        learnBoardPracticeComplete = false
+                    )
+                }
+                recordAnnouncement(speechParts.joinToString(" "))
+                _audioEvents.tryEmit(
+                    AudioFeedbackEvent(
+                        speech = speechParts.first(),
+                        forceRepeat = true,
+                        queuedParts = speechParts,
+                        queueBehindCurrent = queueBehindCurrent
+                    )
+                )
+            }
+
+            is LearnPracticeItem.Practical -> {
+                val prompt = item.task.prompt(selectedLang)
+                val speechParts = listOfNotNull(praisePrefix, prompt)
+                _uiState.update {
+                    it.copy(
+                        screen = AppScreen.LearnPracticeBoard,
+                        learnPracticeItems = items,
+                        learnPracticeIndex = safeIndex,
+                        learnQuizQuestions = quizQuestions,
+                        learnQuizIndex = quizIndex,
+                        learnQuizFeedback = "",
+                        learnBoardTask = item.task,
+                        learnBoardState = item.task.initialBoardState(),
+                        learnBoardSelectedSquare = null,
+                        learnBoardMoveHistory = emptyList(),
+                        learnBoardFeedback = "",
+                        learnBoardTappedSquare = null,
+                        learnBoardPracticeComplete = false
+                    )
+                }
+                recordAnnouncement(speechParts.joinToString(" "))
+                _audioEvents.tryEmit(
+                    AudioFeedbackEvent(
+                        speech = speechParts.first(),
+                        forceRepeat = true,
+                        queuedParts = speechParts,
+                        queueBehindCurrent = queueBehindCurrent
+                    )
+                )
+            }
+        }
     }
 
     fun backFromLearnPractice() {
@@ -1687,9 +1777,15 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 screen = AppScreen.LearnLesson,
+                learnPracticeItems = emptyList(),
+                learnPracticeIndex = 0,
                 learnQuizQuestions = emptyList(),
                 learnQuizIndex = 0,
                 learnQuizFeedback = "",
+                learnBoardTask = null,
+                learnBoardState = ChessEngine.initialState(),
+                learnBoardSelectedSquare = null,
+                learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
                 learnBoardTappedSquare = null,
                 learnBoardPracticeComplete = false
@@ -1700,65 +1796,52 @@ class ChessViewModel @JvmOverloads constructor(
     fun answerLearnQuiz(optionIndex: Int) {
         val state = _uiState.value
         val selectedLang = state.selectedLanguage
-        val part = LearnContent.partById(state.activeLearnPartId)
-        val questions = state.learnQuizQuestions.ifEmpty {
-            LearnContent.buildShuffledPracticeQuiz(part, random = learnRandom)
+        val items = state.learnPracticeItems
+        val currentItem = items.getOrNull(state.learnPracticeIndex) as? LearnPracticeItem.Quiz
+        val currentQuestion = currentItem?.question ?: run {
+            val part = LearnContent.partById(state.activeLearnPartId)
+            val fallback = state.learnQuizQuestions.ifEmpty {
+                LearnContent.buildShuffledPracticeQuiz(part, random = learnRandom)
+            }
+            fallback[state.learnQuizIndex.coerceIn(0, fallback.lastIndex)]
         }
-        val currentIndex = state.learnQuizIndex.coerceIn(0, questions.lastIndex)
-        val currentQuestion = questions[currentIndex]
 
         if (optionIndex == currentQuestion.correctIndex) {
             val praise = LearnContent.quizCorrectPraise(selectedLang)
-            if (currentIndex < questions.lastIndex) {
-                val nextIndex = currentIndex + 1
-                val nextQuestion = questions[nextIndex]
-                val parts = listOf(praise) + LearnContent.quizQuestionSpeechParts(nextQuestion, selectedLang)
-                _uiState.update {
-                    it.copy(
-                        learnQuizQuestions = questions,
-                        learnQuizIndex = nextIndex,
-                        learnQuizFeedback = praise
-                    )
-                }
-                recordAnnouncement(parts.joinToString(" "))
+            if (items.isNotEmpty() && state.learnPracticeIndex < items.lastIndex) {
+                presentLearnPracticeItem(
+                    items = items,
+                    itemIndex = state.learnPracticeIndex + 1,
+                    selectedLang = selectedLang,
+                    praisePrefix = praise,
+                    queueBehindCurrent = true
+                )
+            } else if (items.isNotEmpty()) {
+                // Finished last item in a mixed attempt (which was a quiz).
                 _audioEvents.tryEmit(
                     AudioFeedbackEvent(
                         speech = praise,
                         forceRepeat = true,
-                        queuedParts = parts,
                         queueBehindCurrent = true
                     )
                 )
+                recordAnnouncement(praise)
+                openLearnTabAfterCompletion()
             } else {
-                val boardPrompt = LearnContent.boardPrompt(part.id, selectedLang)
-                val parts = listOf(praise, boardPrompt)
-                _uiState.update {
-                    it.copy(
-                        screen = AppScreen.LearnPracticeBoard,
-                        learnQuizQuestions = questions,
-                        learnQuizFeedback = "",
-                        learnBoardFeedback = "",
-                        learnBoardTappedSquare = null,
-                        learnBoardPracticeComplete = false
-                    )
-                }
-                recordAnnouncement(parts.joinToString(" "))
-                _audioEvents.tryEmit(
-                    AudioFeedbackEvent(
-                        speech = praise,
-                        forceRepeat = true,
-                        queuedParts = parts,
-                        queueBehindCurrent = true
-                    )
+                val part = LearnContent.partById(state.activeLearnPartId)
+                val fallbackTask = part.practicalPool.first()
+                presentLearnPracticeItem(
+                    items = listOf(LearnPracticeItem.Practical(fallbackTask)),
+                    itemIndex = 0,
+                    selectedLang = selectedLang,
+                    praisePrefix = praise,
+                    queueBehindCurrent = true
                 )
             }
         } else {
             val wrongLine = LearnContent.quizWrongFeedback(currentQuestion, selectedLang)
             _uiState.update {
-                it.copy(
-                    learnQuizQuestions = questions,
-                    learnQuizFeedback = wrongLine
-                )
+                it.copy(learnQuizFeedback = wrongLine)
             }
             recordAnnouncement(wrongLine)
             _audioEvents.tryEmit(
@@ -1771,35 +1854,283 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun openLearnTabAfterCompletion() {
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.LearnParts,
+                learnPracticeItems = emptyList(),
+                learnPracticeIndex = 0,
+                learnQuizQuestions = emptyList(),
+                learnQuizIndex = 0,
+                learnQuizFeedback = "",
+                learnBoardTask = null,
+                learnBoardState = ChessEngine.initialState(),
+                learnBoardSelectedSquare = null,
+                learnBoardMoveHistory = emptyList(),
+                learnBoardFeedback = "",
+                learnBoardTappedSquare = null,
+                learnBoardPracticeComplete = false
+            )
+        }
+    }
+
     fun onLearnBoardSquareTap(square: Square) {
         val state = _uiState.value
         val selectedLang = state.selectedLanguage
-        val partId = state.activeLearnPartId
-        val isCorrect = LearnContent.isBoardTarget(partId, square)
-        val message = if (isCorrect) {
-            LearnContent.boardCorrectFeedback(partId, square, selectedLang)
-        } else {
-            LearnContent.boardWrongFeedback(partId, square, selectedLang)
+        val part = LearnContent.partById(state.activeLearnPartId)
+        val task = state.learnBoardTask ?: part.practicalPool.first()
+
+        if (task.kind == LearnPracticalKind.EMPTY_BOARD_TAP) {
+            val isCorrect = LearnContent.isEmptyBoardTarget(task, square)
+            val message = LearnContent.emptyBoardFeedback(task, square, isCorrect, selectedLang)
+            _uiState.update {
+                it.copy(
+                    learnBoardTappedSquare = square,
+                    learnBoardFeedback = message,
+                    learnBoardPracticeComplete = it.learnBoardPracticeComplete || isCorrect
+                )
+            }
+            recordAnnouncement(message)
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(
+                    speech = message,
+                    forceRepeat = true,
+                    queueBehindCurrent = true
+                )
+            )
+            return
         }
+
+        // Full-board move practical (Chapters 2, 3, and 4).
+        if (state.learnBoardPracticeComplete) {
+            val piece = state.learnBoardState.pieceAt(square)
+            val label = if (piece != null) {
+                "${LearnContent.squareSpokenName(square, selectedLang)}, ${ChessStrings.pieceName(piece, selectedLang)}"
+            } else {
+                LearnContent.emptySquareLabel(square, selectedLang)
+            }
+            recordAnnouncement(label)
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(
+                    speech = label,
+                    forceRepeat = true,
+                    queueBehindCurrent = true
+                )
+            )
+            return
+        }
+
+        val boardState = state.learnBoardState
+        val tappedPiece = boardState.pieceAt(square)
+        val currentSelection = state.learnBoardSelectedSquare
+
+        if (currentSelection == null) {
+            if (tappedPiece != null && tappedPiece.color == PieceColor.WHITE) {
+                val msg = if (selectedLang.isHindi) {
+                    "${ChessStrings.pieceName(tappedPiece, selectedLang)} ${LearnContent.squareSpokenName(square, selectedLang)} चुना गया।"
+                } else {
+                    "${ChessStrings.pieceName(tappedPiece, selectedLang)} on ${LearnContent.squareSpokenName(square, selectedLang)} selected."
+                }
+                _uiState.update {
+                    it.copy(
+                        learnBoardSelectedSquare = square,
+                        learnBoardTappedSquare = square
+                    )
+                }
+                recordAnnouncement(msg)
+                _audioEvents.tryEmit(
+                    AudioFeedbackEvent(speech = msg, forceRepeat = true, queueBehindCurrent = true)
+                )
+            } else {
+                val msg = if (tappedPiece != null) {
+                    "${LearnContent.squareSpokenName(square, selectedLang)}, ${ChessStrings.pieceName(tappedPiece, selectedLang)}"
+                } else {
+                    LearnContent.emptySquareLabel(square, selectedLang)
+                }
+                _uiState.update { it.copy(learnBoardTappedSquare = square) }
+                recordAnnouncement(msg)
+                _audioEvents.tryEmit(
+                    AudioFeedbackEvent(speech = msg, forceRepeat = true, queueBehindCurrent = true)
+                )
+            }
+            return
+        }
+
+        if (currentSelection == square) {
+            val msg = if (selectedLang.isHindi) "चयन हटाया गया।" else "Selection cleared."
+            _uiState.update { it.copy(learnBoardSelectedSquare = null) }
+            recordAnnouncement(msg)
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(speech = msg, forceRepeat = true, queueBehindCurrent = true)
+            )
+            return
+        }
+
+        if (tappedPiece != null && tappedPiece.color == PieceColor.WHITE) {
+            val msg = if (selectedLang.isHindi) {
+                "${ChessStrings.pieceName(tappedPiece, selectedLang)} ${LearnContent.squareSpokenName(square, selectedLang)} चुना गया।"
+            } else {
+                "${ChessStrings.pieceName(tappedPiece, selectedLang)} on ${LearnContent.squareSpokenName(square, selectedLang)} selected."
+            }
+            _uiState.update {
+                it.copy(
+                    learnBoardSelectedSquare = square,
+                    learnBoardTappedSquare = square
+                )
+            }
+            recordAnnouncement(msg)
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(speech = msg, forceRepeat = true, queueBehindCurrent = true)
+            )
+            return
+        }
+
+        val matchingMove = ChessEngine.legalMovesFrom(boardState, currentSelection)
+            .firstOrNull { it.to == square }
+
+        if (matchingMove == null) {
+            val msg = if (selectedLang.isHindi) {
+                "अवैध चाल। ${task.promptHindi}"
+            } else {
+                "Illegal move. ${task.promptEnglish}"
+            }
+            _uiState.update {
+                it.copy(
+                    learnBoardTappedSquare = square,
+                    learnBoardFeedback = msg
+                )
+            }
+            recordAnnouncement(msg)
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(
+                    speech = msg,
+                    cue = SoundCue.Illegal,
+                    forceRepeat = true,
+                    queueBehindCurrent = true
+                )
+            )
+            return
+        }
+
+        handleLearnPracticalMove(matchingMove)
+    }
+
+    private fun handleLearnPracticalMove(
+        move: ChessMove,
+        extraAnnouncementPrefix: String? = null
+    ) {
+        val state = _uiState.value
+        val selectedLang = state.selectedLanguage
+        val task = state.learnBoardTask ?: return
+        val boardState = state.learnBoardState
+        val validation = LearnContent.validatePracticalMove(task, move, selectedLang)
+
+        when (validation) {
+            is LearnMoveValidationResult.Success -> {
+                val appliedBoard = applyMoveKeepingActive(boardState, move)
+                val fullMessage = listOfNotNull(
+                    extraAnnouncementPrefix?.takeIf { it.isNotBlank() },
+                    validation.message
+                ).joinToString(" ")
+                _uiState.update {
+                    it.copy(
+                        learnBoardState = appliedBoard,
+                        learnBoardSelectedSquare = null,
+                        learnBoardTappedSquare = move.to,
+                        learnBoardMoveHistory = it.learnBoardMoveHistory + move,
+                        learnBoardFeedback = validation.message,
+                        learnBoardPracticeComplete = true
+                    )
+                }
+                val moveCue = SoundCue.Event(
+                    if (move.isCapture) SoundEvent.PIECE_CAPTURE else SoundEvent.PIECE_MOVE
+                )
+                recordAnnouncement(fullMessage)
+                _audioEvents.tryEmit(
+                    AudioFeedbackEvent(
+                        speech = fullMessage,
+                        cue = moveCue,
+                        forceRepeat = true
+                    )
+                )
+            }
+
+            is LearnMoveValidationResult.RetryTakeBack -> {
+                // Take the move back immediately by restoring the task's board state.
+                val fullMessage = listOfNotNull(
+                    extraAnnouncementPrefix?.takeIf { it.isNotBlank() },
+                    validation.message
+                ).joinToString(" ")
+                _uiState.update {
+                    it.copy(
+                        learnBoardState = boardState,
+                        learnBoardSelectedSquare = null,
+                        learnBoardTappedSquare = move.to,
+                        learnBoardFeedback = validation.message,
+                        learnBoardPracticeComplete = false
+                    )
+                }
+                recordAnnouncement(fullMessage)
+                _audioEvents.tryEmit(
+                    AudioFeedbackEvent(
+                        speech = fullMessage,
+                        cue = SoundCue.Illegal,
+                        forceRepeat = true
+                    )
+                )
+            }
+        }
+    }
+
+    private fun applyMoveKeepingActive(state: ChessState, move: ChessMove): ChessState {
+        val next = ChessEngine.applyMove(state, move)
+        return next.copy(status = GameStatus.Active)
+    }
+
+    fun onLearnBoardUndo() {
+        val state = _uiState.value
+        val task = state.learnBoardTask ?: return
+        if (state.learnBoardMoveHistory.isEmpty() && !state.learnBoardPracticeComplete) return
+        val msg = if (state.selectedLanguage.isHindi) "चाल वापस ली गई।" else "Move undone."
         _uiState.update {
             it.copy(
-                learnBoardTappedSquare = square,
-                learnBoardFeedback = message,
-                learnBoardPracticeComplete = it.learnBoardPracticeComplete || isCorrect
+                learnBoardState = task.initialBoardState(),
+                learnBoardSelectedSquare = null,
+                learnBoardTappedSquare = null,
+                learnBoardMoveHistory = emptyList(),
+                learnBoardFeedback = "",
+                learnBoardPracticeComplete = false
             )
         }
-        recordAnnouncement(message)
-        _audioEvents.tryEmit(
-            AudioFeedbackEvent(
-                speech = message,
-                forceRepeat = true,
-                queueBehindCurrent = true
-            )
+        recordAnnouncement(msg)
+        emitFeedback(msg, null, forceRepeat = true)
+    }
+
+    fun onLearnBoardReadPieces() {
+        val state = _uiState.value
+        val message = ChessEngine.describePiecesForColor(
+            state.learnBoardState,
+            PieceColor.WHITE,
+            state.selectedLanguage
         )
+        recordAnnouncement(message)
+        emitFeedback(message, null, forceRepeat = true)
     }
 
     fun finishLearnPractice() {
-        openLearnTab()
+        val state = _uiState.value
+        val items = state.learnPracticeItems
+        if (items.isNotEmpty() && state.learnPracticeIndex < items.lastIndex) {
+            presentLearnPracticeItem(
+                items = items,
+                itemIndex = state.learnPracticeIndex + 1,
+                selectedLang = state.selectedLanguage,
+                praisePrefix = null,
+                queueBehindCurrent = true
+            )
+        } else {
+            openLearnTab()
+        }
     }
 
     private fun isLearnScreen(screen: AppScreen): Boolean = when (screen) {
@@ -2606,10 +2937,13 @@ class ChessViewModel @JvmOverloads constructor(
 
     fun onVoiceMovePressed() {
         val current = _uiState.value
-        val state = current.gameState
-        if (current.mode is GameMode.Demo) return
+        val isLearnBoard = current.screen == AppScreen.LearnPracticeBoard &&
+            current.learnBoardTask?.kind == LearnPracticalKind.FULL_BOARD_MOVE
+        val state = if (isLearnBoard) current.learnBoardState else current.gameState
+        if (!isLearnBoard && current.mode is GameMode.Demo) return
         if (current.isListeningForVoiceMove) return
-        if (current.screen != AppScreen.Board) return
+        if (!isLearnBoard && current.screen != AppScreen.Board) return
+        if (isLearnBoard && current.learnBoardPracticeComplete) return
 
         if (!current.hasMicPermission) {
             val message = ChessStrings.voicePermissionNeeded(lang)
@@ -2696,7 +3030,7 @@ class ChessViewModel @JvmOverloads constructor(
                     pendingSpeechCompletions.remove(completionId)
                 }
                 val latest = _uiState.value
-                if (!isActive || !latest.isListeningForVoiceMove || latest.screen != AppScreen.Board || latest.mode is GameMode.Demo) {
+                if (!isActive || !latest.isListeningForVoiceMove || (latest.screen != AppScreen.Board && latest.screen != AppScreen.LearnPracticeBoard) || (latest.screen == AppScreen.Board && latest.mode is GameMode.Demo)) {
                     return@launch
                 }
                 _audioEvents.tryEmit(
@@ -2707,7 +3041,7 @@ class ChessViewModel @JvmOverloads constructor(
                 )
                 delay(VOICE_LISTEN_START_CUE_DELAY_MS)
                 val afterCue = _uiState.value
-                if (!isActive || !afterCue.isListeningForVoiceMove || afterCue.screen != AppScreen.Board || afterCue.mode is GameMode.Demo) {
+                if (!isActive || !afterCue.isListeningForVoiceMove || (afterCue.screen != AppScreen.Board && afterCue.screen != AppScreen.LearnPracticeBoard) || (afterCue.screen == AppScreen.Board && afterCue.mode is GameMode.Demo)) {
                     return@launch
                 }
                 _voiceListenRequests.tryEmit(VoiceListenRequest(listenLang, grammarJson))
@@ -2723,7 +3057,7 @@ class ChessViewModel @JvmOverloads constructor(
             voiceListenJob = viewModelScope.launch {
                 delay(VOICE_LISTEN_START_CUE_DELAY_MS)
                 val afterCue = _uiState.value
-                if (!isActive || !afterCue.isListeningForVoiceMove || afterCue.screen != AppScreen.Board || afterCue.mode is GameMode.Demo) {
+                if (!isActive || !afterCue.isListeningForVoiceMove || (afterCue.screen != AppScreen.Board && afterCue.screen != AppScreen.LearnPracticeBoard) || (afterCue.screen == AppScreen.Board && afterCue.mode is GameMode.Demo)) {
                     return@launch
                 }
                 _voiceListenRequests.tryEmit(VoiceListenRequest(listenLang, grammarJson))
@@ -2762,12 +3096,18 @@ class ChessViewModel @JvmOverloads constructor(
         voiceListenJob = null
         val current = _uiState.value
         _uiState.update { it.copy(isListeningForVoiceMove = false) }
-        if (current.screen != AppScreen.Board || current.mode is GameMode.Demo) return
-        val state = current.gameState
-        if (current.isComputerThinking) return
-        if (current.mode is GameMode.VsComputer && state.turn != current.mode.humanColor) return
-        if (current.mode is GameMode.Puzzles && current.puzzleSolved) return
-        if (state.status.isGameOver) return
+        val isLearnBoard = current.screen == AppScreen.LearnPracticeBoard &&
+            current.learnBoardTask?.kind == LearnPracticalKind.FULL_BOARD_MOVE
+        if (!isLearnBoard && (current.screen != AppScreen.Board || current.mode is GameMode.Demo)) return
+        val state = if (isLearnBoard) current.learnBoardState else current.gameState
+        if (!isLearnBoard) {
+            if (current.isComputerThinking) return
+            if (current.mode is GameMode.VsComputer && state.turn != current.mode.humanColor) return
+            if (current.mode is GameMode.Puzzles && current.puzzleSolved) return
+            if (state.status.isGameOver) return
+        } else if (current.learnBoardPracticeComplete) {
+            return
+        }
 
         val cleanTokens = tokens
             .map { it.trim() }
@@ -2788,11 +3128,18 @@ class ChessViewModel @JvmOverloads constructor(
         when (val parsed = ChessVoiceMoveParser.parse(cleanTokens, current.voiceInputLanguage, state, state.turn)) {
             is VoiceMoveParseResult.Move -> {
                 emitFeedback("", SoundCue.Event(SoundEvent.LISTENING_SUCCESS))
-                handleValidatedHumanMove(
-                    parsed.move,
-                    extraAnnouncementPrefix = successHeardPrefix,
-                    fromVoice = true
-                )
+                if (isLearnBoard) {
+                    handleLearnPracticalMove(
+                        parsed.move,
+                        extraAnnouncementPrefix = successHeardPrefix
+                    )
+                } else {
+                    handleValidatedHumanMove(
+                        parsed.move,
+                        extraAnnouncementPrefix = successHeardPrefix,
+                        fromVoice = true
+                    )
+                }
             }
             is VoiceMoveParseResult.NeedsPromotion -> {
                 emitFeedback("", SoundCue.Event(SoundEvent.LISTENING_SUCCESS))

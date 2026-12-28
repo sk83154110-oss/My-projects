@@ -281,6 +281,8 @@ fun AccessibleChessApp(
     onBackFromLearnPractice: () -> Unit = {},
     onAnswerLearnQuiz: (Int) -> Unit = {},
     onLearnBoardSquareTap: (Square) -> Unit = {},
+    onLearnBoardUndo: () -> Unit = {},
+    onLearnBoardReadPieces: () -> Unit = {},
     onFinishLearnPractice: () -> Unit = {}
 ) {
     when (val screen = uiState.screen) {
@@ -509,17 +511,27 @@ fun AccessibleChessApp(
             selectedLanguage = uiState.selectedLanguage,
             questions = uiState.learnQuizQuestions,
             questionIndex = uiState.learnQuizIndex,
+            stepIndex = uiState.learnPracticeIndex,
+            totalSteps = uiState.learnPracticeItems.size,
             feedback = uiState.learnQuizFeedback,
             onSelectOption = onAnswerLearnQuiz,
             onBack = onBackFromLearnPractice
         )
         AppScreen.LearnPracticeBoard -> LearnPracticeBoardScreen(
+            uiState = uiState,
             selectedLanguage = uiState.selectedLanguage,
             partId = uiState.activeLearnPartId,
+            task = uiState.learnBoardTask,
+            stepIndex = uiState.learnPracticeIndex,
+            totalSteps = uiState.learnPracticeItems.size,
             tappedSquare = uiState.learnBoardTappedSquare,
             feedback = uiState.learnBoardFeedback,
             isComplete = uiState.learnBoardPracticeComplete,
             onSquareTap = onLearnBoardSquareTap,
+            onUndo = onLearnBoardUndo,
+            onRepeat = onRepeat,
+            onReadMyPieces = onLearnBoardReadPieces,
+            onSpeakMove = onSpeakMove,
             onNext = onFinishLearnPractice,
             onBack = onBackFromLearnPractice
         )
@@ -2133,16 +2145,18 @@ internal fun boardDisplayFiles(flipped: Boolean): List<Int> =
     if (flipped) (7 downTo 0).toList() else (0..7).toList()
 
 @Composable
-private fun ChessBoardGrid(
+internal fun ChessBoardGrid(
     uiState: ChessUiState,
     boardSize: Dp,
-    onSquareTap: (Square) -> Unit
+    onSquareTap: (Square) -> Unit,
+    languageOverride: AppLanguage? = null
 ) {
     val state = uiState.gameState
     val legalTargets = remember(uiState.legalMovesForSelection) { uiState.legalTargets }
     val checkedKingSq = uiState.checkedKingSquare
     val lastMove = state.lastMove
     val flipped = shouldFlipBoard(uiState.mode)
+    val effectiveLang = languageOverride ?: uiState.effectiveLanguage
     val displayRanks = remember(flipped) { boardDisplayRanks(flipped) }
     val displayFiles = remember(flipped) { boardDisplayFiles(flipped) }
     val coordLabelWidth = 14.dp
@@ -2206,7 +2220,7 @@ private fun ChessBoardGrid(
                                 isLastMove = isLastMove,
                                 isKingInCheck = isKingInCheck,
                                 targetMoves = targetMoves,
-                                language = uiState.effectiveLanguage,
+                                language = effectiveLang,
                                 traversalOrder = swipeIndex,
                                 onTap = { onSquareTap(square) },
                                 modifier = Modifier
@@ -2365,7 +2379,7 @@ internal fun PieceDisc(
     }
 }
 
-private enum class BoardListDialog {
+internal enum class BoardListDialog {
     MOVE_HISTORY,
     WHITE_PIECES,
     BLACK_PIECES
@@ -2382,7 +2396,7 @@ internal fun liveHintButtonLabel(mode: GameMode, selectedLanguage: AppLanguage):
 }
 
 @Composable
-private fun ControlsGrid(
+internal fun ControlsGrid(
     canUndo: Boolean,
     showHint: Boolean,
     hintLabel: String,
@@ -2491,7 +2505,7 @@ private fun ControlsGrid(
 }
 
 @Composable
-private fun SpeakMoveButton(
+internal fun SpeakMoveButton(
     isListening: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -2810,7 +2824,7 @@ internal fun MoveHistoryDialog(
 }
 
 @Composable
-private fun BoardPiecesDialog(
+internal fun BoardPiecesDialog(
     color: PieceColor,
     gameState: ChessState,
     language: AppLanguage,
