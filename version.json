@@ -1,6 +1,6 @@
 {
-  "versionCode": 34,
-  "versionName": "1.34",
-  "whatsNew": "What's new in 1.34\nPractice questions are now chosen at random with shuffled answer order and four options each on every attempt\nAdded Chapter 2 The Pawn in Hindi and English with Listen and Practice\nAdded four randomized quiz questions and a white pawn move from e2 to e3 practical board for Chapter 2",
+  "versionCode": 35,
+  "versionName": "1.35",
+  "whatsNew": "What's new in 1.35\nChapter 2 practicals now use the full starting board with all controls except Hint and Show Moves and ask to move any pawn one square forward\nWrong pieces moved in board practicals are named and taken back and two square pawn pushes ask for one square for now\nPractice attempts now randomly mix questions and two to four practical tasks in shuffled order with shuffled four option answers and no repeats inside one attempt\nAdded Chapter 3 The Knight in Hindi and English with Listen, Practice, and the prepared b1 knight practical board\nAdded Chapter 4 The Rook in Hindi and English with Listen, Practice, and the prepared a1 rook practical board",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
