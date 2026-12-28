@@ -252,7 +252,9 @@ data class ChessUiState(
     val learnQuizFeedback: String = "",
     val learnBoardFeedback: String = "",
     val learnBoardTappedSquare: Square? = null,
-    val learnBoardPracticeComplete: Boolean = false
+    val learnBoardPracticeComplete: Boolean = false,
+    val activeLearnPartId: String = LearnContent.PART_1_ID,
+    val learnQuizQuestions: List<LearnShuffledQuestion> = emptyList()
 ) {
     fun isSoundEnabled(event: SoundEvent): Boolean = soundEnabled[event] ?: true
 
@@ -355,7 +357,8 @@ class ChessViewModel @JvmOverloads constructor(
     },
     private val awaitSpeechCompletionInDemo: Boolean = (demoMoveIntervalOverrideMs == null),
     private val speechCompletionTimeoutMs: Long = 20_000L,
-    initialSettingsStorage: SettingsStorage? = null
+    initialSettingsStorage: SettingsStorage? = null,
+    private val learnRandom: kotlin.random.Random = kotlin.random.Random.Default
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChessUiState())
@@ -389,6 +392,7 @@ class ChessViewModel @JvmOverloads constructor(
     private var demoWasRunningBeforeLeaveDialog: Boolean = false
     private var activeEnPassantDemoPlan: EnPassantDemoPlan? = null
     private var enPassantDemoStep: Int = 0
+    private val lastLearnQuizPromptsByPart = mutableMapOf<String, List<String>>()
 
     private val lang: AppLanguage get() = _uiState.value.effectiveLanguage
 
@@ -1560,7 +1564,7 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     // ------------------------------------------------------------------------
-    // Learn tab (Part 1: Chess and the Board)
+    // Learn tab (Part 1: Chess and the Board, Part 2: The Pawn)
     // ------------------------------------------------------------------------
 
     fun openPlayTab() {
@@ -1572,6 +1576,7 @@ class ChessViewModel @JvmOverloads constructor(
             it.copy(
                 screen = AppScreen.Start,
                 returnFocusMode = null,
+                learnQuizQuestions = emptyList(),
                 learnQuizIndex = 0,
                 learnQuizFeedback = "",
                 learnBoardFeedback = "",
@@ -1596,6 +1601,7 @@ class ChessViewModel @JvmOverloads constructor(
                 isDemoRunning = false,
                 isDemoPaused = false,
                 isListeningForVoiceMove = false,
+                learnQuizQuestions = emptyList(),
                 learnQuizIndex = 0,
                 learnQuizFeedback = "",
                 learnBoardFeedback = "",
@@ -1605,10 +1611,13 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    fun openLearnLesson() {
+    fun openLearnLesson(partId: String = LearnContent.PART_1_ID) {
+        val resolvedPart = LearnContent.partById(partId)
         _uiState.update {
             it.copy(
                 screen = AppScreen.LearnLesson,
+                activeLearnPartId = resolvedPart.id,
+                learnQuizQuestions = emptyList(),
                 learnQuizIndex = 0,
                 learnQuizFeedback = "",
                 learnBoardFeedback = "",
@@ -1626,8 +1635,9 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     fun listenLearnLesson() {
-        val selectedLang = _uiState.value.selectedLanguage
-        val parts = LearnContent.lessonSpeechParts(selectedLang)
+        val state = _uiState.value
+        val part = LearnContent.partById(state.activeLearnPartId)
+        val parts = part.speechParts(state.selectedLanguage)
         recordAnnouncement(parts.joinToString(" "))
         _audioEvents.tryEmit(
             AudioFeedbackEvent(
@@ -1639,12 +1649,22 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     fun startLearnPractice() {
-        val selectedLang = _uiState.value.selectedLanguage
-        val firstQuestion = LearnContent.part1Questions.first()
+        val state = _uiState.value
+        val selectedLang = state.selectedLanguage
+        val part = LearnContent.partById(state.activeLearnPartId)
+        val previousPrompts = lastLearnQuizPromptsByPart[part.id].orEmpty()
+        val questions = LearnContent.buildShuffledPracticeQuiz(
+            part = part,
+            previousPrompts = previousPrompts,
+            random = learnRandom
+        )
+        lastLearnQuizPromptsByPart[part.id] = questions.map { it.promptEnglish }
+        val firstQuestion = questions.first()
         val parts = LearnContent.quizQuestionSpeechParts(firstQuestion, selectedLang)
         _uiState.update {
             it.copy(
                 screen = AppScreen.LearnPracticeQuiz,
+                learnQuizQuestions = questions,
                 learnQuizIndex = 0,
                 learnQuizFeedback = "",
                 learnBoardFeedback = "",
@@ -1667,6 +1687,7 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 screen = AppScreen.LearnLesson,
+                learnQuizQuestions = emptyList(),
                 learnQuizIndex = 0,
                 learnQuizFeedback = "",
                 learnBoardFeedback = "",
@@ -1679,7 +1700,10 @@ class ChessViewModel @JvmOverloads constructor(
     fun answerLearnQuiz(optionIndex: Int) {
         val state = _uiState.value
         val selectedLang = state.selectedLanguage
-        val questions = LearnContent.part1Questions
+        val part = LearnContent.partById(state.activeLearnPartId)
+        val questions = state.learnQuizQuestions.ifEmpty {
+            LearnContent.buildShuffledPracticeQuiz(part, random = learnRandom)
+        }
         val currentIndex = state.learnQuizIndex.coerceIn(0, questions.lastIndex)
         val currentQuestion = questions[currentIndex]
 
@@ -1691,6 +1715,7 @@ class ChessViewModel @JvmOverloads constructor(
                 val parts = listOf(praise) + LearnContent.quizQuestionSpeechParts(nextQuestion, selectedLang)
                 _uiState.update {
                     it.copy(
+                        learnQuizQuestions = questions,
                         learnQuizIndex = nextIndex,
                         learnQuizFeedback = praise
                     )
@@ -1705,11 +1730,12 @@ class ChessViewModel @JvmOverloads constructor(
                     )
                 )
             } else {
-                val boardPrompt = LearnContent.boardPrompt(selectedLang)
+                val boardPrompt = LearnContent.boardPrompt(part.id, selectedLang)
                 val parts = listOf(praise, boardPrompt)
                 _uiState.update {
                     it.copy(
                         screen = AppScreen.LearnPracticeBoard,
+                        learnQuizQuestions = questions,
                         learnQuizFeedback = "",
                         learnBoardFeedback = "",
                         learnBoardTappedSquare = null,
@@ -1729,7 +1755,10 @@ class ChessViewModel @JvmOverloads constructor(
         } else {
             val wrongLine = LearnContent.quizWrongFeedback(currentQuestion, selectedLang)
             _uiState.update {
-                it.copy(learnQuizFeedback = wrongLine)
+                it.copy(
+                    learnQuizQuestions = questions,
+                    learnQuizFeedback = wrongLine
+                )
             }
             recordAnnouncement(wrongLine)
             _audioEvents.tryEmit(
@@ -1743,12 +1772,14 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     fun onLearnBoardSquareTap(square: Square) {
-        val selectedLang = _uiState.value.selectedLanguage
-        val isCorrect = square.file == LearnContent.TARGET_FILE_INDEX
+        val state = _uiState.value
+        val selectedLang = state.selectedLanguage
+        val partId = state.activeLearnPartId
+        val isCorrect = LearnContent.isBoardTarget(partId, square)
         val message = if (isCorrect) {
-            LearnContent.boardCorrectFeedback(square, selectedLang)
+            LearnContent.boardCorrectFeedback(partId, square, selectedLang)
         } else {
-            LearnContent.boardWrongFeedback(square, selectedLang)
+            LearnContent.boardWrongFeedback(partId, square, selectedLang)
         }
         _uiState.update {
             it.copy(

@@ -274,7 +274,7 @@ fun AccessibleChessApp(
     onSpeakMove: () -> Unit = {},
     onSelectPlayTab: () -> Unit = {},
     onSelectLearnTab: () -> Unit = {},
-    onOpenLearnLesson: () -> Unit = {},
+    onOpenLearnLesson: (String) -> Unit = {},
     onBackFromLearnLesson: () -> Unit = {},
     onListenLearnLesson: () -> Unit = {},
     onStartLearnPractice: () -> Unit = {},
@@ -494,18 +494,20 @@ fun AccessibleChessApp(
         )
         AppScreen.LearnParts -> LearnPartsScreen(
             selectedLanguage = uiState.selectedLanguage,
-            onOpenPart1 = onOpenLearnLesson,
+            onOpenPart = onOpenLearnLesson,
             onSelectPlay = onSelectPlayTab,
             onSelectLearn = onSelectLearnTab
         )
         AppScreen.LearnLesson -> LearnLessonScreen(
             selectedLanguage = uiState.selectedLanguage,
+            partId = uiState.activeLearnPartId,
             onListen = onListenLearnLesson,
             onStartPractice = onStartLearnPractice,
             onBack = onBackFromLearnLesson
         )
         AppScreen.LearnPracticeQuiz -> LearnPracticeQuizScreen(
             selectedLanguage = uiState.selectedLanguage,
+            questions = uiState.learnQuizQuestions,
             questionIndex = uiState.learnQuizIndex,
             feedback = uiState.learnQuizFeedback,
             onSelectOption = onAnswerLearnQuiz,
@@ -513,6 +515,7 @@ fun AccessibleChessApp(
         )
         AppScreen.LearnPracticeBoard -> LearnPracticeBoardScreen(
             selectedLanguage = uiState.selectedLanguage,
+            partId = uiState.activeLearnPartId,
             tappedSquare = uiState.learnBoardTappedSquare,
             feedback = uiState.learnBoardFeedback,
             isComplete = uiState.learnBoardPracticeComplete,
@@ -2328,7 +2331,7 @@ private fun ChessSquareCell(
 }
 
 @Composable
-private fun PieceDisc(
+internal fun PieceDisc(
     piece: Piece,
     isCaptureHighlighted: Boolean,
     modifier: Modifier = Modifier

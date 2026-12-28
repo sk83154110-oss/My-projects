@@ -1,7 +1,4 @@
-Added bottom navigation with Play on the left and Learn on the right
-Added the Learn parts list with Part 1 Chess and the Board
-Added the Part 1 lesson screen in Hindi and English with separate headings and paragraphs for TalkBack
-Added a Listen button that reads the full lesson aloud using the app TTS settings
-Added a Practice button with three multiple choice questions and queued voice feedback
-Added an empty eight by eight practice board where tapping the e file completes the lesson
-Added a Next button after board practice that returns to the Learn parts list
+What's new in 1.34
+Practice questions are now chosen at random with shuffled answer order and four options each on every attempt
+Added Chapter 2 The Pawn in Hindi and English with Listen and Practice
+Added four randomized quiz questions and a white pawn move from e2 to e3 practical board for Chapter 2

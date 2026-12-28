@@ -143,7 +143,7 @@ internal fun AccessibleBottomNavBar(
 @Composable
 internal fun LearnPartsScreen(
     selectedLanguage: AppLanguage,
-    onOpenPart1: () -> Unit,
+    onOpenPart: (String) -> Unit,
     onSelectPlay: () -> Unit,
     onSelectLearn: () -> Unit
 ) {
@@ -190,7 +190,7 @@ internal fun LearnPartsScreen(
                         .widthIn(max = 560.dp)
                         .heightIn(min = 68.dp)
                         .testTag("learn_part_${index + 1}")
-                        .clickable(role = Role.Button, onClick = onOpenPart1)
+                        .clickable(role = Role.Button, onClick = { onOpenPart(part.id) })
                         .semantics(mergeDescendants = true) {
                             traversalIndex = (index + 1).toFloat()
                         },
@@ -228,13 +228,15 @@ internal fun LearnPartsScreen(
 @Composable
 internal fun LearnLessonScreen(
     selectedLanguage: AppLanguage,
+    partId: String = LearnContent.PART_1_ID,
     onListen: () -> Unit,
     onStartPractice: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
-    val paragraphs = remember(selectedLanguage) {
-        LearnContent.lessonParagraphs(selectedLanguage)
+    val part = remember(partId) { LearnContent.partById(partId) }
+    val paragraphs = remember(partId, selectedLanguage) {
+        part.paragraphs(selectedLanguage)
     }
 
     Scaffold(
@@ -259,7 +261,7 @@ internal fun LearnLessonScreen(
             )
 
             Text(
-                text = LearnContent.part1.title(selectedLanguage),
+                text = part.title(selectedLanguage),
                 color = HighContrastPalette.AccentGold,
                 fontSize = 26.sp,
                 lineHeight = 32.sp,
@@ -351,15 +353,18 @@ internal fun LearnLessonScreen(
 @Composable
 internal fun LearnPracticeQuizScreen(
     selectedLanguage: AppLanguage,
+    questions: List<LearnShuffledQuestion>,
     questionIndex: Int,
     feedback: String,
     onSelectOption: (Int) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
-    val questions = LearnContent.part1Questions
-    val safeIndex = questionIndex.coerceIn(0, questions.lastIndex)
-    val question = questions[safeIndex]
+    val effectiveQuestions = remember(questions) {
+        questions.ifEmpty { LearnContent.buildShuffledPracticeQuiz(LearnContent.part1) }
+    }
+    val safeIndex = questionIndex.coerceIn(0, effectiveQuestions.lastIndex)
+    val question = effectiveQuestions[safeIndex]
     val options = question.options(selectedLanguage)
 
     Scaffold(
@@ -384,7 +389,7 @@ internal fun LearnPracticeQuizScreen(
             )
 
             Text(
-                text = LearnContent.quizProgressLabel(safeIndex, questions.size, selectedLanguage),
+                text = LearnContent.quizProgressLabel(safeIndex, effectiveQuestions.size, selectedLanguage),
                 color = HighContrastPalette.AccentCyan,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -471,6 +476,7 @@ internal fun LearnPracticeQuizScreen(
 @Composable
 internal fun LearnPracticeBoardScreen(
     selectedLanguage: AppLanguage,
+    partId: String = LearnContent.PART_1_ID,
     tappedSquare: Square?,
     feedback: String,
     isComplete: Boolean,
@@ -502,7 +508,7 @@ internal fun LearnPracticeBoardScreen(
             )
 
             Text(
-                text = LearnContent.boardPrompt(selectedLanguage),
+                text = LearnContent.boardPrompt(partId, selectedLanguage),
                 color = HighContrastPalette.AccentGold,
                 fontSize = 24.sp,
                 lineHeight = 30.sp,
@@ -526,6 +532,8 @@ internal fun LearnPracticeBoardScreen(
                 val boardSize = maxWidth.coerceAtMost(420.dp)
                 LearnEmptyBoard(
                     boardSize = boardSize,
+                    partId = partId,
+                    isComplete = isComplete,
                     selectedLanguage = selectedLanguage,
                     tappedSquare = tappedSquare,
                     onSquareTap = onSquareTap
@@ -533,7 +541,7 @@ internal fun LearnPracticeBoardScreen(
             }
 
             if (feedback.isNotBlank()) {
-                val borderColor = if (tappedSquare?.file == LearnContent.TARGET_FILE_INDEX) {
+                val borderColor = if (tappedSquare != null && LearnContent.isBoardTarget(partId, tappedSquare)) {
                     HighContrastPalette.AccentGreen
                 } else {
                     HighContrastPalette.AccentDanger
@@ -627,6 +635,8 @@ private fun LearnTopBackRow(
 @Composable
 private fun LearnEmptyBoard(
     boardSize: Dp,
+    partId: String,
+    isComplete: Boolean,
     selectedLanguage: AppLanguage,
     tappedSquare: Square?,
     onSquareTap: (Square) -> Unit
@@ -671,9 +681,10 @@ private fun LearnEmptyBoard(
                     ) {
                         for (file in 0..7) {
                             val square = Square(rank, file)
+                            val piece = LearnContent.squarePiece(partId, square, isComplete)
                             val isTapped = tappedSquare == square
-                            val isCorrectTap = isTapped && square.file == LearnContent.TARGET_FILE_INDEX
-                            val isWrongTap = isTapped && square.file != LearnContent.TARGET_FILE_INDEX
+                            val isCorrectTap = isTapped && LearnContent.isBoardTarget(partId, square)
+                            val isWrongTap = isTapped && !LearnContent.isBoardTarget(partId, square)
                             val baseColor = if (square.isLightSquare) {
                                 HighContrastPalette.LightSquare
                             } else {
@@ -689,8 +700,8 @@ private fun LearnEmptyBoard(
                                 isWrongTap -> HighContrastPalette.AccentDanger
                                 else -> Color.Transparent
                             }
-                            val description = remember(square, selectedLanguage) {
-                                LearnContent.emptySquareLabel(square, selectedLanguage)
+                            val description = remember(partId, square, isComplete, selectedLanguage) {
+                                LearnContent.squareLabel(partId, square, isComplete, selectedLanguage)
                             }
                             val swipeIndex = ((7 - rank) * 8 + file).toFloat()
 
@@ -708,8 +719,19 @@ private fun LearnEmptyBoard(
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = description
                                         traversalIndex = swipeIndex
-                                    }
-                            )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (piece != null) {
+                                    PieceDisc(
+                                        piece = piece,
+                                        isCaptureHighlighted = false,
+                                        modifier = Modifier
+                                            .fillMaxSize(0.84f)
+                                            .clearAndSetSemantics {}
+                                    )
+                                }
+                            }
                         }
                     }
                 }
