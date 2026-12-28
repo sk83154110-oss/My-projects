@@ -502,6 +502,8 @@ internal fun LearnPracticeBoardScreen(
     feedback: String,
     isComplete: Boolean,
     onSquareTap: (Square) -> Unit,
+    onPromotionSelected: (PieceType) -> Unit = {},
+    onPromotionCanceled: () -> Unit = {},
     onUndo: () -> Unit = {},
     onRepeat: () -> Unit = {},
     onReadMyPieces: () -> Unit = {},
@@ -524,10 +526,17 @@ internal fun LearnPracticeBoardScreen(
     }
 
     val isFullBoard = activeTask.kind == LearnPracticalKind.FULL_BOARD_MOVE
-    val boardUiState = remember(uiState, isFullBoard) {
+    val effectiveBoardState = remember(uiState.learnBoardTask, uiState.learnBoardState, activeTask) {
+        if (uiState.learnBoardTask?.id == activeTask.id) {
+            uiState.learnBoardState
+        } else {
+            activeTask.initialBoardState()
+        }
+    }
+    val boardUiState = remember(uiState, isFullBoard, effectiveBoardState) {
         uiState.copy(
             mode = GameMode.TwoPlayers,
-            gameState = uiState.learnBoardState,
+            gameState = effectiveBoardState,
             selectedSquare = uiState.learnBoardSelectedSquare,
             legalMovesForSelection = emptyList() // No "Show Moves" dots in Learn practice
         )
@@ -703,17 +712,26 @@ internal fun LearnPracticeBoardScreen(
             )
             BoardListDialog.WHITE_PIECES -> BoardPiecesDialog(
                 color = PieceColor.WHITE,
-                gameState = uiState.learnBoardState,
+                gameState = effectiveBoardState,
                 language = selectedLanguage,
                 onDismiss = { activeListDialog = null }
             )
             BoardListDialog.BLACK_PIECES -> BoardPiecesDialog(
                 color = PieceColor.BLACK,
-                gameState = uiState.learnBoardState,
+                gameState = effectiveBoardState,
                 language = selectedLanguage,
                 onDismiss = { activeListDialog = null }
             )
             null -> Unit
+        }
+        val pendingPromo = uiState.learnPendingPromotion
+        if (pendingPromo != null) {
+            PromotionDialog(
+                color = PieceColor.WHITE,
+                targetSquare = pendingPromo.to,
+                onSelect = onPromotionSelected,
+                onDismiss = onPromotionCanceled
+            )
         }
     }
 }

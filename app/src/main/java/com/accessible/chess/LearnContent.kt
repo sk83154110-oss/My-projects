@@ -7,7 +7,7 @@ import kotlin.random.Random
 enum class LearnPracticalKind {
     /** Chapter 1: empty 8x8 board where tapping the requested file/rank/corner completes it. */
     EMPTY_BOARD_TAP,
-    /** Chapters 2-4: full playable board (no Hint, no Show Moves) where moving a piece completes it. */
+    /** Chapters 2-6: full playable board (no Hint, no Show Moves) where moving/capturing/promoting a piece completes it. */
     FULL_BOARD_MOVE
 }
 
@@ -18,21 +18,31 @@ enum class LearnPracticalTaskId {
     FIND_A1_CORNER,
     FIND_H8_CORNER,
     FIND_RANK_4,
-    // Chapter 2 (full starting board, pawn move)
+    // Chapter 2 (pawn move, two-square push, capture, promotion)
     PAWN_ANY_ONE_STEP,
-    PAWN_E_ONE_STEP,
-    PAWN_D_ONE_STEP,
-    PAWN_C_ONE_STEP,
-    // Chapter 3 (prepared knight position)
+    PAWN_TWO_SQUARE_FIRST_MOVE,
+    PAWN_CAPTURE,
+    PAWN_PROMOTION,
+    // Chapter 3 (prepared knight positions: move and capture)
     KNIGHT_ANY_MOVE_B1,
-    KNIGHT_TO_C_FILE_B1,
+    KNIGHT_CAPTURE_F3,
     KNIGHT_ANY_MOVE_G1,
-    KNIGHT_ANY_MOVE_D4,
-    // Chapter 4 (prepared rook position)
+    KNIGHT_CAPTURE_D4,
+    // Chapter 4 (prepared rook positions: move and capture)
     ROOK_ANY_MOVE_A1,
-    ROOK_A1_UP_A_FILE,
-    ROOK_A1_RIGHT_FIRST_RANK,
-    ROOK_ANY_MOVE_H1
+    ROOK_CAPTURE_A1_A5,
+    ROOK_ANY_MOVE_H1,
+    ROOK_CAPTURE_H1_D1,
+    // Chapter 5 (prepared bishop positions: move and capture)
+    BISHOP_MOVE_C1,
+    BISHOP_CAPTURE_C1_F4,
+    BISHOP_MOVE_F1,
+    BISHOP_CAPTURE_F1_C4,
+    // Chapter 6 (prepared queen positions: move and capture)
+    QUEEN_MOVE_D1,
+    QUEEN_CAPTURE_D1_D6,
+    QUEEN_MOVE_E4,
+    QUEEN_CAPTURE_D1_H5
 }
 
 /** Definition of a single practical task in a chapter's pool. */
@@ -42,7 +52,9 @@ data class LearnPracticalTask(
     val kind: LearnPracticalKind,
     val promptHindi: String,
     val promptEnglish: String,
-    val requiredPieceType: PieceType? = null
+    val requiredPieceType: PieceType? = null,
+    val requiresCapture: Boolean = false,
+    val requiresPromotion: Boolean = false
 ) {
     fun prompt(lang: AppLanguage): String = if (lang.isHindi) promptHindi else promptEnglish
 
@@ -53,16 +65,33 @@ data class LearnPracticalTask(
         LearnPracticalTaskId.FIND_RANK_4 -> ChessEngine.createState(emptyMap()).copy(status = GameStatus.Active)
 
         LearnPracticalTaskId.PAWN_ANY_ONE_STEP,
-        LearnPracticalTaskId.PAWN_E_ONE_STEP,
-        LearnPracticalTaskId.PAWN_D_ONE_STEP,
-        LearnPracticalTaskId.PAWN_C_ONE_STEP -> ChessEngine.initialState()
+        LearnPracticalTaskId.PAWN_TWO_SQUARE_FIRST_MOVE -> ChessEngine.initialState()
 
-        LearnPracticalTaskId.KNIGHT_ANY_MOVE_B1,
-        LearnPracticalTaskId.KNIGHT_TO_C_FILE_B1 -> createActiveCustomState(
+        LearnPracticalTaskId.PAWN_CAPTURE -> createActiveCustomState(
+            mapOf(
+                Square(3, 4) to Piece(PieceColor.WHITE, PieceType.PAWN), // e4
+                Square(4, 3) to Piece(PieceColor.BLACK, PieceType.PAWN)  // d5
+            )
+        )
+
+        LearnPracticalTaskId.PAWN_PROMOTION -> createActiveCustomState(
+            mapOf(
+                Square(6, 7) to Piece(PieceColor.WHITE, PieceType.PAWN)  // h7 -> h8 empty
+            )
+        )
+
+        LearnPracticalTaskId.KNIGHT_ANY_MOVE_B1 -> createActiveCustomState(
             mapOf(
                 Square(0, 1) to Piece(PieceColor.WHITE, PieceType.KNIGHT), // b1
                 Square(1, 3) to Piece(PieceColor.WHITE, PieceType.PAWN),   // d2
                 Square(4, 3) to Piece(PieceColor.BLACK, PieceType.PAWN)    // d5
+            )
+        )
+
+        LearnPracticalTaskId.KNIGHT_CAPTURE_F3 -> createActiveCustomState(
+            mapOf(
+                Square(2, 5) to Piece(PieceColor.WHITE, PieceType.KNIGHT), // f3
+                Square(4, 4) to Piece(PieceColor.BLACK, PieceType.PAWN)    // e5
             )
         )
 
@@ -74,19 +103,23 @@ data class LearnPracticalTask(
             )
         )
 
-        LearnPracticalTaskId.KNIGHT_ANY_MOVE_D4 -> createActiveCustomState(
+        LearnPracticalTaskId.KNIGHT_CAPTURE_D4 -> createActiveCustomState(
             mapOf(
                 Square(3, 3) to Piece(PieceColor.WHITE, PieceType.KNIGHT), // d4
-                Square(1, 3) to Piece(PieceColor.WHITE, PieceType.PAWN),   // d2
-                Square(4, 3) to Piece(PieceColor.BLACK, PieceType.PAWN)    // d5
+                Square(5, 4) to Piece(PieceColor.BLACK, PieceType.PAWN)    // e6
             )
         )
 
-        LearnPracticalTaskId.ROOK_ANY_MOVE_A1,
-        LearnPracticalTaskId.ROOK_A1_UP_A_FILE,
-        LearnPracticalTaskId.ROOK_A1_RIGHT_FIRST_RANK -> createActiveCustomState(
+        LearnPracticalTaskId.ROOK_ANY_MOVE_A1 -> createActiveCustomState(
             mapOf(
                 Square(0, 0) to Piece(PieceColor.WHITE, PieceType.ROOK)    // a1
+            )
+        )
+
+        LearnPracticalTaskId.ROOK_CAPTURE_A1_A5 -> createActiveCustomState(
+            mapOf(
+                Square(0, 0) to Piece(PieceColor.WHITE, PieceType.ROOK),   // a1
+                Square(4, 0) to Piece(PieceColor.BLACK, PieceType.PAWN)    // a5
             )
         )
 
@@ -94,6 +127,67 @@ data class LearnPracticalTask(
             mapOf(
                 Square(0, 7) to Piece(PieceColor.WHITE, PieceType.ROOK),   // h1
                 Square(3, 2) to Piece(PieceColor.WHITE, PieceType.PAWN)    // c4 (off h file & 1st rank)
+            )
+        )
+
+        LearnPracticalTaskId.ROOK_CAPTURE_H1_D1 -> createActiveCustomState(
+            mapOf(
+                Square(0, 7) to Piece(PieceColor.WHITE, PieceType.ROOK),   // h1
+                Square(0, 3) to Piece(PieceColor.BLACK, PieceType.PAWN)    // d1
+            )
+        )
+
+        LearnPracticalTaskId.BISHOP_MOVE_C1 -> createActiveCustomState(
+            mapOf(
+                Square(0, 2) to Piece(PieceColor.WHITE, PieceType.BISHOP)  // c1
+            )
+        )
+
+        LearnPracticalTaskId.BISHOP_CAPTURE_C1_F4 -> createActiveCustomState(
+            mapOf(
+                Square(0, 2) to Piece(PieceColor.WHITE, PieceType.BISHOP), // c1
+                Square(3, 5) to Piece(PieceColor.BLACK, PieceType.PAWN)    // f4
+            )
+        )
+
+        LearnPracticalTaskId.BISHOP_MOVE_F1 -> createActiveCustomState(
+            mapOf(
+                Square(0, 5) to Piece(PieceColor.WHITE, PieceType.BISHOP), // f1
+                Square(1, 0) to Piece(PieceColor.WHITE, PieceType.PAWN)    // a2 (off diagonal)
+            )
+        )
+
+        LearnPracticalTaskId.BISHOP_CAPTURE_F1_C4 -> createActiveCustomState(
+            mapOf(
+                Square(0, 5) to Piece(PieceColor.WHITE, PieceType.BISHOP), // f1
+                Square(3, 2) to Piece(PieceColor.BLACK, PieceType.PAWN)    // c4
+            )
+        )
+
+        LearnPracticalTaskId.QUEEN_MOVE_D1 -> createActiveCustomState(
+            mapOf(
+                Square(0, 3) to Piece(PieceColor.WHITE, PieceType.QUEEN)   // d1
+            )
+        )
+
+        LearnPracticalTaskId.QUEEN_CAPTURE_D1_D6 -> createActiveCustomState(
+            mapOf(
+                Square(0, 3) to Piece(PieceColor.WHITE, PieceType.QUEEN),  // d1
+                Square(5, 3) to Piece(PieceColor.BLACK, PieceType.PAWN)    // d6
+            )
+        )
+
+        LearnPracticalTaskId.QUEEN_MOVE_E4 -> createActiveCustomState(
+            mapOf(
+                Square(3, 4) to Piece(PieceColor.WHITE, PieceType.QUEEN),  // e4
+                Square(1, 0) to Piece(PieceColor.WHITE, PieceType.PAWN)    // a2 (off queen lines)
+            )
+        )
+
+        LearnPracticalTaskId.QUEEN_CAPTURE_D1_H5 -> createActiveCustomState(
+            mapOf(
+                Square(0, 3) to Piece(PieceColor.WHITE, PieceType.QUEEN),  // d1
+                Square(4, 7) to Piece(PieceColor.BLACK, PieceType.PAWN)    // h5
             )
         )
     }
@@ -198,12 +292,16 @@ data class LearnShuffledQuestion(
  * Part 2: The Pawn
  * Part 3: The Knight
  * Part 4: The Rook
+ * Part 5: The Bishop
+ * Part 6: The Queen
  */
 object LearnContent {
     const val PART_1_ID = "part_1"
     const val PART_2_ID = "part_2"
     const val PART_3_ID = "part_3"
     const val PART_4_ID = "part_4"
+    const val PART_5_ID = "part_5"
+    const val PART_6_ID = "part_6"
     const val TARGET_FILE_INDEX = 4 // file 'e'
     val PART_2_PAWN_START = Square(rank = 1, file = 4) // e2
     val PART_2_PAWN_TARGET = Square(rank = 2, file = 4) // e3
@@ -441,28 +539,30 @@ object LearnContent {
             requiredPieceType = PieceType.PAWN
         ),
         LearnPracticalTask(
-            id = LearnPracticalTaskId.PAWN_E_ONE_STEP,
+            id = LearnPracticalTaskId.PAWN_TWO_SQUARE_FIRST_MOVE,
             partId = PART_2_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "ई फाइल वाले प्यादे को एक खाना आगे बढ़ाओ।",
-            promptEnglish = "Move the e file pawn one square forward.",
+            promptHindi = "कोई भी प्यादा दो खाने आगे बढ़ाओ।",
+            promptEnglish = "Move any pawn two squares forward.",
             requiredPieceType = PieceType.PAWN
         ),
         LearnPracticalTask(
-            id = LearnPracticalTaskId.PAWN_D_ONE_STEP,
+            id = LearnPracticalTaskId.PAWN_CAPTURE,
             partId = PART_2_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "डी फाइल वाले प्यादे को एक खाना आगे बढ़ाओ।",
-            promptEnglish = "Move the d file pawn one square forward.",
-            requiredPieceType = PieceType.PAWN
+            promptHindi = "प्यादे से कैप्चर करो।",
+            promptEnglish = "Capture with the pawn.",
+            requiredPieceType = PieceType.PAWN,
+            requiresCapture = true
         ),
         LearnPracticalTask(
-            id = LearnPracticalTaskId.PAWN_C_ONE_STEP,
+            id = LearnPracticalTaskId.PAWN_PROMOTION,
             partId = PART_2_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "सी फाइल वाले प्यादे को एक खाना आगे बढ़ाओ।",
-            promptEnglish = "Move the c file pawn one square forward.",
-            requiredPieceType = PieceType.PAWN
+            promptHindi = "h7 वाले प्यादे को h8 पर ले आकर ऊँट, हाथी, रानी या घोड़ा में से किसी एक में बदलिए।",
+            promptEnglish = "Take the pawn on h7 to h8 and change it into a bishop, rook, queen or knight.",
+            requiredPieceType = PieceType.PAWN,
+            requiresPromotion = true
         )
     )
 
@@ -551,12 +651,13 @@ object LearnContent {
             requiredPieceType = PieceType.KNIGHT
         ),
         LearnPracticalTask(
-            id = LearnPracticalTaskId.KNIGHT_TO_C_FILE_B1,
+            id = LearnPracticalTaskId.KNIGHT_CAPTURE_F3,
             partId = PART_3_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "घोड़े को सी फाइल के खाने पर चलाओ।",
-            promptEnglish = "Move the knight to a square on the c file.",
-            requiredPieceType = PieceType.KNIGHT
+            promptHindi = "घोड़े से कैप्चर करो।",
+            promptEnglish = "Capture with the knight.",
+            requiredPieceType = PieceType.KNIGHT,
+            requiresCapture = true
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.KNIGHT_ANY_MOVE_G1,
@@ -567,12 +668,13 @@ object LearnContent {
             requiredPieceType = PieceType.KNIGHT
         ),
         LearnPracticalTask(
-            id = LearnPracticalTaskId.KNIGHT_ANY_MOVE_D4,
+            id = LearnPracticalTaskId.KNIGHT_CAPTURE_D4,
             partId = PART_3_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "घोड़े को चलाओ।",
-            promptEnglish = "Move the knight.",
-            requiredPieceType = PieceType.KNIGHT
+            promptHindi = "घोड़े से कैप्चर करो।",
+            promptEnglish = "Capture with the knight.",
+            requiredPieceType = PieceType.KNIGHT,
+            requiresCapture = true
         )
     )
 
@@ -651,20 +753,13 @@ object LearnContent {
             requiredPieceType = PieceType.ROOK
         ),
         LearnPracticalTask(
-            id = LearnPracticalTaskId.ROOK_A1_UP_A_FILE,
+            id = LearnPracticalTaskId.ROOK_CAPTURE_A1_A5,
             partId = PART_4_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "हाथी को ए फाइल पर ऊपर चलाओ।",
-            promptEnglish = "Move the rook up the a file.",
-            requiredPieceType = PieceType.ROOK
-        ),
-        LearnPracticalTask(
-            id = LearnPracticalTaskId.ROOK_A1_RIGHT_FIRST_RANK,
-            partId = PART_4_ID,
-            kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "हाथी को पहली रैंक पर दाईं तरफ चलाओ।",
-            promptEnglish = "Move the rook right along the first rank.",
-            requiredPieceType = PieceType.ROOK
+            promptHindi = "हाथी से कैप्चर करो।",
+            promptEnglish = "Capture with the rook.",
+            requiredPieceType = PieceType.ROOK,
+            requiresCapture = true
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.ROOK_ANY_MOVE_H1,
@@ -673,6 +768,241 @@ object LearnContent {
             promptHindi = "हाथी को चलाओ।",
             promptEnglish = "Move the rook.",
             requiredPieceType = PieceType.ROOK
+        ),
+        LearnPracticalTask(
+            id = LearnPracticalTaskId.ROOK_CAPTURE_H1_D1,
+            partId = PART_4_ID,
+            kind = LearnPracticalKind.FULL_BOARD_MOVE,
+            promptHindi = "हाथी से कैप्चर करो।",
+            promptEnglish = "Capture with the rook.",
+            requiredPieceType = PieceType.ROOK,
+            requiresCapture = true
+        )
+    )
+
+    // ------------------------------------------------------------------------
+    // Chapter 5: The Bishop
+    // ------------------------------------------------------------------------
+
+    val part5ParagraphsHindi: List<String> = listOf(
+        "ऊँट तिरछे चलता है।",
+        "वह जितने खाने चाहे चल सकता है, एक से सात तक।",
+        "ऊँट सीधा नहीं चलता, न फाइल पर, न रैंक पर।",
+        "ऊँट हमेशा अपने रंग के खाने पर ही रहता है।",
+        "ऊँट दूसरे मोहरों के ऊपर से नहीं कूद सकता।",
+        "शुरू में हर तरफ दो ऊँट होते हैं, राजा और रानी के बगल में।"
+    )
+
+    val part5ParagraphsEnglish: List<String> = listOf(
+        "A bishop moves diagonally.",
+        "It can move as many squares as it likes, from one to seven.",
+        "A bishop does not move straight, along a file or a rank.",
+        "A bishop always stays on squares of its own colour.",
+        "A bishop cannot jump over other pieces.",
+        "Each side starts with two bishops, next to the king and queen."
+    )
+
+    val part5Questions: List<LearnQuizQuestion> = listOf(
+        LearnQuizQuestion(
+            promptHindi = "ऊँट कैसे चलता है?",
+            promptEnglish = "How does a bishop move?",
+            optionsHindi = listOf("तिरछे", "सीधा फाइल या रैंक पर", "एल के आकार में", "केवल एक खाना आगे"),
+            optionsEnglish = listOf("Diagonally", "Straight along a file or rank", "In an L shape", "Only one square forward"),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "ऊँट एक बार में कितने खाने चल सकता है?",
+            promptEnglish = "How many squares can a bishop move in one turn?",
+            optionsHindi = listOf("एक से सात तक", "केवल एक", "केवल दो", "एक से तीन तक"),
+            optionsEnglish = listOf("One to seven", "Only one", "Only two", "One to three"),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "क्या ऊँट सीधा फाइल या रैंक पर चलता है?",
+            promptEnglish = "Does a bishop move straight along a file or rank?",
+            optionsHindi = listOf("नहीं", "हाँ", "केवल पहली चाल में", "केवल मारते समय"),
+            optionsEnglish = listOf("No", "Yes", "Only on its first move", "Only when capturing"),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "ऊँट किस रंग के खानों पर रहता है?",
+            promptEnglish = "Which colour squares does a bishop stay on?",
+            optionsHindi = listOf(
+                "हमेशा अपने रंग के खाने पर",
+                "हमेशा दूसरे रंग के खाने पर",
+                "हर चाल में रंग बदलता है",
+                "केवल सफ़ेद खानों पर"
+            ),
+            optionsEnglish = listOf(
+                "Always squares of its own colour",
+                "Always the other colour",
+                "Changes colour every move",
+                "Only light squares"
+            ),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "क्या ऊँट दूसरे मोहरों के ऊपर से कूद सकता है?",
+            promptEnglish = "Can a bishop jump over other pieces?",
+            optionsHindi = listOf("नहीं", "हाँ, हमेशा", "केवल प्यादों के ऊपर से", "केवल घोड़े के ऊपर से"),
+            optionsEnglish = listOf("No", "Yes, always", "Only over pawns", "Only over knights"),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "शुरू में हर तरफ कितने ऊँट होते हैं?",
+            promptEnglish = "How many bishops does each side start with?",
+            optionsHindi = listOf("दो", "एक", "चार", "आठ"),
+            optionsEnglish = listOf("Two", "One", "Four", "Eight"),
+            correctIndex = 0
+        )
+    )
+
+    val part5Practicals: List<LearnPracticalTask> = listOf(
+        LearnPracticalTask(
+            id = LearnPracticalTaskId.BISHOP_MOVE_C1,
+            partId = PART_5_ID,
+            kind = LearnPracticalKind.FULL_BOARD_MOVE,
+            promptHindi = "ऊँट को चलाओ।",
+            promptEnglish = "Move the bishop.",
+            requiredPieceType = PieceType.BISHOP
+        ),
+        LearnPracticalTask(
+            id = LearnPracticalTaskId.BISHOP_CAPTURE_C1_F4,
+            partId = PART_5_ID,
+            kind = LearnPracticalKind.FULL_BOARD_MOVE,
+            promptHindi = "ऊँट से कैप्चर करो।",
+            promptEnglish = "Capture with the bishop.",
+            requiredPieceType = PieceType.BISHOP,
+            requiresCapture = true
+        ),
+        LearnPracticalTask(
+            id = LearnPracticalTaskId.BISHOP_MOVE_F1,
+            partId = PART_5_ID,
+            kind = LearnPracticalKind.FULL_BOARD_MOVE,
+            promptHindi = "ऊँट को चलाओ।",
+            promptEnglish = "Move the bishop.",
+            requiredPieceType = PieceType.BISHOP
+        ),
+        LearnPracticalTask(
+            id = LearnPracticalTaskId.BISHOP_CAPTURE_F1_C4,
+            partId = PART_5_ID,
+            kind = LearnPracticalKind.FULL_BOARD_MOVE,
+            promptHindi = "ऊँट से कैप्चर करो।",
+            promptEnglish = "Capture with the bishop.",
+            requiredPieceType = PieceType.BISHOP,
+            requiresCapture = true
+        )
+    )
+
+    // ------------------------------------------------------------------------
+    // Chapter 6: The Queen
+    // ------------------------------------------------------------------------
+
+    val part6ParagraphsHindi: List<String> = listOf(
+        "रानी बोर्ड की सबसे ताकतवर मोहरा है।",
+        "वह हाथी और ऊँट दोनों की तरह चलती है। सीधी लाइन में भी, और तिरछे भी।",
+        "वह जितने खाने चाहे चल सकती है, एक से सात तक।",
+        "रानी दूसरे मोहरों के ऊपर से नहीं कूद सकती।",
+        "शुरू में हर तरफ एक रानी होती है। सफ़ेद रानी सफ़ेद खाने पर, काली रानी काले खाने पर।"
+    )
+
+    val part6ParagraphsEnglish: List<String> = listOf(
+        "The queen is the most powerful piece on the board.",
+        "She moves like a rook and a bishop together, in a straight line and diagonally.",
+        "She can move as many squares as she likes, from one to seven.",
+        "The queen cannot jump over other pieces.",
+        "Each side starts with one queen. The white queen starts on a white square and the black queen on a black square."
+    )
+
+    val part6Questions: List<LearnQuizQuestion> = listOf(
+        LearnQuizQuestion(
+            promptHindi = "बोर्ड की सबसे ताकतवर मोहरा कौन है?",
+            promptEnglish = "Which is the most powerful piece on the board?",
+            optionsHindi = listOf("रानी", "हाथी", "ऊँट", "घोड़ा"),
+            optionsEnglish = listOf("Queen", "Rook", "Bishop", "Knight"),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "रानी किन दो मोहरों की तरह चलती है?",
+            promptEnglish = "Which two pieces does the queen move like?",
+            optionsHindi = listOf(
+                "हाथी और ऊँट",
+                "घोड़ा और प्यादा",
+                "हाथी और घोड़ा",
+                "ऊँट और घोड़ा"
+            ),
+            optionsEnglish = listOf(
+                "Rook and bishop",
+                "Knight and pawn",
+                "Rook and knight",
+                "Bishop and knight"
+            ),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "रानी एक बार में कितने खाने चल सकती है?",
+            promptEnglish = "How many squares can the queen move in one turn?",
+            optionsHindi = listOf("एक से सात तक", "केवल एक", "केवल दो", "एक से चार तक"),
+            optionsEnglish = listOf("One to seven", "Only one", "Only two", "One to four"),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "क्या रानी दूसरे मोहरों के ऊपर से कूद सकती है?",
+            promptEnglish = "Can the queen jump over other pieces?",
+            optionsHindi = listOf("नहीं", "हाँ, हमेशा", "केवल प्यादों के ऊपर से", "केवल घोड़े के ऊपर से"),
+            optionsEnglish = listOf("No", "Yes, always", "Only over pawns", "Only over knights"),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "शुरू में हर तरफ कितनी रानियाँ होती हैं?",
+            promptEnglish = "How many queens does each side start with?",
+            optionsHindi = listOf("एक", "दो", "तीन", "चार"),
+            optionsEnglish = listOf("One", "Two", "Three", "Four"),
+            correctIndex = 0
+        ),
+        LearnQuizQuestion(
+            promptHindi = "शुरू में सफ़ेद रानी किस रंग के खाने पर होती है?",
+            promptEnglish = "On which colour square does the white queen start?",
+            optionsHindi = listOf("सफ़ेद खाने पर", "काले खाने पर", "किसी भी खाने पर", "बोर्ड के कोने पर"),
+            optionsEnglish = listOf("A white square", "A black square", "Any square", "A corner square"),
+            correctIndex = 0
+        )
+    )
+
+    val part6Practicals: List<LearnPracticalTask> = listOf(
+        LearnPracticalTask(
+            id = LearnPracticalTaskId.QUEEN_MOVE_D1,
+            partId = PART_6_ID,
+            kind = LearnPracticalKind.FULL_BOARD_MOVE,
+            promptHindi = "रानी को चलाओ।",
+            promptEnglish = "Move the queen.",
+            requiredPieceType = PieceType.QUEEN
+        ),
+        LearnPracticalTask(
+            id = LearnPracticalTaskId.QUEEN_CAPTURE_D1_D6,
+            partId = PART_6_ID,
+            kind = LearnPracticalKind.FULL_BOARD_MOVE,
+            promptHindi = "रानी से कैप्चर करो।",
+            promptEnglish = "Capture with the queen.",
+            requiredPieceType = PieceType.QUEEN,
+            requiresCapture = true
+        ),
+        LearnPracticalTask(
+            id = LearnPracticalTaskId.QUEEN_MOVE_E4,
+            partId = PART_6_ID,
+            kind = LearnPracticalKind.FULL_BOARD_MOVE,
+            promptHindi = "रानी को चलाओ।",
+            promptEnglish = "Move the queen.",
+            requiredPieceType = PieceType.QUEEN
+        ),
+        LearnPracticalTask(
+            id = LearnPracticalTaskId.QUEEN_CAPTURE_D1_H5,
+            partId = PART_6_ID,
+            kind = LearnPracticalKind.FULL_BOARD_MOVE,
+            promptHindi = "रानी से कैप्चर करो।",
+            promptEnglish = "Capture with the queen.",
+            requiredPieceType = PieceType.QUEEN,
+            requiresCapture = true
         )
     )
 
@@ -688,7 +1018,7 @@ object LearnContent {
         paragraphsEnglish = part1ParagraphsEnglish,
         questionPool = part1Questions,
         practicalPool = part1Practicals,
-        practiceQuestionCount = 3
+        practiceQuestionCount = 4
     )
 
     val part2 = LearnPart(
@@ -724,7 +1054,29 @@ object LearnContent {
         practiceQuestionCount = 4
     )
 
-    val parts: List<LearnPart> = listOf(part1, part2, part3, part4)
+    val part5 = LearnPart(
+        id = PART_5_ID,
+        titleHindi = "भाग 5: ऊँट",
+        titleEnglish = "Part 5: The Bishop",
+        paragraphsHindi = part5ParagraphsHindi,
+        paragraphsEnglish = part5ParagraphsEnglish,
+        questionPool = part5Questions,
+        practicalPool = part5Practicals,
+        practiceQuestionCount = 4
+    )
+
+    val part6 = LearnPart(
+        id = PART_6_ID,
+        titleHindi = "भाग 6: रानी",
+        titleEnglish = "Part 6: The Queen",
+        paragraphsHindi = part6ParagraphsHindi,
+        paragraphsEnglish = part6ParagraphsEnglish,
+        questionPool = part6Questions,
+        practicalPool = part6Practicals,
+        practiceQuestionCount = 4
+    )
+
+    val parts: List<LearnPart> = listOf(part1, part2, part3, part4, part5, part6)
 
     fun partById(partId: String): LearnPart =
         parts.firstOrNull { it.id == partId } ?: part1
@@ -754,43 +1106,62 @@ object LearnContent {
     }
 
     /**
-     * Builds a mixed, shuffled practice attempt combining unique quiz questions (each with 4
-     * shuffled options) and a random count of 2..4 unique practical tasks from [part]'s pool.
+     * Builds a strictly two-block practice attempt:
+     * 1. First ALL multiple-choice questions (random count 2..4, random order, 4 shuffled options each).
+     * 2. Then ALL practical tasks (random count 2..4, random order).
+     * Never interleaves a practical task into the questions block and never repeats within one attempt.
      */
     fun buildMixedPracticeItems(
         part: LearnPart,
         previousSignature: List<String> = emptyList(),
         random: Random = Random.Default
     ): List<LearnPracticeItem> {
+        val maxQuestions = part.questionPool.size.coerceAtMost(4)
+        val minQuestions = 2.coerceAtMost(maxQuestions)
         val maxPracticals = part.practicalPool.size.coerceAtMost(4)
         val minPracticals = 2.coerceAtMost(maxPracticals)
 
-        fun drawOnce(): List<LearnPracticeItem> {
+        fun drawBlocks(): Pair<List<LearnPracticeItem.Quiz>, List<LearnPracticeItem.Practical>> {
+            val questionCount = if (minQuestions == maxQuestions) {
+                minQuestions
+            } else {
+                random.nextInt(minQuestions, maxQuestions + 1)
+            }
             val practicalCount = if (minPracticals == maxPracticals) {
                 minPracticals
             } else {
                 random.nextInt(minPracticals, maxPracticals + 1)
             }
+            val drawnQuestions = part.questionPool
+                .shuffled(random)
+                .take(questionCount)
+                .map { LearnPracticeItem.Quiz(it.shuffledOptions(random)) }
             val drawnPracticals = part.practicalPool
                 .shuffled(random)
                 .take(practicalCount)
                 .map { LearnPracticeItem.Practical(it) }
-            val drawnQuestions = part.questionPool
-                .shuffled(random)
-                .take(part.practiceQuestionCount.coerceAtMost(part.questionPool.size))
-                .map { LearnPracticeItem.Quiz(it.shuffledOptions(random)) }
-            return (drawnQuestions + drawnPracticals).shuffled(random)
+            return drawnQuestions to drawnPracticals
         }
 
-        var items = drawOnce()
+        var (questions, practicals) = drawBlocks()
+        var items: List<LearnPracticeItem> = questions + practicals
         if (previousSignature.isNotEmpty() && items.size > 1) {
             var attempts = 0
             while (attempts < 8 && items.map { it.signatureKey } == previousSignature) {
-                items = drawOnce()
+                val redrawn = drawBlocks()
+                questions = redrawn.first
+                practicals = redrawn.second
+                items = questions + practicals
                 attempts++
             }
             if (items.map { it.signatureKey } == previousSignature) {
-                items = items.drop(1) + items.first()
+                // Rotate only within a single block so all quizzes remain strictly before all practicals.
+                if (questions.size > 1) {
+                    questions = questions.drop(1) + questions.first()
+                } else if (practicals.size > 1) {
+                    practicals = practicals.drop(1) + practicals.first()
+                }
+                items = questions + practicals
             }
         }
         return items
@@ -823,13 +1194,23 @@ object LearnContent {
     fun quizProgressLabel(index: Int, total: Int, lang: AppLanguage): String =
         if (lang.isHindi) "सवाल ${index + 1} / $total" else "Question ${index + 1} of $total"
 
-    fun quizQuestionSpeechParts(question: LearnShuffledQuestion, lang: AppLanguage): List<String> {
-        val optionsLine = if (lang.isHindi) {
-            "विकल्प: " + question.options(lang).joinToString(", ")
-        } else {
-            "Options: " + question.options(lang).joinToString(", ")
+    fun quizQuestionSpeechParts(
+        question: LearnShuffledQuestion,
+        lang: AppLanguage,
+        includeQuestion: Boolean = true,
+        includeOptions: Boolean = true
+    ): List<String> = buildList {
+        if (includeQuestion) {
+            add(question.prompt(lang))
         }
-        return listOf(question.prompt(lang), optionsLine)
+        if (includeOptions) {
+            val optionsLine = if (lang.isHindi) {
+                "विकल्प: " + question.options(lang).joinToString(", ")
+            } else {
+                "Options: " + question.options(lang).joinToString(", ")
+            }
+            add(optionsLine)
+        }
     }
 
     fun quizWrongFeedback(question: LearnShuffledQuestion, lang: AppLanguage): String {
@@ -850,6 +1231,8 @@ object LearnContent {
         PART_2_ID -> if (lang.isHindi) "कोई भी प्यादा एक खाना आगे बढ़ाओ।" else "Move any pawn one square forward."
         PART_3_ID -> if (lang.isHindi) "घोड़े को चलाओ।" else "Move the knight."
         PART_4_ID -> if (lang.isHindi) "हाथी को चलाओ।" else "Move the rook."
+        PART_5_ID -> if (lang.isHindi) "ऊँट को चलाओ।" else "Move the bishop."
+        PART_6_ID -> if (lang.isHindi) "रानी को चलाओ।" else "Move the queen."
         else -> if (lang.isHindi) "ई फाइल पर क्लिक करो।" else "Click on the e file."
     }
 
@@ -889,7 +1272,7 @@ object LearnContent {
         }
     }
 
-    /** Validates a legal move made in a full-board Learn practical task (Chapters 2, 3, and 4). */
+    /** Validates a legal move made in a full-board Learn practical task (Chapters 2 to 6). */
     fun validatePracticalMove(
         task: LearnPracticalTask,
         move: ChessMove,
@@ -898,109 +1281,143 @@ object LearnContent {
         val movedPieceName = ChessStrings.pieceTypeName(move.piece.type, lang)
         val toSqName = squareSpokenName(move.to, lang)
 
+        val requiredType = task.requiredPieceType
+        if (requiredType != null && move.piece.type != requiredType) {
+            val requiredName = ChessStrings.pieceTypeName(requiredType, lang)
+            val msg = if (lang.isHindi) {
+                "यह $movedPieceName है, $requiredName नहीं। चाल वापस ली गई।"
+            } else {
+                "That is a $movedPieceName, not a $requiredName. Move taken back."
+            }
+            return LearnMoveValidationResult.RetryTakeBack(msg)
+        }
+
+        if (task.requiresPromotion) {
+            if (move.promotion != null && move.from == Square(6, 7) && move.to == Square(7, 7)) {
+                val promotedName = ChessStrings.pieceTypeName(move.promotion, lang)
+                val msg = if (lang.isHindi) {
+                    "शाबाश! प्यादा $toSqName पर $promotedName में बदल गया।"
+                } else {
+                    "Well done! The pawn promoted to a $promotedName on $toSqName."
+                }
+                return LearnMoveValidationResult.Success(msg)
+            }
+            val msg = if (lang.isHindi) {
+                "यह $toSqName है। ${task.promptHindi} चाल वापस ली गई।"
+            } else {
+                "That is $toSqName. ${task.promptEnglish} Move taken back."
+            }
+            return LearnMoveValidationResult.RetryTakeBack(msg)
+        }
+
+        if (task.requiresCapture) {
+            if (move.isCapture) {
+                val pieceName = ChessStrings.pieceTypeName(move.piece.type, lang)
+                val msg = if (lang.isHindi) {
+                    "शाबाश! $pieceName ने $toSqName पर कैप्चर कर लिया।"
+                } else {
+                    "Well done! The $pieceName captured on $toSqName."
+                }
+                return LearnMoveValidationResult.Success(msg)
+            }
+            val msg = if (lang.isHindi) {
+                "यह $toSqName है। ${task.promptHindi} चाल वापस ली गई।"
+            } else {
+                "That is $toSqName. ${task.promptEnglish} Move taken back."
+            }
+            return LearnMoveValidationResult.RetryTakeBack(msg)
+        }
+
         return when (task.partId) {
             PART_2_ID -> {
-                if (move.piece.type != PieceType.PAWN) {
-                    val msg = if (lang.isHindi) {
-                        "यह $movedPieceName है, प्यादा नहीं। चाल वापस ली गई।"
-                    } else {
-                        "That is a $movedPieceName, not a pawn. Move taken back."
-                    }
-                    return LearnMoveValidationResult.RetryTakeBack(msg)
-                }
                 val rankDelta = move.to.rank - move.from.rank
-                if (abs(rankDelta) == 2) {
-                    val msg = if (lang.isHindi) {
-                        "वह दो खाने है। अभी एक खाना आगे बढ़ाओ। चाल वापस ली गई।"
-                    } else {
-                        "That is two squares. Move one square forward for now. Move taken back."
+                when (task.id) {
+                    LearnPracticalTaskId.PAWN_TWO_SQUARE_FIRST_MOVE -> {
+                        if (rankDelta == 2 && move.to.file == move.from.file) {
+                            val msg = if (lang.isHindi) {
+                                "शाबाश! प्यादा दो खाने आगे बढ़कर $toSqName पर आ गया।"
+                            } else {
+                                "Well done! The pawn moved two squares forward to $toSqName."
+                            }
+                            LearnMoveValidationResult.Success(msg)
+                        } else if (abs(rankDelta) == 1 && move.to.file == move.from.file) {
+                            val msg = if (lang.isHindi) {
+                                "वह एक खाना है। अभी दो खाने आगे बढ़ाओ। चाल वापस ली गई।"
+                            } else {
+                                "That is one square. Move two squares forward for now. Move taken back."
+                            }
+                            LearnMoveValidationResult.RetryTakeBack(msg)
+                        } else {
+                            val msg = if (lang.isHindi) {
+                                "यह $toSqName है। ${task.promptHindi} चाल वापस ली गई।"
+                            } else {
+                                "That is $toSqName. ${task.promptEnglish} Move taken back."
+                            }
+                            LearnMoveValidationResult.RetryTakeBack(msg)
+                        }
                     }
-                    return LearnMoveValidationResult.RetryTakeBack(msg)
-                }
-                val isOneStepStraight = rankDelta == 1 && move.to.file == move.from.file
-                val matchesTaskFile = when (task.id) {
-                    LearnPracticalTaskId.PAWN_ANY_ONE_STEP -> true
-                    LearnPracticalTaskId.PAWN_E_ONE_STEP -> move.from.file == 4
-                    LearnPracticalTaskId.PAWN_D_ONE_STEP -> move.from.file == 3
-                    LearnPracticalTaskId.PAWN_C_ONE_STEP -> move.from.file == 2
-                    else -> true
-                }
-                if (isOneStepStraight && matchesTaskFile) {
-                    val msg = if (lang.isHindi) {
-                        "शाबाश! प्यादा $toSqName पर आगे बढ़ गया।"
-                    } else {
-                        "Well done! The pawn moved forward to $toSqName."
+
+                    else -> {
+                        if (abs(rankDelta) == 2) {
+                            val msg = if (lang.isHindi) {
+                                "वह दो खाने है। अभी एक खाना आगे बढ़ाओ। चाल वापस ली गई।"
+                            } else {
+                                "That is two squares. Move one square forward for now. Move taken back."
+                            }
+                            LearnMoveValidationResult.RetryTakeBack(msg)
+                        } else if (rankDelta == 1 && move.to.file == move.from.file) {
+                            val msg = if (lang.isHindi) {
+                                "शाबाश! प्यादा $toSqName पर आगे बढ़ गया।"
+                            } else {
+                                "Well done! The pawn moved forward to $toSqName."
+                            }
+                            LearnMoveValidationResult.Success(msg)
+                        } else {
+                            val msg = if (lang.isHindi) {
+                                "यह $toSqName है। ${task.promptHindi} चाल वापस ली गई।"
+                            } else {
+                                "That is $toSqName. ${task.promptEnglish} Move taken back."
+                            }
+                            LearnMoveValidationResult.RetryTakeBack(msg)
+                        }
                     }
-                    LearnMoveValidationResult.Success(msg)
-                } else {
-                    val msg = if (lang.isHindi) {
-                        "यह $toSqName है। ${task.promptHindi} चाल वापस ली गई।"
-                    } else {
-                        "That is $toSqName. ${task.promptEnglish} Move taken back."
-                    }
-                    LearnMoveValidationResult.RetryTakeBack(msg)
                 }
             }
 
             PART_3_ID -> {
-                if (move.piece.type != PieceType.KNIGHT) {
-                    val msg = if (lang.isHindi) {
-                        "यह $movedPieceName है, घोड़ा नहीं। चाल वापस ली गई।"
-                    } else {
-                        "That is a $movedPieceName, not a knight. Move taken back."
-                    }
-                    return LearnMoveValidationResult.RetryTakeBack(msg)
-                }
-                val matches = when (task.id) {
-                    LearnPracticalTaskId.KNIGHT_TO_C_FILE_B1 -> move.to.file == 2
-                    else -> true
-                }
-                if (matches) {
-                    val msg = if (lang.isHindi) {
-                        "शाबाश! घोड़ा $toSqName पर चला गया।"
-                    } else {
-                        "Well done! The knight moved to $toSqName."
-                    }
-                    LearnMoveValidationResult.Success(msg)
+                val msg = if (lang.isHindi) {
+                    "शाबाश! घोड़ा $toSqName पर चला गया।"
                 } else {
-                    val msg = if (lang.isHindi) {
-                        "यह $toSqName है। ${task.promptHindi} चाल वापस ली गई।"
-                    } else {
-                        "That is $toSqName. ${task.promptEnglish} Move taken back."
-                    }
-                    LearnMoveValidationResult.RetryTakeBack(msg)
+                    "Well done! The knight moved to $toSqName."
                 }
+                LearnMoveValidationResult.Success(msg)
             }
 
             PART_4_ID -> {
-                if (move.piece.type != PieceType.ROOK) {
-                    val msg = if (lang.isHindi) {
-                        "यह $movedPieceName है, हाथी नहीं। चाल वापस ली गई।"
-                    } else {
-                        "That is a $movedPieceName, not a rook. Move taken back."
-                    }
-                    return LearnMoveValidationResult.RetryTakeBack(msg)
-                }
-                val matches = when (task.id) {
-                    LearnPracticalTaskId.ROOK_A1_UP_A_FILE -> move.to.file == 0 && move.to.rank > 0
-                    LearnPracticalTaskId.ROOK_A1_RIGHT_FIRST_RANK -> move.to.rank == 0 && move.to.file > 0
-                    else -> true
-                }
-                if (matches) {
-                    val msg = if (lang.isHindi) {
-                        "शाबाश! हाथी $toSqName पर चला गया।"
-                    } else {
-                        "Well done! The rook moved to $toSqName."
-                    }
-                    LearnMoveValidationResult.Success(msg)
+                val msg = if (lang.isHindi) {
+                    "शाबाश! हाथी $toSqName पर चला गया।"
                 } else {
-                    val msg = if (lang.isHindi) {
-                        "यह $toSqName है। ${task.promptHindi} चाल वापस ली गई।"
-                    } else {
-                        "That is $toSqName. ${task.promptEnglish} Move taken back."
-                    }
-                    LearnMoveValidationResult.RetryTakeBack(msg)
+                    "Well done! The rook moved to $toSqName."
                 }
+                LearnMoveValidationResult.Success(msg)
+            }
+
+            PART_5_ID -> {
+                val msg = if (lang.isHindi) {
+                    "शाबाश! ऊँट $toSqName पर चला गया।"
+                } else {
+                    "Well done! The bishop moved to $toSqName."
+                }
+                LearnMoveValidationResult.Success(msg)
+            }
+
+            PART_6_ID -> {
+                val msg = if (lang.isHindi) {
+                    "शाबाश! रानी $toSqName पर चली गई।"
+                } else {
+                    "Well done! The queen moved to $toSqName."
+                }
+                LearnMoveValidationResult.Success(msg)
             }
 
             else -> LearnMoveValidationResult.Success(quizCorrectPraise(lang))

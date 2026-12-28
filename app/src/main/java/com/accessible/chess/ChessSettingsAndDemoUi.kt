@@ -566,6 +566,8 @@ internal fun AnnouncementSettingsScreen(
     turnAnnouncementEnabled: Boolean = true,
     listeningAnnouncementEnabled: Boolean = true,
     recognisedMoveAnnouncementEnabled: Boolean = true,
+    questionAnnouncementEnabled: Boolean = true,
+    optionsAnnouncementEnabled: Boolean = true,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
@@ -576,6 +578,8 @@ internal fun AnnouncementSettingsScreen(
     onToggleTurnAnnouncement: (Boolean) -> Unit = {},
     onToggleListeningAnnouncement: (Boolean) -> Unit = {},
     onToggleRecognisedMoveAnnouncement: (Boolean) -> Unit = {},
+    onToggleQuestionAnnouncement: (Boolean) -> Unit = {},
+    onToggleOptionsAnnouncement: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -803,6 +807,18 @@ internal fun AnnouncementSettingsScreen(
                     checked = recognisedMoveAnnouncementEnabled,
                     tag = "settings_recognised_move_announcement_switch",
                     onCheckedChange = onToggleRecognisedMoveAnnouncement
+                )
+                SettingsToggleSwitchRow(
+                    label = "Question announcement",
+                    checked = questionAnnouncementEnabled,
+                    tag = "settings_question_announcement_switch",
+                    onCheckedChange = onToggleQuestionAnnouncement
+                )
+                SettingsToggleSwitchRow(
+                    label = "Options announcement",
+                    checked = optionsAnnouncementEnabled,
+                    tag = "settings_options_announcement_switch",
+                    onCheckedChange = onToggleOptionsAnnouncement
                 )
             }
         }

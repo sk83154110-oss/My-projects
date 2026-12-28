@@ -268,6 +268,8 @@ fun AccessibleChessApp(
     onToggleTurnAnnouncement: (Boolean) -> Unit = {},
     onToggleListeningAnnouncement: (Boolean) -> Unit = {},
     onToggleRecognisedMoveAnnouncement: (Boolean) -> Unit = {},
+    onToggleQuestionAnnouncement: (Boolean) -> Unit = {},
+    onToggleOptionsAnnouncement: (Boolean) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onUpdateNow: (String) -> Unit = {},
     onDismissUpdate: () -> Unit = {},
@@ -281,6 +283,8 @@ fun AccessibleChessApp(
     onBackFromLearnPractice: () -> Unit = {},
     onAnswerLearnQuiz: (Int) -> Unit = {},
     onLearnBoardSquareTap: (Square) -> Unit = {},
+    onLearnPromotionSelected: (PieceType) -> Unit = {},
+    onLearnPromotionCanceled: () -> Unit = {},
     onLearnBoardUndo: () -> Unit = {},
     onLearnBoardReadPieces: () -> Unit = {},
     onFinishLearnPractice: () -> Unit = {}
@@ -376,6 +380,8 @@ fun AccessibleChessApp(
             turnAnnouncementEnabled = uiState.turnAnnouncementEnabled,
             listeningAnnouncementEnabled = uiState.listeningAnnouncementEnabled,
             recognisedMoveAnnouncementEnabled = uiState.recognisedMoveAnnouncementEnabled,
+            questionAnnouncementEnabled = uiState.questionAnnouncementEnabled,
+            optionsAnnouncementEnabled = uiState.optionsAnnouncementEnabled,
             onSelectLanguage = onSelectLanguage,
             onSelectEngine = onSelectEngine,
             onSelectVoice = onSelectVoice,
@@ -386,6 +392,8 @@ fun AccessibleChessApp(
             onToggleTurnAnnouncement = onToggleTurnAnnouncement,
             onToggleListeningAnnouncement = onToggleListeningAnnouncement,
             onToggleRecognisedMoveAnnouncement = onToggleRecognisedMoveAnnouncement,
+            onToggleQuestionAnnouncement = onToggleQuestionAnnouncement,
+            onToggleOptionsAnnouncement = onToggleOptionsAnnouncement,
             onBack = onBackFromAnnouncementSettings
         )
         AppScreen.EngineSettings -> EngineSettingsScreen(
@@ -528,6 +536,8 @@ fun AccessibleChessApp(
             feedback = uiState.learnBoardFeedback,
             isComplete = uiState.learnBoardPracticeComplete,
             onSquareTap = onLearnBoardSquareTap,
+            onPromotionSelected = onLearnPromotionSelected,
+            onPromotionCanceled = onLearnPromotionCanceled,
             onUndo = onLearnBoardUndo,
             onRepeat = onRepeat,
             onReadMyPieces = onLearnBoardReadPieces,
@@ -2956,7 +2966,7 @@ internal fun BoardPiecesDialog(
 }
 
 @Composable
-private fun PromotionDialog(
+internal fun PromotionDialog(
     color: PieceColor,
     targetSquare: Square,
     onSelect: (PieceType) -> Unit,

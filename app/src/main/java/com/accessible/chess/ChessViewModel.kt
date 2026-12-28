@@ -235,6 +235,8 @@ data class ChessUiState(
     val turnAnnouncementEnabled: Boolean = true,
     val listeningAnnouncementEnabled: Boolean = true,
     val recognisedMoveAnnouncementEnabled: Boolean = true,
+    val questionAnnouncementEnabled: Boolean = true,
+    val optionsAnnouncementEnabled: Boolean = true,
     val speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
     val currentMoveExplanation: String = "",
     val availableUpdate: AppUpdateInfo? = null,
@@ -260,7 +262,8 @@ data class ChessUiState(
     val learnBoardTask: LearnPracticalTask? = null,
     val learnBoardState: ChessState = ChessEngine.initialState(),
     val learnBoardSelectedSquare: Square? = null,
-    val learnBoardMoveHistory: List<ChessMove> = emptyList()
+    val learnBoardMoveHistory: List<ChessMove> = emptyList(),
+    val learnPendingPromotion: PendingPromotion? = null
 ) {
     fun isSoundEnabled(event: SoundEvent): Boolean = soundEnabled[event] ?: true
 
@@ -443,6 +446,16 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(recognisedMoveAnnouncementEnabled = enabled) }
     }
 
+    /** Toggles speaking Learn MCQ questions and practical task prompts (persisted by MainActivity). */
+    fun setQuestionAnnouncementEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(questionAnnouncementEnabled = enabled) }
+    }
+
+    /** Toggles speaking Learn MCQ answer options (persisted by MainActivity). */
+    fun setOptionsAnnouncementEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(optionsAnnouncementEnabled = enabled) }
+    }
+
     /** Updates the app-only TTS speech rate (0.5..2.0 in 0.1 steps; persisted by MainActivity). */
     fun setSpeechRate(rate: Float): Float {
         val normalized = SpeechRateConfig.normalize(rate)
@@ -525,6 +538,8 @@ class ChessViewModel @JvmOverloads constructor(
         turnAnnouncementEnabled: Boolean = true,
         listeningAnnouncementEnabled: Boolean = true,
         recognisedMoveAnnouncementEnabled: Boolean = true,
+        questionAnnouncementEnabled: Boolean = true,
+        optionsAnnouncementEnabled: Boolean = true,
         speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
         bgMusicTracks: List<CustomSoundEntry> = emptyList(),
         bgMusicEnabled: Boolean = false,
@@ -608,6 +623,8 @@ class ChessViewModel @JvmOverloads constructor(
                 turnAnnouncementEnabled = turnAnnouncementEnabled,
                 listeningAnnouncementEnabled = listeningAnnouncementEnabled,
                 recognisedMoveAnnouncementEnabled = recognisedMoveAnnouncementEnabled,
+                questionAnnouncementEnabled = questionAnnouncementEnabled,
+                optionsAnnouncementEnabled = optionsAnnouncementEnabled,
                 speechRate = normalizedSpeechRate,
                 bgMusicTracks = bgMusicTracks,
                 bgMusicEnabled = bgMusicEnabled && validBgTrackId != null,
@@ -1594,7 +1611,8 @@ class ChessViewModel @JvmOverloads constructor(
                 learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
                 learnBoardTappedSquare = null,
-                learnBoardPracticeComplete = false
+                learnBoardPracticeComplete = false,
+                learnPendingPromotion = null
             )
         }
     }
@@ -1625,7 +1643,8 @@ class ChessViewModel @JvmOverloads constructor(
                 learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
                 learnBoardTappedSquare = null,
-                learnBoardPracticeComplete = false
+                learnBoardPracticeComplete = false,
+                learnPendingPromotion = null
             )
         }
     }
@@ -1647,7 +1666,8 @@ class ChessViewModel @JvmOverloads constructor(
                 learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
                 learnBoardTappedSquare = null,
-                learnBoardPracticeComplete = false
+                learnBoardPracticeComplete = false,
+                learnPendingPromotion = null
             )
         }
     }
@@ -1705,12 +1725,18 @@ class ChessViewModel @JvmOverloads constructor(
     ) {
         val safeIndex = itemIndex.coerceIn(0, items.lastIndex)
         val item = items[safeIndex]
+        val currentState = _uiState.value
         val quizQuestions = items.filterIsInstance<LearnPracticeItem.Quiz>().map { it.question }
         val quizIndex = items.take(safeIndex).count { it is LearnPracticeItem.Quiz }
 
         when (item) {
             is LearnPracticeItem.Quiz -> {
-                val promptParts = LearnContent.quizQuestionSpeechParts(item.question, selectedLang)
+                val promptParts = LearnContent.quizQuestionSpeechParts(
+                    question = item.question,
+                    lang = selectedLang,
+                    includeQuestion = currentState.questionAnnouncementEnabled,
+                    includeOptions = currentState.optionsAnnouncementEnabled
+                )
                 val speechParts = listOfNotNull(praisePrefix) + promptParts
                 _uiState.update {
                     it.copy(
@@ -1725,22 +1751,25 @@ class ChessViewModel @JvmOverloads constructor(
                         learnBoardMoveHistory = emptyList(),
                         learnBoardFeedback = "",
                         learnBoardTappedSquare = null,
-                        learnBoardPracticeComplete = false
+                        learnBoardPracticeComplete = false,
+                        learnPendingPromotion = null
                     )
                 }
-                recordAnnouncement(speechParts.joinToString(" "))
-                _audioEvents.tryEmit(
-                    AudioFeedbackEvent(
-                        speech = speechParts.first(),
-                        forceRepeat = true,
-                        queuedParts = speechParts,
-                        queueBehindCurrent = queueBehindCurrent
+                if (speechParts.isNotEmpty()) {
+                    recordAnnouncement(speechParts.joinToString(" "))
+                    _audioEvents.tryEmit(
+                        AudioFeedbackEvent(
+                            speech = speechParts.first(),
+                            forceRepeat = true,
+                            queuedParts = speechParts,
+                            queueBehindCurrent = queueBehindCurrent
+                        )
                     )
-                )
+                }
             }
 
             is LearnPracticeItem.Practical -> {
-                val prompt = item.task.prompt(selectedLang)
+                val prompt = item.task.prompt(selectedLang).takeIf { currentState.questionAnnouncementEnabled }
                 val speechParts = listOfNotNull(praisePrefix, prompt)
                 _uiState.update {
                     it.copy(
@@ -1756,18 +1785,21 @@ class ChessViewModel @JvmOverloads constructor(
                         learnBoardMoveHistory = emptyList(),
                         learnBoardFeedback = "",
                         learnBoardTappedSquare = null,
-                        learnBoardPracticeComplete = false
+                        learnBoardPracticeComplete = false,
+                        learnPendingPromotion = null
                     )
                 }
-                recordAnnouncement(speechParts.joinToString(" "))
-                _audioEvents.tryEmit(
-                    AudioFeedbackEvent(
-                        speech = speechParts.first(),
-                        forceRepeat = true,
-                        queuedParts = speechParts,
-                        queueBehindCurrent = queueBehindCurrent
+                if (speechParts.isNotEmpty()) {
+                    recordAnnouncement(speechParts.joinToString(" "))
+                    _audioEvents.tryEmit(
+                        AudioFeedbackEvent(
+                            speech = speechParts.first(),
+                            forceRepeat = true,
+                            queuedParts = speechParts,
+                            queueBehindCurrent = queueBehindCurrent
+                        )
                     )
-                )
+                }
             }
         }
     }
@@ -1788,7 +1820,8 @@ class ChessViewModel @JvmOverloads constructor(
                 learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
                 learnBoardTappedSquare = null,
-                learnBoardPracticeComplete = false
+                learnBoardPracticeComplete = false,
+                learnPendingPromotion = null
             )
         }
     }
@@ -1869,7 +1902,8 @@ class ChessViewModel @JvmOverloads constructor(
                 learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
                 learnBoardTappedSquare = null,
-                learnBoardPracticeComplete = false
+                learnBoardPracticeComplete = false,
+                learnPendingPromotion = null
             )
         }
     }
@@ -1985,10 +2019,10 @@ class ChessViewModel @JvmOverloads constructor(
             return
         }
 
-        val matchingMove = ChessEngine.legalMovesFrom(boardState, currentSelection)
-            .firstOrNull { it.to == square }
+        val matchingMoves = ChessEngine.legalMovesFrom(boardState, currentSelection)
+            .filter { it.to == square }
 
-        if (matchingMove == null) {
+        if (matchingMoves.isEmpty()) {
             val msg = if (selectedLang.isHindi) {
                 "अवैध चाल। ${task.promptHindi}"
             } else {
@@ -2012,7 +2046,53 @@ class ChessViewModel @JvmOverloads constructor(
             return
         }
 
-        handleLearnPracticalMove(matchingMove)
+        if (matchingMoves.size > 1 && matchingMoves.all { it.promotion != null }) {
+            val message = ChessStrings.promotionPrompt(square, selectedLang)
+            _uiState.update {
+                it.copy(
+                    learnPendingPromotion = PendingPromotion(currentSelection, square, matchingMoves),
+                    learnBoardTappedSquare = square,
+                    lastAnnouncement = message
+                )
+            }
+            recordAnnouncement(message)
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(
+                    speech = message,
+                    forceRepeat = true,
+                    queueBehindCurrent = true
+                )
+            )
+            return
+        }
+
+        handleLearnPracticalMove(matchingMoves.first())
+    }
+
+    fun onLearnPromotionSelected(choice: PieceType) {
+        val pending = _uiState.value.learnPendingPromotion ?: return
+        val chosenMove = pending.options.firstOrNull { it.promotion == choice } ?: return
+        _uiState.update { it.copy(learnPendingPromotion = null) }
+        handleLearnPracticalMove(chosenMove)
+    }
+
+    fun onLearnPromotionCanceled() {
+        val current = _uiState.value
+        if (current.learnPendingPromotion == null) return
+        val task = current.learnBoardTask
+        val msg = task?.prompt(current.selectedLanguage).orEmpty()
+        _uiState.update {
+            it.copy(
+                learnPendingPromotion = null,
+                learnBoardSelectedSquare = null
+            )
+        }
+        if (msg.isNotBlank()) {
+            recordAnnouncement(msg)
+            _audioEvents.tryEmit(
+                AudioFeedbackEvent(speech = msg, forceRepeat = true, queueBehindCurrent = true)
+            )
+        }
     }
 
     private fun handleLearnPracticalMove(
@@ -2039,11 +2119,16 @@ class ChessViewModel @JvmOverloads constructor(
                         learnBoardTappedSquare = move.to,
                         learnBoardMoveHistory = it.learnBoardMoveHistory + move,
                         learnBoardFeedback = validation.message,
-                        learnBoardPracticeComplete = true
+                        learnBoardPracticeComplete = true,
+                        learnPendingPromotion = null
                     )
                 }
                 val moveCue = SoundCue.Event(
-                    if (move.isCapture) SoundEvent.PIECE_CAPTURE else SoundEvent.PIECE_MOVE
+                    when {
+                        move.promotion != null -> SoundEvent.PAWN_PROMOTION
+                        move.isCapture -> SoundEvent.PIECE_CAPTURE
+                        else -> SoundEvent.PIECE_MOVE
+                    }
                 )
                 recordAnnouncement(fullMessage)
                 _audioEvents.tryEmit(
@@ -2067,7 +2152,8 @@ class ChessViewModel @JvmOverloads constructor(
                         learnBoardSelectedSquare = null,
                         learnBoardTappedSquare = move.to,
                         learnBoardFeedback = validation.message,
-                        learnBoardPracticeComplete = false
+                        learnBoardPracticeComplete = false,
+                        learnPendingPromotion = null
                     )
                 }
                 recordAnnouncement(fullMessage)
@@ -2099,7 +2185,8 @@ class ChessViewModel @JvmOverloads constructor(
                 learnBoardTappedSquare = null,
                 learnBoardMoveHistory = emptyList(),
                 learnBoardFeedback = "",
-                learnBoardPracticeComplete = false
+                learnBoardPracticeComplete = false,
+                learnPendingPromotion = null
             )
         }
         recordAnnouncement(msg)
@@ -3147,11 +3234,20 @@ class ChessViewModel @JvmOverloads constructor(
                     successHeardPrefix?.takeIf { it.isNotBlank() },
                     ChessStrings.promotionPrompt(parsed.to, lang)
                 ).joinToString(" ")
-                _uiState.update {
-                    it.copy(
-                        pendingPromotion = PendingPromotion(parsed.from, parsed.to, parsed.options),
-                        lastAnnouncement = promoMsg
-                    )
+                if (isLearnBoard) {
+                    _uiState.update {
+                        it.copy(
+                            learnPendingPromotion = PendingPromotion(parsed.from, parsed.to, parsed.options),
+                            lastAnnouncement = promoMsg
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            pendingPromotion = PendingPromotion(parsed.from, parsed.to, parsed.options),
+                            lastAnnouncement = promoMsg
+                        )
+                    }
                 }
                 emitFeedback(promoMsg, null, forceRepeat = true)
             }

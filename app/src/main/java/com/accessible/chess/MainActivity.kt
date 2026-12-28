@@ -71,6 +71,8 @@ class MainActivity : ComponentActivity() {
         val savedTurnAnnouncement = settingsStorage.loadTurnAnnouncementEnabled()
         val savedListeningAnnouncement = settingsStorage.loadListeningAnnouncementEnabled()
         val savedRecognisedMoveAnnouncement = settingsStorage.loadRecognisedMoveAnnouncementEnabled()
+        val savedQuestionAnnouncement = settingsStorage.loadQuestionAnnouncementEnabled()
+        val savedOptionsAnnouncement = settingsStorage.loadOptionsAnnouncementEnabled()
         val savedSpeechRate = settingsStorage.loadSpeechRate()
         val savedBgMusicTracks = settingsStorage.loadBackgroundMusicTracks()
         val savedBgMusicEnabled = settingsStorage.loadBackgroundMusicEnabled()
@@ -122,6 +124,8 @@ class MainActivity : ComponentActivity() {
             turnAnnouncementEnabled = savedTurnAnnouncement,
             listeningAnnouncementEnabled = savedListeningAnnouncement,
             recognisedMoveAnnouncementEnabled = savedRecognisedMoveAnnouncement,
+            questionAnnouncementEnabled = savedQuestionAnnouncement,
+            optionsAnnouncementEnabled = savedOptionsAnnouncement,
             speechRate = savedSpeechRate,
             bgMusicTracks = savedBgMusicTracks,
             bgMusicEnabled = savedBgMusicEnabled,
@@ -707,6 +711,14 @@ class MainActivity : ComponentActivity() {
                         settingsStorage.saveRecognisedMoveAnnouncementEnabled(enabled)
                         viewModel.setRecognisedMoveAnnouncementEnabled(enabled)
                     },
+                    onToggleQuestionAnnouncement = { enabled ->
+                        settingsStorage.saveQuestionAnnouncementEnabled(enabled)
+                        viewModel.setQuestionAnnouncementEnabled(enabled)
+                    },
+                    onToggleOptionsAnnouncement = { enabled ->
+                        settingsStorage.saveOptionsAnnouncementEnabled(enabled)
+                        viewModel.setOptionsAnnouncementEnabled(enabled)
+                    },
                     onCheckForUpdates = {
                         viewModel.checkForUpdatesManually(installedVersionCode())
                     },
@@ -725,6 +737,8 @@ class MainActivity : ComponentActivity() {
                     onBackFromLearnPractice = viewModel::backFromLearnPractice,
                     onAnswerLearnQuiz = viewModel::answerLearnQuiz,
                     onLearnBoardSquareTap = viewModel::onLearnBoardSquareTap,
+                    onLearnPromotionSelected = viewModel::onLearnPromotionSelected,
+                    onLearnPromotionCanceled = viewModel::onLearnPromotionCanceled,
                     onLearnBoardUndo = viewModel::onLearnBoardUndo,
                     onLearnBoardReadPieces = viewModel::onLearnBoardReadPieces,
                     onFinishLearnPractice = viewModel::finishLearnPractice

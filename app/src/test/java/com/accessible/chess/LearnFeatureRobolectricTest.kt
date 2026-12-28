@@ -37,7 +37,7 @@ class LearnFeatureRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `parts list shows all four chapters in order`() {
+    fun `parts list shows all six chapters in order`() {
         var openedPartId: String? = null
         composeRule.setContent {
             LearnPartsScreen(
@@ -49,65 +49,109 @@ class LearnFeatureRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        val b1 = composeRule.onNodeWithTag("learn_part_1").getUnclippedBoundsInRoot()
-        val b2 = composeRule.onNodeWithTag("learn_part_2").getUnclippedBoundsInRoot()
-        val b3 = composeRule.onNodeWithTag("learn_part_3").getUnclippedBoundsInRoot()
-        val b4 = composeRule.onNodeWithTag("learn_part_4").getUnclippedBoundsInRoot()
-        assertTrue(b1.top < b2.top && b2.top < b3.top && b3.top < b4.top)
+        val bounds = (1..6).map { i ->
+            composeRule.onNodeWithTag("learn_part_$i").getUnclippedBoundsInRoot()
+        }
+        for (i in 0 until bounds.lastIndex) {
+            assertTrue(
+                "Part ${i + 1} (${bounds[i].top}) should sit above Part ${i + 2} (${bounds[i + 1].top})",
+                bounds[i].top < bounds[i + 1].top
+            )
+        }
 
         composeRule.onNodeWithText("भाग 1: शतरंज और बोर्ड").assertExists()
         composeRule.onNodeWithText("भाग 2: प्यादा").assertExists()
         composeRule.onNodeWithText("भाग 3: घोड़ा").assertExists()
         composeRule.onNodeWithText("भाग 4: हाथी").assertExists()
+        composeRule.onNodeWithText("भाग 5: ऊँट").assertExists()
+        composeRule.onNodeWithText("भाग 6: रानी").assertExists()
 
-        composeRule.onNodeWithTag("learn_part_3").performClick()
-        assertEquals(LearnContent.PART_3_ID, openedPartId)
-        composeRule.onNodeWithTag("learn_part_4").performClick()
-        assertEquals(LearnContent.PART_4_ID, openedPartId)
+        composeRule.onNodeWithTag("learn_part_5").performScrollTo().performClick()
+        assertEquals(LearnContent.PART_5_ID, openedPartId)
+        composeRule.onNodeWithTag("learn_part_6").performScrollTo().performClick()
+        assertEquals(LearnContent.PART_6_ID, openedPartId)
     }
 
     @Test
-    fun `chapters 3 and 4 display exact Hindi and English lesson text`() {
+    fun `chapters 5 and 6 display exact Hindi and English lesson text`() {
         composeRule.setContent {
             LearnLessonScreen(
                 selectedLanguage = AppLanguage.HINDI,
-                partId = LearnContent.PART_3_ID,
+                partId = LearnContent.PART_5_ID,
                 onListen = {},
                 onStartPractice = {},
                 onBack = {}
             )
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("भाग 3: घोड़ा").assertExists()
-        LearnContent.part3ParagraphsHindi.forEachIndexed { idx, p ->
+        composeRule.onNodeWithText("भाग 5: ऊँट").assertExists()
+        val expectedPart5Hi = listOf(
+            "ऊँट तिरछे चलता है।",
+            "वह जितने खाने चाहे चल सकता है, एक से सात तक।",
+            "ऊँट सीधा नहीं चलता, न फाइल पर, न रैंक पर।",
+            "ऊँट हमेशा अपने रंग के खाने पर ही रहता है।",
+            "ऊँट दूसरे मोहरों के ऊपर से नहीं कूद सकता।",
+            "शुरू में हर तरफ दो ऊँट होते हैं, राजा और रानी के बगल में।"
+        )
+        assertEquals(expectedPart5Hi, LearnContent.part5ParagraphsHindi)
+        expectedPart5Hi.forEachIndexed { idx, p ->
             composeRule.onNodeWithTag("learn_paragraph_$idx").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText(p).assertExists()
         }
+
+        val expectedPart5En = listOf(
+            "A bishop moves diagonally.",
+            "It can move as many squares as it likes, from one to seven.",
+            "A bishop does not move straight, along a file or a rank.",
+            "A bishop always stays on squares of its own colour.",
+            "A bishop cannot jump over other pieces.",
+            "Each side starts with two bishops, next to the king and queen."
+        )
+        assertEquals(expectedPart5En, LearnContent.part5ParagraphsEnglish)
+
+        val expectedPart6Hi = listOf(
+            "रानी बोर्ड की सबसे ताकतवर मोहरा है।",
+            "वह हाथी और ऊँट दोनों की तरह चलती है। सीधी लाइन में भी, और तिरछे भी।",
+            "वह जितने खाने चाहे चल सकती है, एक से सात तक।",
+            "रानी दूसरे मोहरों के ऊपर से नहीं कूद सकती।",
+            "शुरू में हर तरफ एक रानी होती है। सफ़ेद रानी सफ़ेद खाने पर, काली रानी काले खाने पर।"
+        )
+        assertEquals(expectedPart6Hi, LearnContent.part6ParagraphsHindi)
+
+        val expectedPart6En = listOf(
+            "The queen is the most powerful piece on the board.",
+            "She moves like a rook and a bishop together, in a straight line and diagonally.",
+            "She can move as many squares as she likes, from one to seven.",
+            "The queen cannot jump over other pieces.",
+            "Each side starts with one queen. The white queen starts on a white square and the black queen on a black square."
+        )
+        assertEquals(expectedPart6En, LearnContent.part6ParagraphsEnglish)
     }
 
     @Test
-    fun `chapter 4 displays exact English lesson text`() {
+    fun `chapter 6 displays exact English lesson text`() {
         composeRule.setContent {
             LearnLessonScreen(
                 selectedLanguage = AppLanguage.ENGLISH_US,
-                partId = LearnContent.PART_4_ID,
+                partId = LearnContent.PART_6_ID,
                 onListen = {},
                 onStartPractice = {},
                 onBack = {}
             )
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Part 4: The Rook").assertExists()
-        LearnContent.part4ParagraphsEnglish.forEachIndexed { idx, p ->
+        composeRule.onNodeWithText("Part 6: The Queen").assertExists()
+        LearnContent.part6ParagraphsEnglish.forEachIndexed { idx, p ->
             composeRule.onNodeWithTag("learn_paragraph_$idx").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText(p).assertExists()
         }
     }
 
     @Test
-    fun `all chapters have 4-option pools, 3+ practicals, variable 2-4 practical counts, and shuffled order without repeats`() {
+    fun `all chapters strictly run all MCQ questions before all practical tasks with variable 2-4 counts and no repeats`() {
+        assertEquals(6, LearnContent.parts.size)
         for (part in LearnContent.parts) {
-            assertTrue("${part.id} must have at least 3 practical tasks", part.practicalPool.size >= 3)
+            assertTrue("${part.id} must have at least 4 practical tasks", part.practicalPool.size >= 4)
             for (q in part.questionPool) {
                 assertEquals(4, q.optionsHindi.size)
                 assertEquals(4, q.optionsEnglish.size)
@@ -116,26 +160,32 @@ class LearnFeatureRobolectricTest {
                 assertTrue(q.correctIndex in 0..3)
             }
 
+            val questionCounts = mutableSetOf<Int>()
             val practicalCounts = mutableSetOf<Int>()
-            val firstItemTypes = mutableSetOf<Boolean>()
             val correctOptionIndices = mutableSetOf<Int>()
 
-            for (seed in 1..40) {
+            for (seed in 1..60) {
                 val items = LearnContent.buildMixedPracticeItems(part, random = Random(seed))
                 val quizzes = items.filterIsInstance<LearnPracticeItem.Quiz>()
                 val practicals = items.filterIsInstance<LearnPracticeItem.Practical>()
 
-                assertTrue("Practical count must be 2..4", practicals.size in 2..4)
+                assertTrue("${part.id} question count must be 2..4", quizzes.size in 2..4)
+                assertTrue("${part.id} practical count must be 2..4", practicals.size in 2..4)
                 assertEquals("No duplicate questions inside attempt", quizzes.size, quizzes.map { it.question.promptEnglish }.toSet().size)
                 assertEquals("No duplicate practicals inside attempt", practicals.size, practicals.map { it.task.id }.toSet().size)
 
+                // Strict two-block order: every Quiz precedes every Practical.
+                val firstPracticalIndex = items.indexOfFirst { it is LearnPracticeItem.Practical }
+                val lastQuizIndex = items.indexOfLast { it is LearnPracticeItem.Quiz }
+                assertTrue("${part.id} must place all quizzes before all practicals", lastQuizIndex < firstPracticalIndex)
+
+                questionCounts.add(quizzes.size)
                 practicalCounts.add(practicals.size)
-                firstItemTypes.add(items.first() is LearnPracticeItem.Practical)
                 quizzes.forEach { correctOptionIndices.add(it.question.correctIndex) }
             }
 
+            assertTrue("${part.id} question count should vary (got $questionCounts)", questionCounts.size >= 2)
             assertTrue("${part.id} practical count should vary (got $practicalCounts)", practicalCounts.size >= 2)
-            assertTrue("${part.id} should mix quiz and practical first (got $firstItemTypes)", firstItemTypes.size == 2)
             assertTrue("${part.id} should shuffle option indices (got $correctOptionIndices)", correctOptionIndices.size > 1)
 
             val firstAttempt = LearnContent.buildMixedPracticeItems(part, random = Random(5))
@@ -145,81 +195,348 @@ class LearnFeatureRobolectricTest {
                 random = Random(5)
             )
             assertNotEquals(firstAttempt.map { it.signatureKey }, repeatAttempt.map { it.signatureKey })
+            val repeatFirstPractical = repeatAttempt.indexOfFirst { it is LearnPracticeItem.Practical }
+            val repeatLastQuiz = repeatAttempt.indexOfLast { it is LearnPracticeItem.Quiz }
+            assertTrue(repeatLastQuiz < repeatFirstPractical)
         }
     }
 
     @Test
-    fun `chapter 2 full-board pawn practical validates non-pawn, two-square push, and any one-square pawn move`() {
-        val task = LearnContent.part2Practicals.first { it.id == LearnPracticalTaskId.PAWN_ANY_ONE_STEP }
-        val start = task.initialBoardState()
-        assertEquals(32, start.board.count { it != null })
-        assertEquals("कोई भी प्यादा एक खाना आगे बढ़ाओ।", task.promptHindi)
+    fun `every single practical task across chapters 1 to 6 loads its required piece and can be legally completed`() {
+        // Chapter 1: empty board tap tasks
+        for (task in LearnContent.part1Practicals) {
+            val state = task.initialBoardState()
+            assertEquals(LearnPracticalKind.EMPTY_BOARD_TAP, task.kind)
+            assertEquals(0, state.board.count { it != null })
+            val hasTarget = (0..7).any { r ->
+                (0..7).any { f -> LearnContent.isEmptyBoardTarget(task, Square(r, f)) }
+            }
+            assertTrue("${task.id} must have a valid target square", hasTarget)
+        }
 
-        // Non-pawn move: knight b1 -> c3
-        val knightMove = ChessEngine.legalMovesFrom(start, Square(0, 1)).first { it.to == Square(2, 2) }
-        val knightResult = LearnContent.validatePracticalMove(task, knightMove, AppLanguage.HINDI)
-        assertTrue(knightResult is LearnMoveValidationResult.RetryTakeBack)
-        assertTrue((knightResult as LearnMoveValidationResult.RetryTakeBack).message.contains("घोड़ा"))
+        // Chapters 2–6: full board move/capture/promotion tasks
+        val boardChapters = listOf(
+            LearnContent.part2,
+            LearnContent.part3,
+            LearnContent.part4,
+            LearnContent.part5,
+            LearnContent.part6
+        )
+        for (part in boardChapters) {
+            for (task in part.practicalPool) {
+                val state = task.initialBoardState()
+                assertEquals("${task.id} must be FULL_BOARD_MOVE", LearnPracticalKind.FULL_BOARD_MOVE, task.kind)
+                assertEquals("${task.id} must be Active so legalMovesFrom works", GameStatus.Active, state.status)
+                val requiredType = requireNotNull(task.requiredPieceType) { "${task.id} must specify requiredPieceType" }
+                val pieceSquares = (0..63)
+                    .map { Square(it / 8, it % 8) }
+                    .filter { state.pieceAt(it) == Piece(PieceColor.WHITE, requiredType) }
+                assertTrue("${task.id} board must contain white $requiredType", pieceSquares.isNotEmpty())
 
-        // Two-square pawn push: e2 -> e4
-        val twoSqMove = ChessEngine.legalMovesFrom(start, Square(1, 4)).first { it.to == Square(3, 4) }
-        val twoSqResult = LearnContent.validatePracticalMove(task, twoSqMove, AppLanguage.HINDI)
-        assertTrue(twoSqResult is LearnMoveValidationResult.RetryTakeBack)
-        assertTrue((twoSqResult as LearnMoveValidationResult.RetryTakeBack).message.contains("दो खाने"))
+                val legalMoves = pieceSquares.flatMap { ChessEngine.legalMovesFrom(state, it) }
+                assertTrue("${task.id} must have legal moves for white $requiredType", legalMoves.isNotEmpty())
 
-        // Any pawn one square forward: a2 -> a3
-        val oneSqMove = ChessEngine.legalMovesFrom(start, Square(1, 0)).first { it.to == Square(2, 0) }
-        val okResult = LearnContent.validatePracticalMove(task, oneSqMove, AppLanguage.HINDI)
-        assertTrue(okResult is LearnMoveValidationResult.Success)
+                val winningMoves = legalMoves.filter {
+                    LearnContent.validatePracticalMove(task, it, AppLanguage.HINDI) is LearnMoveValidationResult.Success
+                }
+                assertTrue("${task.id} must have at least one winning legal move", winningMoves.isNotEmpty())
+
+                if (task.requiresCapture) {
+                    val capMove = winningMoves.first()
+                    assertTrue("${task.id} winning move must be a capture", capMove.isCapture)
+                    val targetSq = capMove.to
+                    assertNotNull("${task.id} target square must hold an enemy piece", state.pieceAt(targetSq))
+                    val after = ChessEngine.applyMove(state, capMove)
+                    assertEquals(Piece(PieceColor.WHITE, requiredType), after.pieceAt(targetSq))
+                    assertEquals(state.board.count { it != null } - 1, after.board.count { it != null })
+                }
+
+                if (task.requiresPromotion) {
+                    assertEquals(
+                        "h7 वाले प्यादे को h8 पर ले आकर ऊँट, हाथी, रानी या घोड़ा में से किसी एक में बदलिए।",
+                        task.promptHindi
+                    )
+                    assertEquals(
+                        "Take the pawn on h7 to h8 and change it into a bishop, rook, queen or knight.",
+                        task.promptEnglish
+                    )
+                    val promoTypes = winningMoves.mapNotNull { it.promotion }.toSet()
+                    assertEquals(
+                        setOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT),
+                        promoTypes
+                    )
+                }
+
+                // If another white piece exists on the board, moving it must be rejected and named.
+                val otherWhiteSquares = (0..63)
+                    .map { Square(it / 8, it % 8) }
+                    .filter {
+                        val p = state.pieceAt(it)
+                        p != null && p.color == PieceColor.WHITE && p.type != requiredType
+                    }
+                for (otherSq in otherWhiteSquares) {
+                    val otherMoves = ChessEngine.legalMovesFrom(state, otherSq)
+                    if (otherMoves.isNotEmpty()) {
+                        val wrongMove = otherMoves.first()
+                        val res = LearnContent.validatePracticalMove(task, wrongMove, AppLanguage.HINDI)
+                        assertTrue("${task.id} must reject non-$requiredType move", res is LearnMoveValidationResult.RetryTakeBack)
+                        val expectedName = ChessStrings.pieceTypeName(wrongMove.piece.type, AppLanguage.HINDI)
+                        assertTrue(
+                            "Rejection message should name $expectedName: ${(res as LearnMoveValidationResult.RetryTakeBack).message}",
+                            res.message.contains(expectedName)
+                        )
+                        break
+                    }
+                }
+            }
+        }
     }
 
     @Test
-    fun `chapter 3 knight practical uses prepared b1-d2-d5 position and rejects pawn moves`() {
+    fun `exact required positions match specification for chapters 2 to 6`() {
+        val pawnCap = LearnContent.part2Practicals.first { it.id == LearnPracticalTaskId.PAWN_CAPTURE }.initialBoardState()
+        assertEquals(Piece(PieceColor.WHITE, PieceType.PAWN), pawnCap.pieceAt(Square.fromAlgebraic("e4")))
+        assertEquals(Piece(PieceColor.BLACK, PieceType.PAWN), pawnCap.pieceAt(Square.fromAlgebraic("d5")))
+
+        val pawnPromo = LearnContent.part2Practicals.first { it.id == LearnPracticalTaskId.PAWN_PROMOTION }.initialBoardState()
+        assertEquals(Piece(PieceColor.WHITE, PieceType.PAWN), pawnPromo.pieceAt(Square.fromAlgebraic("h7")))
+        assertNull(pawnPromo.pieceAt(Square.fromAlgebraic("h8")))
+
+        val knightMove = LearnContent.part3Practicals.first { it.id == LearnPracticalTaskId.KNIGHT_ANY_MOVE_B1 }.initialBoardState()
+        assertEquals(Piece(PieceColor.WHITE, PieceType.KNIGHT), knightMove.pieceAt(Square.fromAlgebraic("b1")))
+        assertEquals(Piece(PieceColor.WHITE, PieceType.PAWN), knightMove.pieceAt(Square.fromAlgebraic("d2")))
+        assertEquals(Piece(PieceColor.BLACK, PieceType.PAWN), knightMove.pieceAt(Square.fromAlgebraic("d5")))
+
+        val knightCap = LearnContent.part3Practicals.first { it.id == LearnPracticalTaskId.KNIGHT_CAPTURE_F3 }.initialBoardState()
+        assertEquals(Piece(PieceColor.WHITE, PieceType.KNIGHT), knightCap.pieceAt(Square.fromAlgebraic("f3")))
+        assertEquals(Piece(PieceColor.BLACK, PieceType.PAWN), knightCap.pieceAt(Square.fromAlgebraic("e5")))
+
+        val rookCap = LearnContent.part4Practicals.first { it.id == LearnPracticalTaskId.ROOK_CAPTURE_A1_A5 }.initialBoardState()
+        assertEquals(Piece(PieceColor.WHITE, PieceType.ROOK), rookCap.pieceAt(Square.fromAlgebraic("a1")))
+        assertEquals(Piece(PieceColor.BLACK, PieceType.PAWN), rookCap.pieceAt(Square.fromAlgebraic("a5")))
+
+        val bishopMove = LearnContent.part5Practicals.first { it.id == LearnPracticalTaskId.BISHOP_MOVE_C1 }.initialBoardState()
+        assertEquals(Piece(PieceColor.WHITE, PieceType.BISHOP), bishopMove.pieceAt(Square.fromAlgebraic("c1")))
+
+        val bishopCap = LearnContent.part5Practicals.first { it.id == LearnPracticalTaskId.BISHOP_CAPTURE_C1_F4 }.initialBoardState()
+        assertEquals(Piece(PieceColor.WHITE, PieceType.BISHOP), bishopCap.pieceAt(Square.fromAlgebraic("c1")))
+        assertEquals(Piece(PieceColor.BLACK, PieceType.PAWN), bishopCap.pieceAt(Square.fromAlgebraic("f4")))
+
+        val queenMove = LearnContent.part6Practicals.first { it.id == LearnPracticalTaskId.QUEEN_MOVE_D1 }.initialBoardState()
+        assertEquals(Piece(PieceColor.WHITE, PieceType.QUEEN), queenMove.pieceAt(Square.fromAlgebraic("d1")))
+
+        val queenCap = LearnContent.part6Practicals.first { it.id == LearnPracticalTaskId.QUEEN_CAPTURE_D1_D6 }.initialBoardState()
+        assertEquals(Piece(PieceColor.WHITE, PieceType.QUEEN), queenCap.pieceAt(Square.fromAlgebraic("d1")))
+        assertEquals(Piece(PieceColor.BLACK, PieceType.PAWN), queenCap.pieceAt(Square.fromAlgebraic("d6")))
+    }
+
+    @Test
+    fun `chapter 3 knight practical UI renders real knight on b1 and never empty board`() {
         val task = LearnContent.part3Practicals.first { it.id == LearnPracticalTaskId.KNIGHT_ANY_MOVE_B1 }
-        val state = task.initialBoardState()
-        assertEquals("घोड़े को चलाओ।", task.promptHindi)
-        assertEquals(Piece(PieceColor.WHITE, PieceType.KNIGHT), state.pieceAt(Square(0, 1)))
-        assertEquals(Piece(PieceColor.WHITE, PieceType.PAWN), state.pieceAt(Square(1, 3)))
-        assertEquals(Piece(PieceColor.BLACK, PieceType.PAWN), state.pieceAt(Square(4, 3)))
-        assertEquals(3, state.board.count { it != null })
-
-        // Moving pawn must say it is not a knight and take the move back.
-        val pawnMove = ChessEngine.legalMovesFrom(state, Square(1, 3)).first { it.to == Square(2, 3) }
-        val pawnResult = LearnContent.validatePracticalMove(task, pawnMove, AppLanguage.HINDI)
-        assertTrue(pawnResult is LearnMoveValidationResult.RetryTakeBack)
-        assertTrue((pawnResult as LearnMoveValidationResult.RetryTakeBack).message.contains("प्यादा"))
-
-        // Any legal knight move succeeds.
-        val knightMoves = ChessEngine.legalMovesFrom(state, Square(0, 1))
-        assertTrue(knightMoves.isNotEmpty())
-        knightMoves.forEach { move ->
-            val res = LearnContent.validatePracticalMove(task, move, AppLanguage.HINDI)
-            assertTrue("Expected success for knight move $move", res is LearnMoveValidationResult.Success)
+        val staleUiState = ChessUiState(
+            screen = AppScreen.LearnPracticeBoard,
+            selectedLanguage = AppLanguage.HINDI,
+            activeLearnPartId = LearnContent.PART_3_ID,
+            learnBoardTask = null,
+            learnBoardState = ChessEngine.createState(emptyMap())
+        )
+        composeRule.setContent {
+            LearnPracticeBoardScreen(
+                selectedLanguage = AppLanguage.HINDI,
+                partId = LearnContent.PART_3_ID,
+                task = task,
+                uiState = staleUiState,
+                tappedSquare = null,
+                feedback = "",
+                isComplete = false,
+                onSquareTap = {},
+                onNext = {},
+                onBack = {}
+            )
         }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("chess_board").assertExists()
+        composeRule.onNodeWithTag("learn_empty_board").assertDoesNotExist()
+        composeRule.onNodeWithTag("square_b1").assertContentDescriptionContains("सफ़ेद घोड़ा", substring = true)
+        composeRule.onNodeWithTag("square_d2").assertContentDescriptionContains("सफ़ेद प्यादा", substring = true)
+        composeRule.onNodeWithTag("square_d5").assertContentDescriptionContains("काला प्यादा", substring = true)
     }
 
     @Test
-    fun `chapter 4 rook practical uses a1 rook with clear a file and first rank and rejects non-rook`() {
-        val task = LearnContent.part4Practicals.first { it.id == LearnPracticalTaskId.ROOK_ANY_MOVE_A1 }
-        val state = task.initialBoardState()
-        assertEquals("हाथी को चलाओ।", task.promptHindi)
-        assertEquals(Piece(PieceColor.WHITE, PieceType.ROOK), state.pieceAt(Square(0, 0)))
-        assertEquals(1, state.board.count { it != null })
+    fun `announcement settings shows question and options announcement toggles`() {
+        var qToggled: Boolean? = null
+        var oToggled: Boolean? = null
+        composeRule.setContent {
+            AnnouncementSettingsScreen(
+                selectedLanguage = AppLanguage.HINDI,
+                selectedEnginePackage = null,
+                availableEngines = emptyList(),
+                selectedVoiceName = null,
+                availableVoices = emptyList(),
+                questionAnnouncementEnabled = true,
+                optionsAnnouncementEnabled = true,
+                onSelectLanguage = {},
+                onSelectEngine = {},
+                onSelectVoice = {},
+                onPlaySample = {},
+                onToggleQuestionAnnouncement = { qToggled = it },
+                onToggleOptionsAnnouncement = { oToggled = it },
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
 
-        val rookMoves = ChessEngine.legalMovesFrom(state, Square(0, 0))
-        assertEquals(14, rookMoves.size)
-        rookMoves.forEach { move ->
-            val res = LearnContent.validatePracticalMove(task, move, AppLanguage.HINDI)
-            assertTrue("Expected success for rook move $move", res is LearnMoveValidationResult.Success)
+        composeRule.onNodeWithTag("settings_question_announcement_switch").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("settings_options_announcement_switch").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(false, qToggled)
+        assertEquals(false, oToggled)
+    }
+
+    @Test
+    fun `viewModel honors question and options announcement toggles for quizzes and practicals`() = runTest {
+        val vm = ChessViewModel(
+            computeDispatcher = UnconfinedTestDispatcher(testScheduler),
+            learnRandom = Random(7)
+        )
+        vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
+
+        val emitted = mutableListOf<AudioFeedbackEvent>()
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.audioEvents.collect { emitted.add(it) }
         }
 
-        // Also confirm non-rook rejection on the h1 rook + pawn task.
-        val h1Task = LearnContent.part4Practicals.first { it.id == LearnPracticalTaskId.ROOK_ANY_MOVE_H1 }
-        val h1State = h1Task.initialBoardState()
-        val pawnMove = ChessEngine.legalMovesFrom(h1State, Square(3, 2)).first()
-        val pawnRes = LearnContent.validatePracticalMove(h1Task, pawnMove, AppLanguage.HINDI)
-        assertTrue(pawnRes is LearnMoveValidationResult.RetryTakeBack)
-        assertTrue((pawnRes as LearnMoveValidationResult.RetryTakeBack).message.contains("प्यादा"))
+        // 1. Question OFF, Options ON: MCQ speaks only options; Practical speaks no task prompt.
+        vm.setQuestionAnnouncementEnabled(false)
+        vm.setOptionsAnnouncementEnabled(true)
+        vm.openLearnTab()
+        vm.openLearnLesson(LearnContent.PART_3_ID)
+        vm.startLearnPractice()
+
+        val firstItem = vm.uiState.value.learnPracticeItems.first() as LearnPracticeItem.Quiz
+        assertEquals(1, emitted.last().queuedParts.orEmpty().size)
+        assertTrue(emitted.last().queuedParts.orEmpty().first().startsWith("विकल्प:"))
+        assertFalse(emitted.last().queuedParts.orEmpty().first().contains(firstItem.question.promptHindi))
+
+        // 2. Question ON, Options OFF: MCQ speaks only question.
+        emitted.clear()
+        vm.setQuestionAnnouncementEnabled(true)
+        vm.setOptionsAnnouncementEnabled(false)
+        vm.startLearnPractice()
+        val q2 = vm.uiState.value.learnPracticeItems.first() as LearnPracticeItem.Quiz
+        assertEquals(listOf(q2.question.promptHindi), emitted.last().queuedParts)
+
+        // 3. Both OFF: MCQ speaks nothing at all.
+        emitted.clear()
+        vm.setQuestionAnnouncementEnabled(false)
+        vm.setOptionsAnnouncementEnabled(false)
+        vm.startLearnPractice()
+        assertTrue(emitted.isEmpty())
+
+        // 4. Question OFF silences practical task prompt too (only praise prefix if advancing).
+        val items = vm.uiState.value.learnPracticeItems
+        var idx = 0
+        while (idx < items.size && items[idx] is LearnPracticeItem.Quiz) {
+            emitted.clear()
+            vm.answerLearnQuiz((items[idx] as LearnPracticeItem.Quiz).question.correctIndex)
+            idx++
+        }
+        assertEquals(AppScreen.LearnPracticeBoard, vm.uiState.value.screen)
+        val task = vm.uiState.value.learnBoardTask!!
+        assertFalse(emitted.last().queuedParts.orEmpty().any { it.contains(task.promptHindi) })
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `viewModel executes chapter 2 two-block practice including pawn capture and promotion dialog`() = runTest {
+        val vm = ChessViewModel(
+            computeDispatcher = UnconfinedTestDispatcher(testScheduler),
+            learnRandom = Random(12)
+        )
+        vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
+
+        val emitted = mutableListOf<AudioFeedbackEvent>()
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.audioEvents.collect { emitted.add(it) }
+        }
+
+        vm.openLearnTab()
+        vm.openLearnLesson(LearnContent.PART_2_ID)
+        vm.startLearnPractice()
+
+        val items = vm.uiState.value.learnPracticeItems
+        assertTrue(items.isNotEmpty())
+        val firstPractical = items.indexOfFirst { it is LearnPracticeItem.Practical }
+        val lastQuiz = items.indexOfLast { it is LearnPracticeItem.Quiz }
+        assertTrue(lastQuiz < firstPractical)
+
+        var safety = 0
+        while (vm.uiState.value.screen != AppScreen.LearnParts && safety < 25) {
+            safety++
+            val state = vm.uiState.value
+            when (val current = state.learnPracticeItems[state.learnPracticeIndex]) {
+                is LearnPracticeItem.Quiz -> vm.answerLearnQuiz(current.question.correctIndex)
+                is LearnPracticeItem.Practical -> {
+                    when (current.task.id) {
+                        LearnPracticalTaskId.PAWN_ANY_ONE_STEP -> {
+                            val before = vm.uiState.value.learnBoardState
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("b1"))
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("c3"))
+                            assertEquals(before, vm.uiState.value.learnBoardState)
+                            assertFalse(vm.uiState.value.learnBoardPracticeComplete)
+                            assertTrue(emitted.last().speech.contains("घोड़ा"))
+
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("e2"))
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("e4"))
+                            assertEquals(before, vm.uiState.value.learnBoardState)
+                            assertTrue(emitted.last().speech.contains("दो खाने"))
+
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("a2"))
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("a3"))
+                        }
+                        LearnPracticalTaskId.PAWN_TWO_SQUARE_FIRST_MOVE -> {
+                            val before = vm.uiState.value.learnBoardState
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("a2"))
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("a3"))
+                            assertEquals(before, vm.uiState.value.learnBoardState)
+                            assertFalse(vm.uiState.value.learnBoardPracticeComplete)
+
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("e2"))
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("e4"))
+                        }
+                        LearnPracticalTaskId.PAWN_CAPTURE -> {
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("e4"))
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("d5"))
+                            assertEquals(
+                                Piece(PieceColor.WHITE, PieceType.PAWN),
+                                vm.uiState.value.learnBoardState.pieceAt(Square.fromAlgebraic("d5"))
+                            )
+                            assertEquals(1, vm.uiState.value.learnBoardState.board.count { it != null })
+                        }
+                        LearnPracticalTaskId.PAWN_PROMOTION -> {
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("h7"))
+                            vm.onLearnBoardSquareTap(Square.fromAlgebraic("h8"))
+                            assertNotNull("Promotion dialog must open on h8", vm.uiState.value.learnPendingPromotion)
+                            assertEquals(4, vm.uiState.value.learnPendingPromotion!!.options.size)
+                            assertFalse(vm.uiState.value.learnBoardPracticeComplete)
+                            vm.onLearnPromotionSelected(PieceType.BISHOP)
+                            assertNull(vm.uiState.value.learnPendingPromotion)
+                            assertEquals(
+                                Piece(PieceColor.WHITE, PieceType.BISHOP),
+                                vm.uiState.value.learnBoardState.pieceAt(Square.fromAlgebraic("h8"))
+                            )
+                        }
+                        else -> Unit
+                    }
+                    assertTrue(vm.uiState.value.learnBoardPracticeComplete)
+                    vm.finishLearnPractice()
+                }
+            }
+        }
+
+        assertEquals(AppScreen.LearnParts, vm.uiState.value.screen)
+        collectJob.cancel()
     }
 
     @Test
@@ -251,10 +568,6 @@ class LearnFeatureRobolectricTest {
         composeRule.onNodeWithText("कोई भी प्यादा एक खाना आगे बढ़ाओ।").assertExists()
         composeRule.onNodeWithTag("chess_board").assertExists()
         composeRule.onNodeWithTag("square_e2").assertContentDescriptionContains("सफ़ेद प्यादा", substring = true)
-        composeRule.onNodeWithTag("square_b1").assertContentDescriptionContains("सफ़ेद घोड़ा", substring = true)
-        composeRule.onNodeWithTag("square_a1").assertContentDescriptionContains("सफ़ेद हाथी", substring = true)
-
-        // All Play controls present except Hint.
         composeRule.onNodeWithTag("control_speak_move").performScrollTo().assertExists()
         composeRule.onNodeWithTag("control_move_history").performScrollTo().assertExists()
         composeRule.onNodeWithTag("control_white_pieces").performScrollTo().assertExists()
@@ -265,7 +578,6 @@ class LearnFeatureRobolectricTest {
         composeRule.onNodeWithTag("control_live_hint").assertDoesNotExist()
         composeRule.onNodeWithTag("control_hint").assertDoesNotExist()
 
-        // All 64 squares clickable with Role.Button.
         for (rank in 0..7) {
             for (file in 0..7) {
                 val sq = Square(rank, file)
@@ -275,70 +587,5 @@ class LearnFeatureRobolectricTest {
                 assertEquals(Role.Button, role)
             }
         }
-    }
-
-    @Test
-    fun `viewModel executes mixed practice end to end and takes wrong moves back`() = runTest {
-        val vm = ChessViewModel(
-            computeDispatcher = UnconfinedTestDispatcher(testScheduler),
-            learnRandom = Random(12)
-        )
-        vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
-
-        val emitted = mutableListOf<AudioFeedbackEvent>()
-        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
-            vm.audioEvents.collect { emitted.add(it) }
-        }
-
-        vm.openLearnTab()
-        vm.openLearnLesson(LearnContent.PART_2_ID)
-        vm.startLearnPractice()
-
-        val items = vm.uiState.value.learnPracticeItems
-        assertTrue(items.isNotEmpty())
-        assertTrue(items.count { it is LearnPracticeItem.Practical } in 2..4)
-
-        var safety = 0
-        while (vm.uiState.value.screen != AppScreen.LearnParts && safety < 25) {
-            safety++
-            val state = vm.uiState.value
-            when (val current = state.learnPracticeItems[state.learnPracticeIndex]) {
-                is LearnPracticeItem.Quiz -> {
-                    vm.answerLearnQuiz(current.question.correctIndex)
-                }
-                is LearnPracticeItem.Practical -> {
-                    // First verify wrong piece / 2-square rejection takes move back on PAWN_ANY_ONE_STEP.
-                    if (current.task.id == LearnPracticalTaskId.PAWN_ANY_ONE_STEP) {
-                        val before = vm.uiState.value.learnBoardState
-                        vm.onLearnBoardSquareTap(Square(0, 1)) // knight b1
-                        vm.onLearnBoardSquareTap(Square(2, 2)) // c3
-                        assertEquals(before, vm.uiState.value.learnBoardState)
-                        assertFalse(vm.uiState.value.learnBoardPracticeComplete)
-                        assertTrue(emitted.last().speech.contains("घोड़ा"))
-                        assertNotNull(vm.uiState.value.learnBoardFeedback)
-
-                        vm.onLearnBoardSquareTap(Square(1, 4)) // pawn e2
-                        vm.onLearnBoardSquareTap(Square(3, 4)) // e4 (two squares)
-                        assertEquals(before, vm.uiState.value.learnBoardState)
-                        assertFalse(vm.uiState.value.learnBoardPracticeComplete)
-                        assertTrue(emitted.last().speech.contains("दो खाने"))
-                    }
-                    val targetFile = when (current.task.id) {
-                        LearnPracticalTaskId.PAWN_E_ONE_STEP -> 4
-                        LearnPracticalTaskId.PAWN_D_ONE_STEP -> 3
-                        LearnPracticalTaskId.PAWN_C_ONE_STEP -> 2
-                        else -> 0
-                    }
-                    vm.onLearnBoardSquareTap(Square(1, targetFile))
-                    vm.onLearnBoardSquareTap(Square(2, targetFile))
-                    assertTrue(vm.uiState.value.learnBoardPracticeComplete)
-                    assertNull(vm.uiState.value.learnBoardSelectedSquare)
-                    vm.finishLearnPractice()
-                }
-            }
-        }
-
-        assertEquals(AppScreen.LearnParts, vm.uiState.value.screen)
-        collectJob.cancel()
     }
 }

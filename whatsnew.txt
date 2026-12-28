@@ -1,6 +1,6 @@
-What's new in 1.35
-Chapter 2 practicals now use the full starting board with all controls except Hint and Show Moves and ask to move any pawn one square forward
-Wrong pieces moved in board practicals are named and taken back and two square pawn pushes ask for one square for now
-Practice attempts now randomly mix questions and two to four practical tasks in shuffled order with shuffled four option answers and no repeats inside one attempt
-Added Chapter 3 The Knight in Hindi and English with Listen, Practice, and the prepared b1 knight practical board
-Added Chapter 4 The Rook in Hindi and English with Listen, Practice, and the prepared a1 rook practical board
+What's new in 1.36
+Practice attempts now always run all multiple choice questions first in random order and then all practical tasks in random order with variable counts from two to four
+Fixed practical boards and added capture tasks for pawns, knights, rooks, bishops, and queens plus the h7 to h8 pawn promotion task with all four choices
+Added Question announcement and Options announcement toggles in Announcement settings to control whether practice questions, practical prompts, and answer options are spoken
+Added Chapter 5 The Bishop in Hindi and English with Listen, Practice, and bishop move and capture practical boards
+Added Chapter 6 The Queen in Hindi and English with Listen, Practice, and queen move and capture practical boards

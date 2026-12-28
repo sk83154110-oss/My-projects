@@ -239,6 +239,22 @@ class SettingsStorage(context: Context) {
         prefs.edit().putBoolean(KEY_RECOGNISED_MOVE_ANNOUNCEMENT, enabled).apply()
     }
 
+    /** Independent switch for speaking Learn practice MCQ questions and practical prompts (defaults to ON). */
+    fun loadQuestionAnnouncementEnabled(): Boolean =
+        prefs.getBoolean(KEY_QUESTION_ANNOUNCEMENT, true)
+
+    fun saveQuestionAnnouncementEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_QUESTION_ANNOUNCEMENT, enabled).apply()
+    }
+
+    /** Independent switch for speaking Learn practice MCQ answer options (defaults to ON). */
+    fun loadOptionsAnnouncementEnabled(): Boolean =
+        prefs.getBoolean(KEY_OPTIONS_ANNOUNCEMENT, true)
+
+    fun saveOptionsAnnouncementEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_OPTIONS_ANNOUNCEMENT, enabled).apply()
+    }
+
     /** App-only TTS speech rate (0.5..2.0 in 0.1 steps; defaults to 1.0). */
     fun loadSpeechRate(): Float =
         SpeechRateConfig.normalize(prefs.getFloat(KEY_SPEECH_RATE, SpeechRateConfig.DEFAULT_RATE))
@@ -476,6 +492,8 @@ class SettingsStorage(context: Context) {
         private const val KEY_TURN_ANNOUNCEMENT = "turn_announcement_enabled"
         private const val KEY_LISTENING_ANNOUNCEMENT = "listening_announcement_enabled"
         private const val KEY_RECOGNISED_MOVE_ANNOUNCEMENT = "recognised_move_announcement_enabled"
+        private const val KEY_QUESTION_ANNOUNCEMENT = "question_announcement_enabled"
+        private const val KEY_OPTIONS_ANNOUNCEMENT = "options_announcement_enabled"
         private const val KEY_SPEECH_RATE = "speech_rate"
         private const val KEY_BG_MUSIC_ENABLED = "bg_music_enabled"
         private const val KEY_BG_MUSIC_VOLUME = "bg_music_volume"
