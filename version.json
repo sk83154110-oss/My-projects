@@ -1,6 +1,6 @@
 {
-  "versionCode": 37,
-  "versionName": "1.37",
-  "whatsNew": "What's new in 1.37\nLearn tab now groups the five piece chapters inside a new The Pieces section while keeping Chess and the Board at the top\nAdded a section screen with a Back button and the bottom navigation bar to browse The Pawn, The Knight, The Rook, The Bishop, and The Queen\nSection and chapter names are now always shown and spoken in English regardless of the app language\nTalkBack now announces each row with its kind and speaks the section chapter count as a word",
+  "versionCode": 38,
+  "versionName": "1.38",
+  "whatsNew": "What's new in 1.38\nLearn tab heading and bottom bar label always read Learn in English in every app language\nLearn list labels now use English chapter, part, and number words in every app language\nTalkBack now announces list positions on the Learn tab and section screens instead of out of list\nPractical tasks for pawns, knights, rooks, bishops, and queens now name the piece's starting square in English notation",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }

@@ -57,8 +57,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -190,31 +194,46 @@ internal fun LearnPartsScreen(
                     }
             )
 
-            var sectionCounter = 0
-            LearnContent.tabEntries.forEachIndexed { index, entry ->
-                when (entry) {
-                    is LearnTabEntry.Chapter -> {
-                        val part = entry.part
-                        LearnListRowCard(
-                            title = part.titleEnglish,
-                            spokenLabel = LearnContent.chapterRowSpokenLabel(part, selectedLanguage),
-                            testTag = "learn_${part.id}",
-                            traversalOrder = (index + 1).toFloat(),
-                            isSection = false,
-                            onClick = { onOpenPart(part.id) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .semantics {
+                        collectionInfo = CollectionInfo(
+                            rowCount = LearnContent.tabEntries.size,
+                            columnCount = 1
                         )
-                    }
-                    is LearnTabEntry.Section -> {
-                        sectionCounter++
-                        val section = entry.section
-                        LearnListRowCard(
-                            title = section.titleEnglish,
-                            spokenLabel = LearnContent.sectionRowSpokenLabel(section, selectedLanguage),
-                            testTag = "learn_section_$sectionCounter",
-                            traversalOrder = (index + 1).toFloat(),
-                            isSection = true,
-                            onClick = { onOpenSection(section.id) }
-                        )
+                    },
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                var sectionCounter = 0
+                LearnContent.tabEntries.forEachIndexed { index, entry ->
+                    when (entry) {
+                        is LearnTabEntry.Chapter -> {
+                            val part = entry.part
+                            LearnListRowCard(
+                                title = part.titleEnglish,
+                                spokenLabel = LearnContent.chapterRowSpokenLabel(part, selectedLanguage),
+                                testTag = "learn_${part.id}",
+                                traversalOrder = (index + 1).toFloat(),
+                                collectionItemIndex = index,
+                                isSection = false,
+                                onClick = { onOpenPart(part.id) }
+                            )
+                        }
+                        is LearnTabEntry.Section -> {
+                            sectionCounter++
+                            val section = entry.section
+                            LearnListRowCard(
+                                title = section.titleEnglish,
+                                spokenLabel = LearnContent.sectionRowSpokenLabel(section, selectedLanguage),
+                                testTag = "learn_section_$sectionCounter",
+                                traversalOrder = (index + 1).toFloat(),
+                                collectionItemIndex = index,
+                                isSection = true,
+                                onClick = { onOpenSection(section.id) }
+                            )
+                        }
                     }
                 }
             }
@@ -279,15 +298,29 @@ internal fun LearnSectionScreen(
                     }
             )
 
-            parts.forEachIndexed { index, part ->
-                LearnListRowCard(
-                    title = part.titleEnglish,
-                    spokenLabel = LearnContent.chapterRowSpokenLabel(part, selectedLanguage),
-                    testTag = "learn_${part.id}",
-                    traversalOrder = (index + 2).toFloat(),
-                    isSection = false,
-                    onClick = { onOpenPart(part.id) }
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .semantics {
+                        collectionInfo = CollectionInfo(
+                            rowCount = parts.size,
+                            columnCount = 1
+                        )
+                    },
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                parts.forEachIndexed { index, part ->
+                    LearnListRowCard(
+                        title = part.titleEnglish,
+                        spokenLabel = LearnContent.chapterRowSpokenLabel(part, selectedLanguage),
+                        testTag = "learn_${part.id}",
+                        traversalOrder = (index + 2).toFloat(),
+                        collectionItemIndex = index,
+                        isSection = false,
+                        onClick = { onOpenPart(part.id) }
+                    )
+                }
             }
         }
     }
@@ -299,6 +332,7 @@ private fun LearnListRowCard(
     spokenLabel: String,
     testTag: String,
     traversalOrder: Float,
+    collectionItemIndex: Int,
     isSection: Boolean,
     onClick: () -> Unit
 ) {
@@ -312,6 +346,12 @@ private fun LearnListRowCard(
             .semantics(mergeDescendants = true) {
                 contentDescription = spokenLabel
                 traversalIndex = traversalOrder
+                collectionItemInfo = CollectionItemInfo(
+                    rowIndex = collectionItemIndex,
+                    rowSpan = 1,
+                    columnIndex = 0,
+                    columnSpan = 1
+                )
             },
         shape = RoundedCornerShape(16.dp),
         color = HighContrastPalette.Surface,

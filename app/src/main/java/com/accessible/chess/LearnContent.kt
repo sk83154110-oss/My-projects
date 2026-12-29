@@ -565,8 +565,8 @@ object LearnContent {
             id = LearnPracticalTaskId.PAWN_CAPTURE,
             partId = PART_2_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "प्यादे से कैप्चर करो।",
-            promptEnglish = "Capture with the pawn.",
+            promptHindi = "e4 वाले प्यादे से कैप्चर करो।",
+            promptEnglish = "Capture with the pawn on e4.",
             requiredPieceType = PieceType.PAWN,
             requiresCapture = true
         ),
@@ -661,16 +661,16 @@ object LearnContent {
             id = LearnPracticalTaskId.KNIGHT_ANY_MOVE_B1,
             partId = PART_3_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "घोड़े को चलाओ।",
-            promptEnglish = "Move the knight.",
+            promptHindi = "b1 वाले घोड़े को चलाओ।",
+            promptEnglish = "Move the knight on b1.",
             requiredPieceType = PieceType.KNIGHT
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.KNIGHT_CAPTURE_F3,
             partId = PART_3_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "घोड़े से कैप्चर करो।",
-            promptEnglish = "Capture with the knight.",
+            promptHindi = "f3 वाले घोड़े से कैप्चर करो।",
+            promptEnglish = "Capture with the knight on f3.",
             requiredPieceType = PieceType.KNIGHT,
             requiresCapture = true
         ),
@@ -678,16 +678,16 @@ object LearnContent {
             id = LearnPracticalTaskId.KNIGHT_ANY_MOVE_G1,
             partId = PART_3_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "घोड़े को चलाओ।",
-            promptEnglish = "Move the knight.",
+            promptHindi = "g1 वाले घोड़े को चलाओ।",
+            promptEnglish = "Move the knight on g1.",
             requiredPieceType = PieceType.KNIGHT
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.KNIGHT_CAPTURE_D4,
             partId = PART_3_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "घोड़े से कैप्चर करो।",
-            promptEnglish = "Capture with the knight.",
+            promptHindi = "d4 वाले घोड़े से कैप्चर करो।",
+            promptEnglish = "Capture with the knight on d4.",
             requiredPieceType = PieceType.KNIGHT,
             requiresCapture = true
         )
@@ -763,16 +763,16 @@ object LearnContent {
             id = LearnPracticalTaskId.ROOK_ANY_MOVE_A1,
             partId = PART_4_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "हाथी को चलाओ।",
-            promptEnglish = "Move the rook.",
+            promptHindi = "a1 वाले हाथी को चलाओ।",
+            promptEnglish = "Move the rook on a1.",
             requiredPieceType = PieceType.ROOK
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.ROOK_CAPTURE_A1_A5,
             partId = PART_4_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "हाथी से कैप्चर करो।",
-            promptEnglish = "Capture with the rook.",
+            promptHindi = "a1 वाले हाथी से कैप्चर करो।",
+            promptEnglish = "Capture with the rook on a1.",
             requiredPieceType = PieceType.ROOK,
             requiresCapture = true
         ),
@@ -780,16 +780,16 @@ object LearnContent {
             id = LearnPracticalTaskId.ROOK_ANY_MOVE_H1,
             partId = PART_4_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "हाथी को चलाओ।",
-            promptEnglish = "Move the rook.",
+            promptHindi = "h1 वाले हाथी को चलाओ।",
+            promptEnglish = "Move the rook on h1.",
             requiredPieceType = PieceType.ROOK
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.ROOK_CAPTURE_H1_D1,
             partId = PART_4_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "हाथी से कैप्चर करो।",
-            promptEnglish = "Capture with the rook.",
+            promptHindi = "h1 वाले हाथी से कैप्चर करो।",
+            promptEnglish = "Capture with the rook on h1.",
             requiredPieceType = PieceType.ROOK,
             requiresCapture = true
         )
@@ -877,16 +877,16 @@ object LearnContent {
             id = LearnPracticalTaskId.BISHOP_MOVE_C1,
             partId = PART_5_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "ऊँट को चलाओ।",
-            promptEnglish = "Move the bishop.",
+            promptHindi = "c1 वाले ऊँट को चलाओ।",
+            promptEnglish = "Move the bishop on c1.",
             requiredPieceType = PieceType.BISHOP
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.BISHOP_CAPTURE_C1_F4,
             partId = PART_5_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "ऊँट से कैप्चर करो।",
-            promptEnglish = "Capture with the bishop.",
+            promptHindi = "c1 वाले ऊँट से कैप्चर करो।",
+            promptEnglish = "Capture with the bishop on c1.",
             requiredPieceType = PieceType.BISHOP,
             requiresCapture = true
         ),
@@ -894,16 +894,16 @@ object LearnContent {
             id = LearnPracticalTaskId.BISHOP_MOVE_F1,
             partId = PART_5_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "ऊँट को चलाओ।",
-            promptEnglish = "Move the bishop.",
+            promptHindi = "f1 वाले ऊँट को चलाओ।",
+            promptEnglish = "Move the bishop on f1.",
             requiredPieceType = PieceType.BISHOP
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.BISHOP_CAPTURE_F1_C4,
             partId = PART_5_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "ऊँट से कैप्चर करो।",
-            promptEnglish = "Capture with the bishop.",
+            promptHindi = "f1 वाले ऊँट से कैप्चर करो।",
+            promptEnglish = "Capture with the bishop on f1.",
             requiredPieceType = PieceType.BISHOP,
             requiresCapture = true
         )
@@ -989,16 +989,16 @@ object LearnContent {
             id = LearnPracticalTaskId.QUEEN_MOVE_D1,
             partId = PART_6_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "रानी को चलाओ।",
-            promptEnglish = "Move the queen.",
+            promptHindi = "d1 वाली रानी को चलाओ।",
+            promptEnglish = "Move the queen on d1.",
             requiredPieceType = PieceType.QUEEN
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.QUEEN_CAPTURE_D1_D6,
             partId = PART_6_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "रानी से कैप्चर करो।",
-            promptEnglish = "Capture with the queen.",
+            promptHindi = "d1 वाली रानी से कैप्चर करो।",
+            promptEnglish = "Capture with the queen on d1.",
             requiredPieceType = PieceType.QUEEN,
             requiresCapture = true
         ),
@@ -1006,16 +1006,16 @@ object LearnContent {
             id = LearnPracticalTaskId.QUEEN_MOVE_E4,
             partId = PART_6_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "रानी को चलाओ।",
-            promptEnglish = "Move the queen.",
+            promptHindi = "e4 वाली रानी को चलाओ।",
+            promptEnglish = "Move the queen on e4.",
             requiredPieceType = PieceType.QUEEN
         ),
         LearnPracticalTask(
             id = LearnPracticalTaskId.QUEEN_CAPTURE_D1_H5,
             partId = PART_6_ID,
             kind = LearnPracticalKind.FULL_BOARD_MOVE,
-            promptHindi = "रानी से कैप्चर करो।",
-            promptEnglish = "Capture with the queen.",
+            promptHindi = "d1 वाली रानी से कैप्चर करो।",
+            promptEnglish = "Capture with the queen on d1.",
             requiredPieceType = PieceType.QUEEN,
             requiresCapture = true
         )
@@ -1208,11 +1208,11 @@ object LearnContent {
     fun tabPlayLabel(): String = "Play"
     fun tabLearnLabel(): String = "Learn"
 
-    fun learnHeading(lang: AppLanguage): String = if (lang.isHindi) "सीखें" else "Learn"
+    fun learnHeading(lang: AppLanguage): String = "Learn"
 
-    fun chapterWord(lang: AppLanguage): String = if (lang.isHindi) "अध्याय" else "chapter"
+    fun chapterWord(lang: AppLanguage): String = "chapter"
 
-    fun sectionWord(lang: AppLanguage): String = if (lang.isHindi) "खंड" else "section"
+    fun sectionWord(lang: AppLanguage): String = "part"
 
     fun numberWord(count: Int, lang: AppLanguage): String {
         val english = arrayOf(
@@ -1232,13 +1232,8 @@ object LearnContent {
 
     fun sectionRowSpokenLabel(section: LearnSection, lang: AppLanguage): String {
         val count = section.partIds.size
-        val countText = if (lang.isHindi) {
-            "${numberWord(count, lang)} ${chapterWord(lang)}"
-        } else {
-            val noun = if (count == 1) "chapter" else "chapters"
-            "${numberWord(count, lang)} $noun"
-        }
-        return "${section.titleEnglish}, ${sectionWord(lang)}, $countText"
+        val noun = if (count == 1) "chapter" else "chapters"
+        return "${section.titleEnglish}, ${sectionWord(lang)}, ${numberWord(count, AppLanguage.ENGLISH_US)} $noun"
     }
 
     fun backLabel(lang: AppLanguage): String = if (lang.isHindi) "वापस" else "Back"

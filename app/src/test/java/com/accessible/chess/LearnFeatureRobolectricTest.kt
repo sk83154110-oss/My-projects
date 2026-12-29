@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,7 +39,7 @@ class LearnFeatureRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `learn tab shows exactly Chess and the Board chapter and The Pieces section in order with Hindi TalkBack labels`() {
+    fun `learn tab shows English heading, bottom label, chapter and part labels, and list semantics in Hindi mode`() {
         var openedPartId: String? = null
         var openedSectionId: String? = null
         composeRule.setContent {
@@ -52,7 +53,18 @@ class LearnFeatureRobolectricTest {
         }
         composeRule.waitForIdle()
 
+        assertEquals("Learn", LearnContent.learnHeading(AppLanguage.HINDI))
+        assertEquals("Learn", LearnContent.learnHeading(AppLanguage.ENGLISH_US))
+        assertEquals("Learn", LearnContent.tabLearnLabel())
         assertEquals(2, LearnContent.tabEntries.size)
+
+        // Both heading and bottom tab always read "Learn" even in Hindi mode.
+        val learnNodes = composeRule.onAllNodesWithText("Learn", useUnmergedTree = true)
+            .fetchSemanticsNodes()
+        assertEquals("Expected heading and bottom nav label to both read Learn", 2, learnNodes.size)
+        composeRule.onNodeWithText("सीखें", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_tab_learn").assertIsDisplayed()
+
         val bChapter = composeRule.onNodeWithTag("learn_part_1").getUnclippedBoundsInRoot()
         val bSection = composeRule.onNodeWithTag("learn_section_1").getUnclippedBoundsInRoot()
         assertTrue("Chapter row must sit above section row", bChapter.top < bSection.top)
@@ -66,16 +78,35 @@ class LearnFeatureRobolectricTest {
         composeRule.onNodeWithText("Part 1: Chess and the Board", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("The Pieces", useUnmergedTree = true).assertExists()
 
-        // Exact single TalkBack announcement with Hindi kind words and number as a word.
+        // Exact single TalkBack announcement with English kind words and English number words.
         val chapterNode = composeRule.onNodeWithTag("learn_part_1")
-        chapterNode.assertContentDescriptionEquals("Part 1: Chess and the Board, अध्याय")
-        assertEquals(Role.Button, chapterNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
-        assertEquals(1f, chapterNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
+        chapterNode.assertContentDescriptionEquals("Part 1: Chess and the Board, chapter")
+        val chapterSemantics = chapterNode.fetchSemanticsNode()
+        assertEquals(Role.Button, chapterSemantics.config.getOrNull(SemanticsProperties.Role))
+        assertEquals(1f, chapterSemantics.config.getOrNull(SemanticsProperties.TraversalIndex))
+        val chapterItemInfo = chapterSemantics.config.getOrNull(SemanticsProperties.CollectionItemInfo)
+        assertNotNull("Chapter row must declare CollectionItemInfo", chapterItemInfo)
+        assertEquals(0, chapterItemInfo!!.rowIndex)
+        assertEquals(1, chapterItemInfo.rowSpan)
+        assertEquals(0, chapterItemInfo.columnIndex)
+        assertEquals(1, chapterItemInfo.columnSpan)
 
         val sectionNode = composeRule.onNodeWithTag("learn_section_1")
-        sectionNode.assertContentDescriptionEquals("The Pieces, खंड, पाँच अध्याय")
-        assertEquals(Role.Button, sectionNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
-        assertEquals(2f, sectionNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
+        sectionNode.assertContentDescriptionEquals("The Pieces, part, five chapters")
+        val sectionSemantics = sectionNode.fetchSemanticsNode()
+        assertEquals(Role.Button, sectionSemantics.config.getOrNull(SemanticsProperties.Role))
+        assertEquals(2f, sectionSemantics.config.getOrNull(SemanticsProperties.TraversalIndex))
+        val sectionItemInfo = sectionSemantics.config.getOrNull(SemanticsProperties.CollectionItemInfo)
+        assertNotNull("Section row must declare CollectionItemInfo", sectionItemInfo)
+        assertEquals(1, sectionItemInfo!!.rowIndex)
+        assertEquals(1, sectionItemInfo.rowSpan)
+        assertEquals(0, sectionItemInfo.columnIndex)
+        assertEquals(1, sectionItemInfo.columnSpan)
+
+        val listInfo = chapterSemantics.parent?.config?.getOrNull(SemanticsProperties.CollectionInfo)
+        assertNotNull("Learn tab list container must declare CollectionInfo", listInfo)
+        assertEquals(2, listInfo!!.rowCount)
+        assertEquals(1, listInfo.columnCount)
 
         chapterNode.performClick()
         assertEquals(LearnContent.PART_1_ID, openedPartId)
@@ -84,7 +115,7 @@ class LearnFeatureRobolectricTest {
     }
 
     @Test
-    fun `learn tab announces chapter and section labels in English with word count`() {
+    fun `learn tab announces chapter and part labels in English with singular and plural word counts`() {
         composeRule.setContent {
             LearnPartsScreen(
                 selectedLanguage = AppLanguage.ENGLISH_US,
@@ -99,7 +130,21 @@ class LearnFeatureRobolectricTest {
         composeRule.onNodeWithTag("learn_part_1")
             .assertContentDescriptionEquals("Part 1: Chess and the Board, chapter")
         composeRule.onNodeWithTag("learn_section_1")
-            .assertContentDescriptionEquals("The Pieces, section, five chapters")
+            .assertContentDescriptionEquals("The Pieces, part, five chapters")
+
+        val singleChapterSection = LearnSection(
+            id = "single",
+            titleEnglish = "Basics",
+            partIds = listOf(LearnContent.PART_1_ID)
+        )
+        assertEquals(
+            "Basics, part, one chapter",
+            LearnContent.sectionRowSpokenLabel(singleChapterSection, AppLanguage.HINDI)
+        )
+        assertEquals(
+            "Basics, part, one chapter",
+            LearnContent.sectionRowSpokenLabel(singleChapterSection, AppLanguage.ENGLISH_US)
+        )
     }
 
     @Test
@@ -150,15 +195,86 @@ class LearnFeatureRobolectricTest {
         }
         expected.forEachIndexed { idx, (num, englishTitle) ->
             val node = composeRule.onNodeWithTag("learn_part_$num")
-            node.assertContentDescriptionEquals("$englishTitle, अध्याय")
-            assertEquals(Role.Button, node.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
-            assertEquals((idx + 2).toFloat(), node.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
+            node.assertContentDescriptionEquals("$englishTitle, chapter")
+            val semantics = node.fetchSemanticsNode()
+            assertEquals(Role.Button, semantics.config.getOrNull(SemanticsProperties.Role))
+            assertEquals((idx + 2).toFloat(), semantics.config.getOrNull(SemanticsProperties.TraversalIndex))
+            val itemInfo = semantics.config.getOrNull(SemanticsProperties.CollectionItemInfo)
+            assertNotNull("Section row $num must declare CollectionItemInfo", itemInfo)
+            assertEquals(idx, itemInfo!!.rowIndex)
+            assertEquals(1, itemInfo.rowSpan)
+            assertEquals(0, itemInfo.columnIndex)
+            assertEquals(1, itemInfo.columnSpan)
         }
+
+        val sectionListInfo = composeRule.onNodeWithTag("learn_part_2")
+            .fetchSemanticsNode().parent?.config?.getOrNull(SemanticsProperties.CollectionInfo)
+        assertNotNull("Section list container must declare CollectionInfo", sectionListInfo)
+        assertEquals(5, sectionListInfo!!.rowCount)
+        assertEquals(1, sectionListInfo.columnCount)
 
         composeRule.onNodeWithTag("learn_part_5").performScrollTo().performClick()
         assertEquals(LearnContent.PART_5_ID, openedPartId)
         backNode.performScrollTo().performClick()
         assertTrue(backClicked)
+    }
+
+    @Test
+    fun `practical prompts name the piece square in English notation for chapters 2 to 6 and preserve unchanged tasks`() {
+        val allTasks = LearnContent.parts.flatMap { it.practicalPool }.associateBy { it.id }
+
+        val expectedUpdated = mapOf(
+            LearnPracticalTaskId.PAWN_CAPTURE to ("e4 वाले प्यादे से कैप्चर करो।" to "Capture with the pawn on e4."),
+            LearnPracticalTaskId.KNIGHT_ANY_MOVE_B1 to ("b1 वाले घोड़े को चलाओ।" to "Move the knight on b1."),
+            LearnPracticalTaskId.KNIGHT_CAPTURE_F3 to ("f3 वाले घोड़े से कैप्चर करो।" to "Capture with the knight on f3."),
+            LearnPracticalTaskId.KNIGHT_ANY_MOVE_G1 to ("g1 वाले घोड़े को चलाओ।" to "Move the knight on g1."),
+            LearnPracticalTaskId.KNIGHT_CAPTURE_D4 to ("d4 वाले घोड़े से कैप्चर करो।" to "Capture with the knight on d4."),
+            LearnPracticalTaskId.ROOK_ANY_MOVE_A1 to ("a1 वाले हाथी को चलाओ।" to "Move the rook on a1."),
+            LearnPracticalTaskId.ROOK_CAPTURE_A1_A5 to ("a1 वाले हाथी से कैप्चर करो।" to "Capture with the rook on a1."),
+            LearnPracticalTaskId.ROOK_ANY_MOVE_H1 to ("h1 वाले हाथी को चलाओ।" to "Move the rook on h1."),
+            LearnPracticalTaskId.ROOK_CAPTURE_H1_D1 to ("h1 वाले हाथी से कैप्चर करो।" to "Capture with the rook on h1."),
+            LearnPracticalTaskId.BISHOP_MOVE_C1 to ("c1 वाले ऊँट को चलाओ।" to "Move the bishop on c1."),
+            LearnPracticalTaskId.BISHOP_CAPTURE_C1_F4 to ("c1 वाले ऊँट से कैप्चर करो।" to "Capture with the bishop on c1."),
+            LearnPracticalTaskId.BISHOP_MOVE_F1 to ("f1 वाले ऊँट को चलाओ।" to "Move the bishop on f1."),
+            LearnPracticalTaskId.BISHOP_CAPTURE_F1_C4 to ("f1 वाले ऊँट से कैप्चर करो।" to "Capture with the bishop on f1."),
+            LearnPracticalTaskId.QUEEN_MOVE_D1 to ("d1 वाली रानी को चलाओ।" to "Move the queen on d1."),
+            LearnPracticalTaskId.QUEEN_CAPTURE_D1_D6 to ("d1 वाली रानी से कैप्चर करो।" to "Capture with the queen on d1."),
+            LearnPracticalTaskId.QUEEN_MOVE_E4 to ("e4 वाली रानी को चलाओ।" to "Move the queen on e4."),
+            LearnPracticalTaskId.QUEEN_CAPTURE_D1_H5 to ("d1 वाली रानी से कैप्चर करो।" to "Capture with the queen on d1.")
+        )
+        assertEquals(17, expectedUpdated.size)
+        expectedUpdated.forEach { (id, prompts) ->
+            val task = requireNotNull(allTasks[id]) { "Missing task $id" }
+            assertEquals("$id Hindi prompt", prompts.first, task.promptHindi)
+            assertEquals("$id English prompt", prompts.second, task.promptEnglish)
+        }
+
+        // Verify unchanged pawn prompts.
+        assertEquals(
+            "कोई भी प्यादा एक खाना आगे बढ़ाओ।",
+            allTasks[LearnPracticalTaskId.PAWN_ANY_ONE_STEP]?.promptHindi
+        )
+        assertEquals(
+            "Move any pawn one square forward.",
+            allTasks[LearnPracticalTaskId.PAWN_ANY_ONE_STEP]?.promptEnglish
+        )
+        assertEquals(
+            "कोई भी प्यादा दो खाने आगे बढ़ाओ।",
+            allTasks[LearnPracticalTaskId.PAWN_TWO_SQUARE_FIRST_MOVE]?.promptHindi
+        )
+        assertEquals(
+            "Move any pawn two squares forward.",
+            allTasks[LearnPracticalTaskId.PAWN_TWO_SQUARE_FIRST_MOVE]?.promptEnglish
+        )
+        assertEquals(
+            "h7 वाले प्यादे को h8 पर ले आकर ऊँट, हाथी, रानी या घोड़ा में से किसी एक में बदलिए।",
+            allTasks[LearnPracticalTaskId.PAWN_PROMOTION]?.promptHindi
+        )
+        assertEquals(
+            "Take the pawn on h7 to h8 and change it into a bishop, rook, queen or knight.",
+            allTasks[LearnPracticalTaskId.PAWN_PROMOTION]?.promptEnglish
+        )
+        assertEquals(4, LearnContent.part1Practicals.size)
     }
 
     @Test
