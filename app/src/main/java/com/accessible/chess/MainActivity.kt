@@ -730,6 +730,8 @@ class MainActivity : ComponentActivity() {
                     onSpeakMove = viewModel::onVoiceMovePressed,
                     onSelectPlayTab = viewModel::openPlayTab,
                     onSelectLearnTab = viewModel::openLearnTab,
+                    onOpenLearnSection = viewModel::openLearnSection,
+                    onBackFromLearnSection = viewModel::backFromLearnSection,
                     onOpenLearnLesson = viewModel::openLearnLesson,
                     onBackFromLearnLesson = viewModel::backFromLearnLesson,
                     onListenLearnLesson = viewModel::listenLearnLesson,

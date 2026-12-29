@@ -1,6 +1,5 @@
-What's new in 1.36
-Practice attempts now always run all multiple choice questions first in random order and then all practical tasks in random order with variable counts from two to four
-Fixed practical boards and added capture tasks for pawns, knights, rooks, bishops, and queens plus the h7 to h8 pawn promotion task with all four choices
-Added Question announcement and Options announcement toggles in Announcement settings to control whether practice questions, practical prompts, and answer options are spoken
-Added Chapter 5 The Bishop in Hindi and English with Listen, Practice, and bishop move and capture practical boards
-Added Chapter 6 The Queen in Hindi and English with Listen, Practice, and queen move and capture practical boards
+What's new in 1.37
+Learn tab now groups the five piece chapters inside a new The Pieces section while keeping Chess and the Board at the top
+Added a section screen with a Back button and the bottom navigation bar to browse The Pawn, The Knight, The Rook, The Bishop, and The Queen
+Section and chapter names are now always shown and spoken in English regardless of the app language
+TalkBack now announces each row with its kind and speaks the section chapter count as a word

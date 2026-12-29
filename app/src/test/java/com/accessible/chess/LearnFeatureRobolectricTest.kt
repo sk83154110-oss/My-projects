@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -37,39 +38,149 @@ class LearnFeatureRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `parts list shows all six chapters in order`() {
+    fun `learn tab shows exactly Chess and the Board chapter and The Pieces section in order with Hindi TalkBack labels`() {
         var openedPartId: String? = null
+        var openedSectionId: String? = null
         composeRule.setContent {
             LearnPartsScreen(
                 selectedLanguage = AppLanguage.HINDI,
                 onOpenPart = { openedPartId = it },
+                onOpenSection = { openedSectionId = it },
                 onSelectPlay = {},
                 onSelectLearn = {}
             )
         }
         composeRule.waitForIdle()
 
-        val bounds = (1..6).map { i ->
-            composeRule.onNodeWithTag("learn_part_$i").getUnclippedBoundsInRoot()
-        }
-        for (i in 0 until bounds.lastIndex) {
-            assertTrue(
-                "Part ${i + 1} (${bounds[i].top}) should sit above Part ${i + 2} (${bounds[i + 1].top})",
-                bounds[i].top < bounds[i + 1].top
-            )
+        assertEquals(2, LearnContent.tabEntries.size)
+        val bChapter = composeRule.onNodeWithTag("learn_part_1").getUnclippedBoundsInRoot()
+        val bSection = composeRule.onNodeWithTag("learn_section_1").getUnclippedBoundsInRoot()
+        assertTrue("Chapter row must sit above section row", bChapter.top < bSection.top)
+
+        // Chapters 2..6 must not appear on the top-level Learn tab.
+        for (i in 2..6) {
+            composeRule.onNodeWithTag("learn_part_$i").assertDoesNotExist()
         }
 
-        composeRule.onNodeWithText("भाग 1: शतरंज और बोर्ड").assertExists()
-        composeRule.onNodeWithText("भाग 2: प्यादा").assertExists()
-        composeRule.onNodeWithText("भाग 3: घोड़ा").assertExists()
-        composeRule.onNodeWithText("भाग 4: हाथी").assertExists()
-        composeRule.onNodeWithText("भाग 5: ऊँट").assertExists()
-        composeRule.onNodeWithText("भाग 6: रानी").assertExists()
+        // Fixed English visible labels even when app language is Hindi.
+        composeRule.onNodeWithText("Part 1: Chess and the Board", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("The Pieces", useUnmergedTree = true).assertExists()
+
+        // Exact single TalkBack announcement with Hindi kind words and number as a word.
+        val chapterNode = composeRule.onNodeWithTag("learn_part_1")
+        chapterNode.assertContentDescriptionEquals("Part 1: Chess and the Board, अध्याय")
+        assertEquals(Role.Button, chapterNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+        assertEquals(1f, chapterNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
+
+        val sectionNode = composeRule.onNodeWithTag("learn_section_1")
+        sectionNode.assertContentDescriptionEquals("The Pieces, खंड, पाँच अध्याय")
+        assertEquals(Role.Button, sectionNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+        assertEquals(2f, sectionNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
+
+        chapterNode.performClick()
+        assertEquals(LearnContent.PART_1_ID, openedPartId)
+        sectionNode.performClick()
+        assertEquals(LearnContent.SECTION_THE_PIECES_ID, openedSectionId)
+    }
+
+    @Test
+    fun `learn tab announces chapter and section labels in English with word count`() {
+        composeRule.setContent {
+            LearnPartsScreen(
+                selectedLanguage = AppLanguage.ENGLISH_US,
+                onOpenPart = {},
+                onOpenSection = {},
+                onSelectPlay = {},
+                onSelectLearn = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("learn_part_1")
+            .assertContentDescriptionEquals("Part 1: Chess and the Board, chapter")
+        composeRule.onNodeWithTag("learn_section_1")
+            .assertContentDescriptionEquals("The Pieces, section, five chapters")
+    }
+
+    @Test
+    fun `section screen lists all five piece chapters in order with English names, heading, back button, and bottom nav`() {
+        var openedPartId: String? = null
+        var backClicked = false
+        composeRule.setContent {
+            LearnSectionScreen(
+                selectedLanguage = AppLanguage.HINDI,
+                sectionId = LearnContent.SECTION_THE_PIECES_ID,
+                onOpenPart = { openedPartId = it },
+                onBack = { backClicked = true },
+                onSelectPlay = {},
+                onSelectLearn = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        val headingNode = composeRule.onNodeWithTag("learn_section_heading")
+        headingNode.assertExists()
+        assertNotNull(headingNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Heading))
+        assertEquals(1f, headingNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
+        composeRule.onNodeWithText("The Pieces").assertExists()
+
+        val backNode = composeRule.onNodeWithTag("learn_section_back")
+        backNode.assertExists()
+        assertEquals(0f, backNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
+
+        // Bottom navigation bar remains visible and working.
+        composeRule.onNodeWithTag("nav_tab_play").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_learn").assertIsDisplayed()
+
+        // Part 1 is not inside the section.
+        composeRule.onNodeWithTag("learn_part_1").assertDoesNotExist()
+
+        val expected = listOf(
+            2 to "Part 2: The Pawn",
+            3 to "Part 3: The Knight",
+            4 to "Part 4: The Rook",
+            5 to "Part 5: The Bishop",
+            6 to "Part 6: The Queen"
+        )
+        val bounds = expected.map { (num, _) ->
+            composeRule.onNodeWithTag("learn_part_$num").getUnclippedBoundsInRoot()
+        }
+        for (i in 0 until bounds.lastIndex) {
+            assertTrue("Part ${i + 2} must sit above Part ${i + 3}", bounds[i].top < bounds[i + 1].top)
+        }
+        expected.forEachIndexed { idx, (num, englishTitle) ->
+            val node = composeRule.onNodeWithTag("learn_part_$num")
+            node.assertContentDescriptionEquals("$englishTitle, अध्याय")
+            assertEquals(Role.Button, node.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
+            assertEquals((idx + 2).toFloat(), node.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
+        }
 
         composeRule.onNodeWithTag("learn_part_5").performScrollTo().performClick()
         assertEquals(LearnContent.PART_5_ID, openedPartId)
-        composeRule.onNodeWithTag("learn_part_6").performScrollTo().performClick()
-        assertEquals(LearnContent.PART_6_ID, openedPartId)
+        backNode.performScrollTo().performClick()
+        assertTrue(backClicked)
+    }
+
+    @Test
+    fun `viewModel opens section and returns to Learn tab on back`() = runTest {
+        val vm = ChessViewModel(computeDispatcher = UnconfinedTestDispatcher(testScheduler))
+        vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
+
+        vm.openLearnTab()
+        assertEquals(AppScreen.LearnParts, vm.uiState.value.screen)
+
+        vm.openLearnSection(LearnContent.SECTION_THE_PIECES_ID)
+        assertEquals(AppScreen.LearnSection, vm.uiState.value.screen)
+        assertEquals(LearnContent.SECTION_THE_PIECES_ID, vm.uiState.value.activeLearnSectionId)
+
+        vm.backFromLearnSection()
+        assertEquals(AppScreen.LearnParts, vm.uiState.value.screen)
+
+        // Spoken lesson title stays English while lesson paragraphs stay Hindi.
+        vm.openLearnLesson(LearnContent.PART_5_ID)
+        val speechParts = LearnContent.partById(LearnContent.PART_5_ID).speechParts(AppLanguage.HINDI)
+        assertEquals("Part 5: The Bishop", speechParts.first())
+        assertEquals(LearnContent.part5ParagraphsHindi, speechParts.drop(1))
     }
 
     @Test
@@ -84,7 +195,8 @@ class LearnFeatureRobolectricTest {
             )
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("भाग 5: ऊँट").assertExists()
+        // Chapter heading is always English even when app language is Hindi.
+        composeRule.onNodeWithText("Part 5: The Bishop").assertExists()
         val expectedPart5Hi = listOf(
             "ऊँट तिरछे चलता है।",
             "वह जितने खाने चाहे चल सकता है, एक से सात तक।",

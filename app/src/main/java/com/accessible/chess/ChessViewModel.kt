@@ -39,6 +39,7 @@ sealed interface AppScreen {
     data class SoundPicker(val event: SoundEvent) : AppScreen
     data object Board : AppScreen
     data object LearnParts : AppScreen
+    data object LearnSection : AppScreen
     data object LearnLesson : AppScreen
     data object LearnPracticeQuiz : AppScreen
     data object LearnPracticeBoard : AppScreen
@@ -256,6 +257,7 @@ data class ChessUiState(
     val learnBoardTappedSquare: Square? = null,
     val learnBoardPracticeComplete: Boolean = false,
     val activeLearnPartId: String = LearnContent.PART_1_ID,
+    val activeLearnSectionId: String = LearnContent.SECTION_THE_PIECES_ID,
     val learnQuizQuestions: List<LearnShuffledQuestion> = emptyList(),
     val learnPracticeItems: List<LearnPracticeItem> = emptyList(),
     val learnPracticeIndex: Int = 0,
@@ -1649,6 +1651,36 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openLearnSection(sectionId: String = LearnContent.SECTION_THE_PIECES_ID) {
+        val resolvedSection = LearnContent.sectionById(sectionId)
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.LearnSection,
+                activeLearnSectionId = resolvedSection.id,
+                learnPracticeItems = emptyList(),
+                learnPracticeIndex = 0,
+                learnQuizQuestions = emptyList(),
+                learnQuizIndex = 0,
+                learnQuizFeedback = "",
+                learnBoardTask = null,
+                learnBoardState = ChessEngine.initialState(),
+                learnBoardSelectedSquare = null,
+                learnBoardMoveHistory = emptyList(),
+                learnBoardFeedback = "",
+                learnBoardTappedSquare = null,
+                learnBoardPracticeComplete = false,
+                learnPendingPromotion = null
+            )
+        }
+    }
+
+    fun backFromLearnSection() {
+        _audioEvents.tryEmit(AudioFeedbackEvent(speech = "", stopOnly = true))
+        _uiState.update {
+            it.copy(screen = AppScreen.LearnParts)
+        }
+    }
+
     fun openLearnLesson(partId: String = LearnContent.PART_1_ID) {
         val resolvedPart = LearnContent.partById(partId)
         _uiState.update {
@@ -2222,6 +2254,7 @@ class ChessViewModel @JvmOverloads constructor(
 
     private fun isLearnScreen(screen: AppScreen): Boolean = when (screen) {
         AppScreen.LearnParts,
+        AppScreen.LearnSection,
         AppScreen.LearnLesson,
         AppScreen.LearnPracticeQuiz,
         AppScreen.LearnPracticeBoard -> true

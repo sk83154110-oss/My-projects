@@ -29,9 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Button
@@ -148,6 +150,7 @@ internal fun AccessibleBottomNavBar(
 internal fun LearnPartsScreen(
     selectedLanguage: AppLanguage,
     onOpenPart: (String) -> Unit,
+    onOpenSection: (String) -> Unit = {},
     onSelectPlay: () -> Unit,
     onSelectLearn: () -> Unit
 ) {
@@ -187,43 +190,161 @@ internal fun LearnPartsScreen(
                     }
             )
 
-            LearnContent.parts.forEachIndexed { index, part ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 560.dp)
-                        .heightIn(min = 68.dp)
-                        .testTag("learn_part_${index + 1}")
-                        .clickable(role = Role.Button, onClick = { onOpenPart(part.id) })
-                        .semantics(mergeDescendants = true) {
-                            traversalIndex = (index + 1).toFloat()
-                        },
-                    shape = RoundedCornerShape(16.dp),
-                    color = HighContrastPalette.Surface,
-                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.School,
-                            contentDescription = null,
-                            tint = HighContrastPalette.AccentCyan,
-                            modifier = Modifier.size(28.dp)
+            var sectionCounter = 0
+            LearnContent.tabEntries.forEachIndexed { index, entry ->
+                when (entry) {
+                    is LearnTabEntry.Chapter -> {
+                        val part = entry.part
+                        LearnListRowCard(
+                            title = part.titleEnglish,
+                            spokenLabel = LearnContent.chapterRowSpokenLabel(part, selectedLanguage),
+                            testTag = "learn_${part.id}",
+                            traversalOrder = (index + 1).toFloat(),
+                            isSection = false,
+                            onClick = { onOpenPart(part.id) }
                         )
-                        Text(
-                            text = part.title(selectedLanguage),
-                            color = HighContrastPalette.TextPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
+                    }
+                    is LearnTabEntry.Section -> {
+                        sectionCounter++
+                        val section = entry.section
+                        LearnListRowCard(
+                            title = section.titleEnglish,
+                            spokenLabel = LearnContent.sectionRowSpokenLabel(section, selectedLanguage),
+                            testTag = "learn_section_$sectionCounter",
+                            traversalOrder = (index + 1).toFloat(),
+                            isSection = true,
+                            onClick = { onOpenSection(section.id) }
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LearnSectionScreen(
+    selectedLanguage: AppLanguage,
+    sectionId: String = LearnContent.SECTION_THE_PIECES_ID,
+    onOpenPart: (String) -> Unit,
+    onBack: () -> Unit,
+    onSelectPlay: () -> Unit,
+    onSelectLearn: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val section = remember(sectionId) { LearnContent.sectionById(sectionId) }
+    val parts = remember(section) { section.parts() }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = {
+            AccessibleBottomNavBar(
+                selectedTabIsLearn = true,
+                onSelectPlay = onSelectPlay,
+                onSelectLearn = onSelectLearn
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .testTag("learn_section_list")
+                .semantics { isTraversalGroup = true },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            LearnTopBackRow(
+                label = LearnContent.backLabel(selectedLanguage),
+                testTag = "learn_section_back",
+                onBack = onBack
+            )
+
+            Text(
+                text = section.titleEnglish,
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .testTag("learn_section_heading")
+                    .semantics {
+                        heading()
+                        traversalIndex = 1f
+                    }
+            )
+
+            parts.forEachIndexed { index, part ->
+                LearnListRowCard(
+                    title = part.titleEnglish,
+                    spokenLabel = LearnContent.chapterRowSpokenLabel(part, selectedLanguage),
+                    testTag = "learn_${part.id}",
+                    traversalOrder = (index + 2).toFloat(),
+                    isSection = false,
+                    onClick = { onOpenPart(part.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LearnListRowCard(
+    title: String,
+    spokenLabel: String,
+    testTag: String,
+    traversalOrder: Float,
+    isSection: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 560.dp)
+            .heightIn(min = 68.dp)
+            .testTag(testTag)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = spokenLabel
+                traversalIndex = traversalOrder
+            },
+        shape = RoundedCornerShape(16.dp),
+        color = HighContrastPalette.Surface,
+        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .clearAndSetSemantics {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = if (isSection) Icons.Rounded.MenuBook else Icons.Rounded.School,
+                contentDescription = null,
+                tint = HighContrastPalette.AccentCyan,
+                modifier = Modifier.size(28.dp)
+            )
+            Text(
+                text = title,
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            if (isSection) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = HighContrastPalette.AccentCyan,
+                    modifier = Modifier.size(28.dp)
+                )
             }
         }
     }
@@ -265,7 +386,7 @@ internal fun LearnLessonScreen(
             )
 
             Text(
-                text = part.title(selectedLanguage),
+                text = part.titleEnglish,
                 color = HighContrastPalette.AccentGold,
                 fontSize = 26.sp,
                 lineHeight = 32.sp,

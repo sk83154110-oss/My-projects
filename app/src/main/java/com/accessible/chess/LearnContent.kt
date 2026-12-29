@@ -242,7 +242,22 @@ data class LearnPart(
         if (lang.isHindi) paragraphsHindi else paragraphsEnglish
 
     fun speechParts(lang: AppLanguage): List<String> =
-        listOf(title(lang)) + paragraphs(lang)
+        listOf(titleEnglish) + paragraphs(lang)
+}
+
+/** A section grouping multiple Learn chapters under a fixed English title. */
+data class LearnSection(
+    val id: String,
+    val titleEnglish: String,
+    val partIds: List<String>
+) {
+    fun parts(): List<LearnPart> = partIds.map { LearnContent.partById(it) }
+}
+
+/** One top-level row displayed on the Learn tab (either a standalone chapter or a section). */
+sealed interface LearnTabEntry {
+    data class Chapter(val part: LearnPart) : LearnTabEntry
+    data class Section(val section: LearnSection) : LearnTabEntry
 }
 
 /** A single multiple-choice question in a chapter's question pool (always 4 options). */
@@ -1076,10 +1091,29 @@ object LearnContent {
         practiceQuestionCount = 4
     )
 
+    const val SECTION_THE_PIECES_ID = "the_pieces"
+
     val parts: List<LearnPart> = listOf(part1, part2, part3, part4, part5, part6)
+
+    val sectionThePieces = LearnSection(
+        id = SECTION_THE_PIECES_ID,
+        titleEnglish = "The Pieces",
+        partIds = listOf(PART_2_ID, PART_3_ID, PART_4_ID, PART_5_ID, PART_6_ID)
+    )
+
+    val sections: List<LearnSection> = listOf(sectionThePieces)
+
+    /** Ordered top-level entries driving the Learn tab list. */
+    val tabEntries: List<LearnTabEntry> = listOf(
+        LearnTabEntry.Chapter(part1),
+        LearnTabEntry.Section(sectionThePieces)
+    )
 
     fun partById(partId: String): LearnPart =
         parts.firstOrNull { it.id == partId } ?: part1
+
+    fun sectionById(sectionId: String): LearnSection =
+        sections.firstOrNull { it.id == sectionId } ?: sectionThePieces
 
     /**
      * Draws unique questions at random from [part]'s pool and shuffles the four answer options
@@ -1175,6 +1209,37 @@ object LearnContent {
     fun tabLearnLabel(): String = "Learn"
 
     fun learnHeading(lang: AppLanguage): String = if (lang.isHindi) "सीखें" else "Learn"
+
+    fun chapterWord(lang: AppLanguage): String = if (lang.isHindi) "अध्याय" else "chapter"
+
+    fun sectionWord(lang: AppLanguage): String = if (lang.isHindi) "खंड" else "section"
+
+    fun numberWord(count: Int, lang: AppLanguage): String {
+        val english = arrayOf(
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+            "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"
+        )
+        val hindi = arrayOf(
+            "शून्य", "एक", "दो", "तीन", "चार", "पाँच", "छह", "सात", "आठ", "नौ", "दस",
+            "ग्यारह", "बारह", "तेरह", "चौदह", "पंद्रह", "सोलह", "सत्रह", "अठारह", "उन्नीस", "बीस"
+        )
+        val table = if (lang.isHindi) hindi else english
+        return if (count in table.indices) table[count] else count.toString()
+    }
+
+    fun chapterRowSpokenLabel(part: LearnPart, lang: AppLanguage): String =
+        "${part.titleEnglish}, ${chapterWord(lang)}"
+
+    fun sectionRowSpokenLabel(section: LearnSection, lang: AppLanguage): String {
+        val count = section.partIds.size
+        val countText = if (lang.isHindi) {
+            "${numberWord(count, lang)} ${chapterWord(lang)}"
+        } else {
+            val noun = if (count == 1) "chapter" else "chapters"
+            "${numberWord(count, lang)} $noun"
+        }
+        return "${section.titleEnglish}, ${sectionWord(lang)}, $countText"
+    }
 
     fun backLabel(lang: AppLanguage): String = if (lang.isHindi) "वापस" else "Back"
 

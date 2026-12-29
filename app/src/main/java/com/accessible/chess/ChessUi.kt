@@ -276,6 +276,8 @@ fun AccessibleChessApp(
     onSpeakMove: () -> Unit = {},
     onSelectPlayTab: () -> Unit = {},
     onSelectLearnTab: () -> Unit = {},
+    onOpenLearnSection: (String) -> Unit = {},
+    onBackFromLearnSection: () -> Unit = {},
     onOpenLearnLesson: (String) -> Unit = {},
     onBackFromLearnLesson: () -> Unit = {},
     onListenLearnLesson: () -> Unit = {},
@@ -505,6 +507,15 @@ fun AccessibleChessApp(
         AppScreen.LearnParts -> LearnPartsScreen(
             selectedLanguage = uiState.selectedLanguage,
             onOpenPart = onOpenLearnLesson,
+            onOpenSection = onOpenLearnSection,
+            onSelectPlay = onSelectPlayTab,
+            onSelectLearn = onSelectLearnTab
+        )
+        AppScreen.LearnSection -> LearnSectionScreen(
+            selectedLanguage = uiState.selectedLanguage,
+            sectionId = uiState.activeLearnSectionId,
+            onOpenPart = onOpenLearnLesson,
+            onBack = onBackFromLearnSection,
             onSelectPlay = onSelectPlayTab,
             onSelectLearn = onSelectLearnTab
         )
