@@ -6,6 +6,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -39,16 +41,16 @@ class LearnFeatureRobolectricTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `learn tab shows English heading, bottom label, chapter and part labels, and list semantics in Hindi mode`() {
-        var openedPartId: String? = null
+    fun `learn tab shows single The Basics section holding all six chapters with English labels and list semantics in Hindi mode`() {
         var openedSectionId: String? = null
         composeRule.setContent {
             LearnPartsScreen(
                 selectedLanguage = AppLanguage.HINDI,
-                onOpenPart = { openedPartId = it },
+                onOpenPart = {},
                 onOpenSection = { openedSectionId = it },
                 onSelectPlay = {},
-                onSelectLearn = {}
+                onSelectLearn = {},
+                onSelectSettings = {}
             )
         }
         composeRule.waitForIdle()
@@ -56,109 +58,98 @@ class LearnFeatureRobolectricTest {
         assertEquals("Learn", LearnContent.learnHeading(AppLanguage.HINDI))
         assertEquals("Learn", LearnContent.learnHeading(AppLanguage.ENGLISH_US))
         assertEquals("Learn", LearnContent.tabLearnLabel())
-        assertEquals(2, LearnContent.tabEntries.size)
+        assertEquals("Settings", LearnContent.tabSettingsLabel())
+        assertEquals(1, LearnContent.tabEntries.size)
+        assertEquals(listOf(LearnContent.sectionTheBasics), LearnContent.sections)
+        assertEquals(
+            listOf("part_1", "part_2", "part_3", "part_4", "part_5", "part_6"),
+            LearnContent.sectionTheBasics.partIds
+        )
 
         // Both heading and bottom tab always read "Learn" even in Hindi mode.
         val learnNodes = composeRule.onAllNodesWithText("Learn", useUnmergedTree = true)
             .fetchSemanticsNodes()
         assertEquals("Expected heading and bottom nav label to both read Learn", 2, learnNodes.size)
         composeRule.onNodeWithText("सीखें", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithTag("nav_tab_learn").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_play").assertIsDisplayed().assertIsNotSelected()
+        composeRule.onNodeWithTag("nav_tab_learn").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithTag("nav_tab_settings").assertIsDisplayed().assertIsNotSelected()
 
-        val bChapter = composeRule.onNodeWithTag("learn_part_1").getUnclippedBoundsInRoot()
-        val bSection = composeRule.onNodeWithTag("learn_section_1").getUnclippedBoundsInRoot()
-        assertTrue("Chapter row must sit above section row", bChapter.top < bSection.top)
-
-        // Chapters 2..6 must not appear on the top-level Learn tab.
-        for (i in 2..6) {
+        // No loose chapters appear on the top-level Learn tab.
+        for (i in 1..6) {
             composeRule.onNodeWithTag("learn_part_$i").assertDoesNotExist()
         }
 
-        // Fixed English visible labels even when app language is Hindi.
-        composeRule.onNodeWithText("Part 1: Chess and the Board", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("The Pieces", useUnmergedTree = true).assertExists()
+        // Fixed English visible title even when app language is Hindi.
+        composeRule.onNodeWithText("The Basics", useUnmergedTree = true).assertExists()
 
-        // Exact single TalkBack announcement with English kind words and English number words.
-        val chapterNode = composeRule.onNodeWithTag("learn_part_1")
-        chapterNode.assertContentDescriptionEquals("Part 1: Chess and the Board, chapter")
-        val chapterSemantics = chapterNode.fetchSemanticsNode()
-        assertEquals(Role.Button, chapterSemantics.config.getOrNull(SemanticsProperties.Role))
-        assertEquals(1f, chapterSemantics.config.getOrNull(SemanticsProperties.TraversalIndex))
-        val chapterItemInfo = chapterSemantics.config.getOrNull(SemanticsProperties.CollectionItemInfo)
-        assertNotNull("Chapter row must declare CollectionItemInfo", chapterItemInfo)
-        assertEquals(0, chapterItemInfo!!.rowIndex)
-        assertEquals(1, chapterItemInfo.rowSpan)
-        assertEquals(0, chapterItemInfo.columnIndex)
-        assertEquals(1, chapterItemInfo.columnSpan)
-
+        // Exact single TalkBack announcement with English kind word and English count word.
         val sectionNode = composeRule.onNodeWithTag("learn_section_1")
-        sectionNode.assertContentDescriptionEquals("The Pieces, part, five chapters")
+        sectionNode.assertContentDescriptionEquals("The Basics, part, six chapters")
         val sectionSemantics = sectionNode.fetchSemanticsNode()
         assertEquals(Role.Button, sectionSemantics.config.getOrNull(SemanticsProperties.Role))
-        assertEquals(2f, sectionSemantics.config.getOrNull(SemanticsProperties.TraversalIndex))
+        assertEquals(1f, sectionSemantics.config.getOrNull(SemanticsProperties.TraversalIndex))
         val sectionItemInfo = sectionSemantics.config.getOrNull(SemanticsProperties.CollectionItemInfo)
         assertNotNull("Section row must declare CollectionItemInfo", sectionItemInfo)
-        assertEquals(1, sectionItemInfo!!.rowIndex)
+        assertEquals(0, sectionItemInfo!!.rowIndex)
         assertEquals(1, sectionItemInfo.rowSpan)
         assertEquals(0, sectionItemInfo.columnIndex)
         assertEquals(1, sectionItemInfo.columnSpan)
 
-        val listInfo = chapterSemantics.parent?.config?.getOrNull(SemanticsProperties.CollectionInfo)
+        val listInfo = sectionSemantics.parent?.config?.getOrNull(SemanticsProperties.CollectionInfo)
         assertNotNull("Learn tab list container must declare CollectionInfo", listInfo)
-        assertEquals(2, listInfo!!.rowCount)
+        assertEquals(1, listInfo!!.rowCount)
         assertEquals(1, listInfo.columnCount)
 
-        chapterNode.performClick()
-        assertEquals(LearnContent.PART_1_ID, openedPartId)
         sectionNode.performClick()
-        assertEquals(LearnContent.SECTION_THE_PIECES_ID, openedSectionId)
+        assertEquals(LearnContent.SECTION_THE_BASICS_ID, openedSectionId)
     }
 
     @Test
-    fun `learn tab announces chapter and part labels in English with singular and plural word counts`() {
+    fun `learn tab announces The Basics label in English with singular and plural word counts`() {
         composeRule.setContent {
             LearnPartsScreen(
                 selectedLanguage = AppLanguage.ENGLISH_US,
                 onOpenPart = {},
                 onOpenSection = {},
                 onSelectPlay = {},
-                onSelectLearn = {}
+                onSelectLearn = {},
+                onSelectSettings = {}
             )
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("learn_part_1")
-            .assertContentDescriptionEquals("Part 1: Chess and the Board, chapter")
         composeRule.onNodeWithTag("learn_section_1")
-            .assertContentDescriptionEquals("The Pieces, part, five chapters")
+            .assertContentDescriptionEquals("The Basics, part, six chapters")
 
         val singleChapterSection = LearnSection(
             id = "single",
-            titleEnglish = "Basics",
+            titleEnglish = "Special Moves and Rules",
             partIds = listOf(LearnContent.PART_1_ID)
         )
         assertEquals(
-            "Basics, part, one chapter",
+            "Special Moves and Rules, part, one chapter",
             LearnContent.sectionRowSpokenLabel(singleChapterSection, AppLanguage.HINDI)
         )
         assertEquals(
-            "Basics, part, one chapter",
+            "Special Moves and Rules, part, one chapter",
             LearnContent.sectionRowSpokenLabel(singleChapterSection, AppLanguage.ENGLISH_US)
         )
     }
 
     @Test
-    fun `section screen lists all five piece chapters in order with English names, heading, back button, and bottom nav`() {
+    fun `section screen lists all six chapters in order with English names, heading, back button, and 3-tab bottom nav`() {
         var openedPartId: String? = null
         var backClicked = false
         composeRule.setContent {
             LearnSectionScreen(
                 selectedLanguage = AppLanguage.HINDI,
-                sectionId = LearnContent.SECTION_THE_PIECES_ID,
+                sectionId = LearnContent.SECTION_THE_BASICS_ID,
                 onOpenPart = { openedPartId = it },
                 onBack = { backClicked = true },
                 onSelectPlay = {},
-                onSelectLearn = {}
+                onSelectLearn = {},
+                onSelectSettings = {}
             )
         }
         composeRule.waitForIdle()
@@ -167,20 +158,19 @@ class LearnFeatureRobolectricTest {
         headingNode.assertExists()
         assertNotNull(headingNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Heading))
         assertEquals(1f, headingNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
-        composeRule.onNodeWithText("The Pieces").assertExists()
+        composeRule.onNodeWithText("The Basics").assertExists()
 
         val backNode = composeRule.onNodeWithTag("learn_section_back")
         backNode.assertExists()
         assertEquals(0f, backNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
 
-        // Bottom navigation bar remains visible and working.
-        composeRule.onNodeWithTag("nav_tab_play").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_tab_learn").assertIsDisplayed()
-
-        // Part 1 is not inside the section.
-        composeRule.onNodeWithTag("learn_part_1").assertDoesNotExist()
+        // Bottom navigation bar remains visible with all three tabs and Learn selected.
+        composeRule.onNodeWithTag("nav_tab_play").assertIsDisplayed().assertIsNotSelected()
+        composeRule.onNodeWithTag("nav_tab_learn").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithTag("nav_tab_settings").assertIsDisplayed().assertIsNotSelected()
 
         val expected = listOf(
+            1 to "Part 1: Chess and the Board",
             2 to "Part 2: The Pawn",
             3 to "Part 3: The Knight",
             4 to "Part 4: The Rook",
@@ -191,7 +181,7 @@ class LearnFeatureRobolectricTest {
             composeRule.onNodeWithTag("learn_part_$num").getUnclippedBoundsInRoot()
         }
         for (i in 0 until bounds.lastIndex) {
-            assertTrue("Part ${i + 2} must sit above Part ${i + 3}", bounds[i].top < bounds[i + 1].top)
+            assertTrue("Part ${i + 1} must sit above Part ${i + 2}", bounds[i].top < bounds[i + 1].top)
         }
         expected.forEachIndexed { idx, (num, englishTitle) ->
             val node = composeRule.onNodeWithTag("learn_part_$num")
@@ -207,16 +197,177 @@ class LearnFeatureRobolectricTest {
             assertEquals(1, itemInfo.columnSpan)
         }
 
-        val sectionListInfo = composeRule.onNodeWithTag("learn_part_2")
+        val sectionListInfo = composeRule.onNodeWithTag("learn_part_1")
             .fetchSemanticsNode().parent?.config?.getOrNull(SemanticsProperties.CollectionInfo)
         assertNotNull("Section list container must declare CollectionInfo", sectionListInfo)
-        assertEquals(5, sectionListInfo!!.rowCount)
+        assertEquals(6, sectionListInfo!!.rowCount)
         assertEquals(1, sectionListInfo.columnCount)
 
         composeRule.onNodeWithTag("learn_part_5").performScrollTo().performClick()
         assertEquals(LearnContent.PART_5_ID, openedPartId)
         backNode.performScrollTo().performClick()
         assertTrue(backClicked)
+    }
+
+    @Test
+    fun `bottom bar renders Play, Learn, Settings left-to-right with English labels and selection states`() {
+        var clicked = ""
+        composeRule.setContent {
+            AccessibleBottomNavBar(
+                selectedTab = BottomNavTab.SETTINGS,
+                onSelectPlay = { clicked = "play" },
+                onSelectLearn = { clicked = "learn" },
+                onSelectSettings = { clicked = "settings" }
+            )
+        }
+        composeRule.waitForIdle()
+
+        val playNode = composeRule.onNodeWithTag("nav_tab_play")
+        val learnNode = composeRule.onNodeWithTag("nav_tab_learn")
+        val settingsNode = composeRule.onNodeWithTag("nav_tab_settings")
+
+        val bPlay = playNode.getUnclippedBoundsInRoot()
+        val bLearn = learnNode.getUnclippedBoundsInRoot()
+        val bSettings = settingsNode.getUnclippedBoundsInRoot()
+        assertTrue("Play must sit left of Learn", bPlay.left < bLearn.left)
+        assertTrue("Learn must sit left of Settings", bLearn.left < bSettings.left)
+
+        composeRule.onNodeWithText("Play", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Learn", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Settings", useUnmergedTree = true).assertExists()
+
+        playNode.assertIsNotSelected()
+        learnNode.assertIsNotSelected()
+        settingsNode.assertIsSelected()
+
+        playNode.performClick()
+        assertEquals("play", clicked)
+        learnNode.performClick()
+        assertEquals("learn", clicked)
+        settingsNode.performClick()
+        assertEquals("settings", clicked)
+    }
+
+    @Test
+    fun `start screen removes top-right settings button while settings shows bottom bar and deeper settings hides it`() = runTest {
+        val vm = ChessViewModel(computeDispatcher = UnconfinedTestDispatcher(testScheduler))
+        vm.savePlayerName("Tester")
+        vm.onLanguageUpdated(AppLanguage.HINDI, activeVoiceName = null, supportsHindi = true)
+
+        var screenState = vm.uiState.value
+        val activeScreen = androidx.compose.runtime.mutableStateOf(screenState)
+        composeRule.setContent {
+            val state = activeScreen.value
+            AccessibleChessApp(
+                uiState = state,
+                onStartTwoPlayers = {},
+                onOpenVsComputerSetup = {},
+                onOpenDemoSetup = {},
+                onStartPuzzles = {},
+                onOpenSettings = {
+                    vm.openSettings()
+                    activeScreen.value = vm.uiState.value
+                },
+                onSelectSetupColor = {},
+                onSelectSetupDifficulty = {},
+                onConfirmStartVsComputer = {},
+                onSelectDemoSide = {},
+                onSelectDemoWhiteLevel = {},
+                onSelectDemoBlackLevel = {},
+                onConfirmStartDemo = {},
+                onStartPatternDemo = {},
+                onSelectLanguage = {},
+                onSelectEngine = {},
+                onSelectVoice = {},
+                onPlaySample = {},
+                onOpenAnnouncementSettings = {
+                    vm.openAnnouncementSettings()
+                    activeScreen.value = vm.uiState.value
+                },
+                onBackFromAnnouncementSettings = {
+                    vm.openSettings()
+                    activeScreen.value = vm.uiState.value
+                },
+                onOpenSoundPicker = {},
+                onSelectBuiltInSound = { _, _ -> },
+                onSelectCustomSound = { _, _ -> },
+                onRemoveCustomSound = { _, _ -> },
+                onChooseSoundFromFiles = {},
+                onSaveSoundChoice = {},
+                onBackFromSoundPicker = {},
+                onBackToStart = {
+                    vm.openPlayTab()
+                    activeScreen.value = vm.uiState.value
+                },
+                onRequestLeaveGame = {},
+                onConfirmLeaveGame = {},
+                onCancelLeaveGame = {},
+                onReturnFocusHandled = {},
+                onSquareTap = {},
+                onPromotionSelected = {},
+                onPromotionCanceled = {},
+                onUndo = {},
+                onRepeat = {},
+                onReadMyPieces = {},
+                onPauseDemo = {},
+                onResumeDemo = {},
+                onHint = {},
+                onNextPuzzle = {},
+                onSelectPlayTab = {
+                    vm.openPlayTab()
+                    activeScreen.value = vm.uiState.value
+                },
+                onSelectLearnTab = {
+                    vm.openLearnTab()
+                    activeScreen.value = vm.uiState.value
+                },
+                onOpenLearnSection = {
+                    vm.openLearnSection(it)
+                    activeScreen.value = vm.uiState.value
+                },
+                onBackFromLearnSection = {
+                    vm.backFromLearnSection()
+                    activeScreen.value = vm.uiState.value
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Start screen: Play selected, top-right mode_settings removed.
+        assertEquals(AppScreen.Start, activeScreen.value.screen)
+        composeRule.onNodeWithTag("mode_settings").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_tab_play").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithTag("nav_tab_learn").assertIsDisplayed().assertIsNotSelected()
+        composeRule.onNodeWithTag("nav_tab_settings").assertIsDisplayed().assertIsNotSelected()
+
+        // Tap Settings tab -> opens Settings with bottom bar and Settings selected.
+        composeRule.onNodeWithTag("nav_tab_settings").performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppScreen.Settings, activeScreen.value.screen)
+        composeRule.onNodeWithTag("settings_back_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_settings").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithTag("nav_tab_play").assertIsDisplayed().assertIsNotSelected()
+        composeRule.onNodeWithTag("nav_tab_learn").assertIsDisplayed().assertIsNotSelected()
+
+        // Open deeper settings screen -> no bottom bar.
+        composeRule.onNodeWithTag("settings_announcement_settings").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppScreen.AnnouncementSettings, activeScreen.value.screen)
+        composeRule.onNodeWithTag("nav_tab_play").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_tab_learn").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_tab_settings").assertDoesNotExist()
+
+        // Back from AnnouncementSettings -> returns to Settings with bottom bar.
+        composeRule.onNodeWithTag("announcement_settings_back").performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppScreen.Settings, activeScreen.value.screen)
+        composeRule.onNodeWithTag("nav_tab_settings").assertIsDisplayed().assertIsSelected()
+
+        // Settings back button returns to Start screen with Play selected.
+        composeRule.onNodeWithTag("settings_back_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppScreen.Start, activeScreen.value.screen)
+        composeRule.onNodeWithTag("nav_tab_play").assertIsDisplayed().assertIsSelected()
     }
 
     @Test
@@ -285,9 +436,9 @@ class LearnFeatureRobolectricTest {
         vm.openLearnTab()
         assertEquals(AppScreen.LearnParts, vm.uiState.value.screen)
 
-        vm.openLearnSection(LearnContent.SECTION_THE_PIECES_ID)
+        vm.openLearnSection(LearnContent.SECTION_THE_BASICS_ID)
         assertEquals(AppScreen.LearnSection, vm.uiState.value.screen)
-        assertEquals(LearnContent.SECTION_THE_PIECES_ID, vm.uiState.value.activeLearnSectionId)
+        assertEquals(LearnContent.SECTION_THE_BASICS_ID, vm.uiState.value.activeLearnSectionId)
 
         vm.backFromLearnSection()
         assertEquals(AppScreen.LearnParts, vm.uiState.value.screen)

@@ -257,7 +257,7 @@ data class ChessUiState(
     val learnBoardTappedSquare: Square? = null,
     val learnBoardPracticeComplete: Boolean = false,
     val activeLearnPartId: String = LearnContent.PART_1_ID,
-    val activeLearnSectionId: String = LearnContent.SECTION_THE_PIECES_ID,
+    val activeLearnSectionId: String = LearnContent.SECTION_THE_BASICS_ID,
     val learnQuizQuestions: List<LearnShuffledQuestion> = emptyList(),
     val learnPracticeItems: List<LearnPracticeItem> = emptyList(),
     val learnPracticeIndex: Int = 0,
@@ -1651,7 +1651,7 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    fun openLearnSection(sectionId: String = LearnContent.SECTION_THE_PIECES_ID) {
+    fun openLearnSection(sectionId: String = LearnContent.SECTION_THE_BASICS_ID) {
         val resolvedSection = LearnContent.sectionById(sectionId)
         _uiState.update {
             it.copy(

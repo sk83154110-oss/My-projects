@@ -1091,29 +1091,29 @@ object LearnContent {
         practiceQuestionCount = 4
     )
 
+    const val SECTION_THE_BASICS_ID = "the_basics"
     const val SECTION_THE_PIECES_ID = "the_pieces"
 
     val parts: List<LearnPart> = listOf(part1, part2, part3, part4, part5, part6)
 
-    val sectionThePieces = LearnSection(
-        id = SECTION_THE_PIECES_ID,
-        titleEnglish = "The Pieces",
-        partIds = listOf(PART_2_ID, PART_3_ID, PART_4_ID, PART_5_ID, PART_6_ID)
+    val sectionTheBasics = LearnSection(
+        id = SECTION_THE_BASICS_ID,
+        titleEnglish = "The Basics",
+        partIds = listOf(PART_1_ID, PART_2_ID, PART_3_ID, PART_4_ID, PART_5_ID, PART_6_ID)
     )
 
-    val sections: List<LearnSection> = listOf(sectionThePieces)
+    val sections: List<LearnSection> = listOf(sectionTheBasics)
 
     /** Ordered top-level entries driving the Learn tab list. */
     val tabEntries: List<LearnTabEntry> = listOf(
-        LearnTabEntry.Chapter(part1),
-        LearnTabEntry.Section(sectionThePieces)
+        LearnTabEntry.Section(sectionTheBasics)
     )
 
     fun partById(partId: String): LearnPart =
         parts.firstOrNull { it.id == partId } ?: part1
 
     fun sectionById(sectionId: String): LearnSection =
-        sections.firstOrNull { it.id == sectionId } ?: sectionThePieces
+        sections.firstOrNull { it.id == sectionId } ?: sectionTheBasics
 
     /**
      * Draws unique questions at random from [part]'s pool and shuffles the four answer options
@@ -1207,6 +1207,7 @@ object LearnContent {
 
     fun tabPlayLabel(): String = "Play"
     fun tabLearnLabel(): String = "Learn"
+    fun tabSettingsLabel(): String = "Settings"
 
     fun learnHeading(lang: AppLanguage): String = "Learn"
 

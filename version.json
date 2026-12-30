@@ -1,6 +1,6 @@
 {
-  "versionCode": 38,
-  "versionName": "1.38",
-  "whatsNew": "What's new in 1.38\nLearn tab heading and bottom bar label always read Learn in English in every app language\nLearn list labels now use English chapter, part, and number words in every app language\nTalkBack now announces list positions on the Learn tab and section screens instead of out of list\nPractical tasks for pawns, knights, rooks, bishops, and queens now name the piece's starting square in English notation",
+  "versionCode": 39,
+  "versionName": "1.39",
+  "whatsNew": "What's new in 1.39\nLearn tab now shows a single section called The Basics holding all six chapters in order\nSettings is now the third tab in the bottom navigation bar beside Play and Learn in English\nRemoved the top right Settings button from the start screen\nSettings screen keeps its Back button and shows the bottom bar while deeper settings screens remain unchanged",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }

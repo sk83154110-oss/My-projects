@@ -32,9 +32,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,11 +76,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal enum class BottomNavTab {
+    PLAY,
+    LEARN,
+    SETTINGS
+}
+
 @Composable
 internal fun AccessibleBottomNavBar(
-    selectedTabIsLearn: Boolean,
+    selectedTab: BottomNavTab,
     onSelectPlay: () -> Unit,
-    onSelectLearn: () -> Unit
+    onSelectLearn: () -> Unit,
+    onSelectSettings: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         HorizontalDivider(
@@ -90,12 +99,20 @@ internal fun AccessibleBottomNavBar(
             contentColor = HighContrastPalette.TextPrimary,
             windowInsets = WindowInsets.navigationBars
         ) {
+            val itemColors = NavigationBarItemDefaults.colors(
+                selectedIconColor = HighContrastPalette.AccentGold,
+                selectedTextColor = HighContrastPalette.AccentGold,
+                indicatorColor = HighContrastPalette.SurfaceElevated,
+                unselectedIconColor = HighContrastPalette.TextSecondary,
+                unselectedTextColor = HighContrastPalette.TextSecondary
+            )
+            val playSelected = selectedTab == BottomNavTab.PLAY
             NavigationBarItem(
-                selected = !selectedTabIsLearn,
+                selected = playSelected,
                 onClick = onSelectPlay,
                 icon = {
                     Icon(
-                        imageVector = if (!selectedTabIsLearn) {
+                        imageVector = if (playSelected) {
                             Icons.Rounded.SportsEsports
                         } else {
                             Icons.Outlined.SportsEsports
@@ -106,24 +123,19 @@ internal fun AccessibleBottomNavBar(
                 label = {
                     Text(
                         text = LearnContent.tabPlayLabel(),
-                        fontWeight = if (!selectedTabIsLearn) FontWeight.Bold else FontWeight.Medium
+                        fontWeight = if (playSelected) FontWeight.Bold else FontWeight.Medium
                     )
                 },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = HighContrastPalette.AccentGold,
-                    selectedTextColor = HighContrastPalette.AccentGold,
-                    indicatorColor = HighContrastPalette.SurfaceElevated,
-                    unselectedIconColor = HighContrastPalette.TextSecondary,
-                    unselectedTextColor = HighContrastPalette.TextSecondary
-                ),
+                colors = itemColors,
                 modifier = Modifier.testTag("nav_tab_play")
             )
+            val learnSelected = selectedTab == BottomNavTab.LEARN
             NavigationBarItem(
-                selected = selectedTabIsLearn,
+                selected = learnSelected,
                 onClick = onSelectLearn,
                 icon = {
                     Icon(
-                        imageVector = if (selectedTabIsLearn) {
+                        imageVector = if (learnSelected) {
                             Icons.Rounded.School
                         } else {
                             Icons.Outlined.School
@@ -134,17 +146,34 @@ internal fun AccessibleBottomNavBar(
                 label = {
                     Text(
                         text = LearnContent.tabLearnLabel(),
-                        fontWeight = if (selectedTabIsLearn) FontWeight.Bold else FontWeight.Medium
+                        fontWeight = if (learnSelected) FontWeight.Bold else FontWeight.Medium
                     )
                 },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = HighContrastPalette.AccentGold,
-                    selectedTextColor = HighContrastPalette.AccentGold,
-                    indicatorColor = HighContrastPalette.SurfaceElevated,
-                    unselectedIconColor = HighContrastPalette.TextSecondary,
-                    unselectedTextColor = HighContrastPalette.TextSecondary
-                ),
+                colors = itemColors,
                 modifier = Modifier.testTag("nav_tab_learn")
+            )
+            val settingsSelected = selectedTab == BottomNavTab.SETTINGS
+            NavigationBarItem(
+                selected = settingsSelected,
+                onClick = onSelectSettings,
+                icon = {
+                    Icon(
+                        imageVector = if (settingsSelected) {
+                            Icons.Rounded.Settings
+                        } else {
+                            Icons.Outlined.Settings
+                        },
+                        contentDescription = null
+                    )
+                },
+                label = {
+                    Text(
+                        text = LearnContent.tabSettingsLabel(),
+                        fontWeight = if (settingsSelected) FontWeight.Bold else FontWeight.Medium
+                    )
+                },
+                colors = itemColors,
+                modifier = Modifier.testTag("nav_tab_settings")
             )
         }
     }
@@ -156,7 +185,8 @@ internal fun LearnPartsScreen(
     onOpenPart: (String) -> Unit,
     onOpenSection: (String) -> Unit = {},
     onSelectPlay: () -> Unit,
-    onSelectLearn: () -> Unit
+    onSelectLearn: () -> Unit,
+    onSelectSettings: () -> Unit = {}
 ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -164,9 +194,10 @@ internal fun LearnPartsScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             AccessibleBottomNavBar(
-                selectedTabIsLearn = true,
+                selectedTab = BottomNavTab.LEARN,
                 onSelectPlay = onSelectPlay,
-                onSelectLearn = onSelectLearn
+                onSelectLearn = onSelectLearn,
+                onSelectSettings = onSelectSettings
             )
         }
     ) { innerPadding ->
@@ -244,11 +275,12 @@ internal fun LearnPartsScreen(
 @Composable
 internal fun LearnSectionScreen(
     selectedLanguage: AppLanguage,
-    sectionId: String = LearnContent.SECTION_THE_PIECES_ID,
+    sectionId: String = LearnContent.SECTION_THE_BASICS_ID,
     onOpenPart: (String) -> Unit,
     onBack: () -> Unit,
     onSelectPlay: () -> Unit,
-    onSelectLearn: () -> Unit
+    onSelectLearn: () -> Unit,
+    onSelectSettings: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val section = remember(sectionId) { LearnContent.sectionById(sectionId) }
@@ -260,9 +292,10 @@ internal fun LearnSectionScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             AccessibleBottomNavBar(
-                selectedTabIsLearn = true,
+                selectedTab = BottomNavTab.LEARN,
                 onSelectPlay = onSelectPlay,
-                onSelectLearn = onSelectLearn
+                onSelectLearn = onSelectLearn,
+                onSelectSettings = onSelectSettings
             )
         }
     ) { innerPadding ->

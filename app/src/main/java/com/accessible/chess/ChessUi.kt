@@ -54,7 +54,6 @@ import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -304,12 +303,12 @@ fun AccessibleChessApp(
             onOpenVsComputerSetup = onOpenVsComputerSetup,
             onOpenDemoSetup = onOpenDemoSetup,
             onStartPuzzles = onStartPuzzles,
-            onOpenSettings = onOpenSettings,
             bottomBar = {
                 AccessibleBottomNavBar(
-                    selectedTabIsLearn = false,
+                    selectedTab = BottomNavTab.PLAY,
                     onSelectPlay = onSelectPlayTab,
-                    onSelectLearn = onSelectLearnTab
+                    onSelectLearn = onSelectLearnTab,
+                    onSelectSettings = onOpenSettings
                 )
             }
         )
@@ -368,6 +367,14 @@ fun AccessibleChessApp(
             ratingRowLabel = uiState.ratingRowLabel,
             onResetPlayerRating = onResetPlayerRating,
             onCheckForUpdates = onCheckForUpdates,
+            bottomBar = {
+                AccessibleBottomNavBar(
+                    selectedTab = BottomNavTab.SETTINGS,
+                    onSelectPlay = onSelectPlayTab,
+                    onSelectLearn = onSelectLearnTab,
+                    onSelectSettings = onOpenSettings
+                )
+            },
             onBack = onBackToStart
         )
         AppScreen.AnnouncementSettings -> AnnouncementSettingsScreen(
@@ -509,7 +516,8 @@ fun AccessibleChessApp(
             onOpenPart = onOpenLearnLesson,
             onOpenSection = onOpenLearnSection,
             onSelectPlay = onSelectPlayTab,
-            onSelectLearn = onSelectLearnTab
+            onSelectLearn = onSelectLearnTab,
+            onSelectSettings = onOpenSettings
         )
         AppScreen.LearnSection -> LearnSectionScreen(
             selectedLanguage = uiState.selectedLanguage,
@@ -517,7 +525,8 @@ fun AccessibleChessApp(
             onOpenPart = onOpenLearnLesson,
             onBack = onBackFromLearnSection,
             onSelectPlay = onSelectPlayTab,
-            onSelectLearn = onSelectLearnTab
+            onSelectLearn = onSelectLearnTab,
+            onSelectSettings = onOpenSettings
         )
         AppScreen.LearnLesson -> LearnLessonScreen(
             selectedLanguage = uiState.selectedLanguage,
@@ -582,7 +591,6 @@ private fun StartModeScreen(
     onOpenVsComputerSetup: () -> Unit,
     onOpenDemoSetup: () -> Unit,
     onStartPuzzles: () -> Unit,
-    onOpenSettings: () -> Unit,
     bottomBar: @Composable () -> Unit = {}
 ) {
     val windowInfo = LocalWindowInfo.current
@@ -618,7 +626,7 @@ private fun StartModeScreen(
         bottomBar = bottomBar
     ) { innerPadding ->
         // Single flat scrollable column with explicit linear traversal order so TalkBack swipes
-        // cleanly from Settings through Puzzles and never gets stuck or repeats boundary sounds.
+        // cleanly from the title through Puzzles and never gets stuck or repeats boundary sounds.
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -629,40 +637,6 @@ private fun StartModeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Top-right Settings button on the start screen.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 560.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onOpenSettings,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .heightIn(min = 50.dp)
-                        .testTag("mode_settings")
-                        .semantics { traversalIndex = 0f }
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = null,
-                        tint = HighContrastPalette.AccentCyan,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Settings",
-                        color = HighContrastPalette.TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
-
             // App title banner without extra Surface traversal-group nesting.
             Row(
                 modifier = Modifier

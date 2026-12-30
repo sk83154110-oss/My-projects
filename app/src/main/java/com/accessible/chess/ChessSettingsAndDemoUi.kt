@@ -118,6 +118,7 @@ internal fun SettingsScreen(
     ratingRowLabel: String = "Unrated, 0 of 5 games played",
     onResetPlayerRating: () -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -139,7 +140,8 @@ internal fun SettingsScreen(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = HighContrastPalette.Background,
-        contentWindowInsets = WindowInsets.safeDrawing
+        contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = bottomBar
     ) { innerPadding ->
         Column(
             modifier = Modifier
