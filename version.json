@@ -1,6 +1,6 @@
 {
-  "versionCode": 42,
-  "versionName": "1.42",
-  "whatsNew": "What's new in 1.42\nMaia model rows now say Download with the model size once instead of twice\nApp now ships as a release build, so it is faster and lighter",
+  "versionCode": 44,
+  "versionName": "1.44",
+  "whatsNew": "What's new in 1.44\nMaia model rows now say Download with the model size once instead of twice\nApp now ships as a release build, so it is faster and lighter",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
