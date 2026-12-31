@@ -83,9 +83,9 @@ class LearnFeatureRobolectricTest {
         // Fixed English visible title even when app language is Hindi.
         composeRule.onNodeWithText("The Basics", useUnmergedTree = true).assertExists()
 
-        // Exact single TalkBack announcement with English kind word and English count word.
+        // Spoken label is only the section title (no part word or chapter count).
         val sectionNode = composeRule.onNodeWithTag("learn_section_1")
-        sectionNode.assertContentDescriptionEquals("The Basics, part, six chapters")
+        sectionNode.assertContentDescriptionEquals("The Basics")
         val sectionSemantics = sectionNode.fetchSemanticsNode()
         assertEquals(Role.Button, sectionSemantics.config.getOrNull(SemanticsProperties.Role))
         assertEquals(1f, sectionSemantics.config.getOrNull(SemanticsProperties.TraversalIndex))
@@ -120,7 +120,7 @@ class LearnFeatureRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("learn_section_1")
-            .assertContentDescriptionEquals("The Basics, part, six chapters")
+            .assertContentDescriptionEquals("The Basics")
 
         val singleChapterSection = LearnSection(
             id = "single",
@@ -128,11 +128,11 @@ class LearnFeatureRobolectricTest {
             partIds = listOf(LearnContent.PART_1_ID)
         )
         assertEquals(
-            "Special Moves and Rules, part, one chapter",
+            "Special Moves and Rules",
             LearnContent.sectionRowSpokenLabel(singleChapterSection, AppLanguage.HINDI)
         )
         assertEquals(
-            "Special Moves and Rules, part, one chapter",
+            "Special Moves and Rules",
             LearnContent.sectionRowSpokenLabel(singleChapterSection, AppLanguage.ENGLISH_US)
         )
     }
@@ -163,6 +163,10 @@ class LearnFeatureRobolectricTest {
         val backNode = composeRule.onNodeWithTag("learn_section_back")
         backNode.assertExists()
         assertEquals(0f, backNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TraversalIndex))
+        composeRule.onNodeWithText("Back", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("वापस", useUnmergedTree = true).assertDoesNotExist()
+        // Chapter screens still use localized back label.
+        assertEquals("वापस", LearnContent.backLabel(AppLanguage.HINDI))
 
         // Bottom navigation bar remains visible with all three tabs and Learn selected.
         composeRule.onNodeWithTag("nav_tab_play").assertIsDisplayed().assertIsNotSelected()

@@ -311,7 +311,7 @@ internal fun LearnSectionScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             LearnTopBackRow(
-                label = LearnContent.backLabel(selectedLanguage),
+                label = LearnContent.backLabel(AppLanguage.ENGLISH_US),
                 testTag = "learn_section_back",
                 onBack = onBack
             )

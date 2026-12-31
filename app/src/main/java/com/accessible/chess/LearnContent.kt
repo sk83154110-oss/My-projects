@@ -1231,11 +1231,8 @@ object LearnContent {
     fun chapterRowSpokenLabel(part: LearnPart, lang: AppLanguage): String =
         "${part.titleEnglish}, ${chapterWord(lang)}"
 
-    fun sectionRowSpokenLabel(section: LearnSection, lang: AppLanguage): String {
-        val count = section.partIds.size
-        val noun = if (count == 1) "chapter" else "chapters"
-        return "${section.titleEnglish}, ${sectionWord(lang)}, ${numberWord(count, AppLanguage.ENGLISH_US)} $noun"
-    }
+    fun sectionRowSpokenLabel(section: LearnSection, lang: AppLanguage): String =
+        section.titleEnglish
 
     fun backLabel(lang: AppLanguage): String = if (lang.isHindi) "वापस" else "Back"
 

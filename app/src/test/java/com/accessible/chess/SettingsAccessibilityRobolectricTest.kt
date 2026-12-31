@@ -1628,10 +1628,28 @@ class SettingsAccessibilityRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        val row23m = composeRule.onNodeWithTag("maia_downloaded_23m")
+        // Single bottom Download model button and picker dialog are removed.
+        composeRule.onNodeWithTag("maia_download_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("maia_download_picker_dialog").assertDoesNotExist()
+
         val row5m = composeRule.onNodeWithTag("maia_available_5m")
+        val dl5m = composeRule.onNodeWithTag("maia_download_5m")
+        val row23m = composeRule.onNodeWithTag("maia_downloaded_23m")
         val row79m = composeRule.onNodeWithTag("maia_available_79m")
-        val dlBtn = composeRule.onNodeWithTag("maia_download_button")
+        val dl79m = composeRule.onNodeWithTag("maia_download_79m")
+
+        assertEquals(
+            listOf("Maia 3, 5 million parameters, 21 MB, about a quarter of a second per move, available to download"),
+            composeRule.onNodeWithText(
+                "Maia 3, 5 million parameters, 21 MB, about a quarter of a second per move, available to download",
+                useUnmergedTree = true
+            ).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+        )
+        assertTrue(dl5m.fetchSemanticsNode().boundsInRoot.left >= composeRule.onNodeWithText(
+            "Maia 3, 5 million parameters, 21 MB, about a quarter of a second per move, available to download",
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot.right - 1f)
+        dl5m.assertIsEnabled()
 
         assertEquals(
             listOf("Maia 3, 23 million parameters, 91 MB, about half a second per move, downloaded, in use"),
@@ -1639,47 +1657,30 @@ class SettingsAccessibilityRobolectricTest {
         )
         assertEquals(Role.Button, row23m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
         assertNull(row23m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription))
+        composeRule.onNodeWithTag("maia_download_23m").assertDoesNotExist()
 
-        assertEquals(
-            listOf("Maia 3, 5 million parameters, 21 MB, about a quarter of a second per move, not downloaded"),
-            row5m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
-        )
-        assertNull(row5m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role))
-        assertFalse(row5m.fetchSemanticsNode().config.contains(SemanticsActions.OnClick))
+        composeRule.onNodeWithText(
+            "Maia 3, 79 million parameters, 312 MB, about one and a half seconds per move, available to download",
+            useUnmergedTree = true
+        ).assertExists()
+        dl79m.assertIsEnabled()
 
-        assertEquals(
-            listOf("Maia 3, 79 million parameters, 312 MB, about one and a half seconds per move, not downloaded"),
-            row79m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
-        )
-        dlBtn.assertIsEnabled()
+        assertTrue(row23m.fetchSemanticsNode().boundsInRoot.top >= row5m.fetchSemanticsNode().boundsInRoot.bottom)
+        assertTrue(row79m.fetchSemanticsNode().boundsInRoot.top >= row23m.fetchSemanticsNode().boundsInRoot.bottom)
 
-        val stops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
-        val expectedOrder = listOf(
-            "maia_model_back",
-            "Maia model",
-            "maia_downloaded_heading",
-            "maia_downloaded_23m",
-            "maia_available_heading",
-            "maia_available_5m",
-            "maia_available_79m",
-            "maia_download_button"
-        )
-        var lastIdx = -1
-        for (tag in expectedOrder) {
-            val idx = stops.indexOf(tag)
-            assertTrue("Expected $tag in order inside $stops", idx > lastIdx)
-            lastIdx = idx
-        }
-
-        // All models downloaded shows All models downloaded. and disables Download model.
+        // When all models are downloaded, every row is downloaded and no Download buttons remain.
         downloadedModels = MaiaModel.entries.toSet()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("maia_all_downloaded").performScrollTo().assertIsDisplayed()
-        dlBtn.assertIsNotEnabled()
+        composeRule.onNodeWithTag("maia_download_5m").assertDoesNotExist()
+        composeRule.onNodeWithTag("maia_download_23m").assertDoesNotExist()
+        composeRule.onNodeWithTag("maia_download_79m").assertDoesNotExist()
+        composeRule.onNodeWithTag("maia_downloaded_5m").assertExists()
+        composeRule.onNodeWithTag("maia_downloaded_23m").assertExists()
+        composeRule.onNodeWithTag("maia_downloaded_79m").assertExists()
     }
 
     @Test
-    fun maiaDownloadPopupListsRemainingModelsAndStartsOneDownload() {
+    fun maiaRowDownloadButtonStartsDownloadDirectlyAndShowsProgressAndCancel() {
         var download by mutableStateOf<MaiaDownloadState?>(null)
         val downloadCalls = mutableListOf<MaiaModel>()
         var cancelCalls by mutableIntStateOf(0)
@@ -1698,34 +1699,16 @@ class SettingsAccessibilityRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("maia_no_downloads").assertIsDisplayed()
+        composeRule.onNodeWithTag("maia_download_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("maia_download_picker_dialog").assertDoesNotExist()
         composeRule.onNodeWithTag("maia_download_progress").assertDoesNotExist()
         composeRule.onNodeWithTag("maia_cancel_download").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("maia_download_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("maia_download_5m").assertIsEnabled()
+        composeRule.onNodeWithTag("maia_download_23m").assertIsEnabled()
+        composeRule.onNodeWithTag("maia_download_79m").performScrollTo().assertIsEnabled().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("maia_download_picker_dialog").assertIsDisplayed()
-        assertEquals(
-            listOf("Download model"),
-            composeRule.onNodeWithTag("maia_download_picker_title")
-                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
-        )
-
-        val pick5 = composeRule.onNodeWithTag("maia_pick_5m").fetchSemanticsNode()
-        val pick23 = composeRule.onNodeWithTag("maia_pick_23m").fetchSemanticsNode()
-        val pick79 = composeRule.onNodeWithTag("maia_pick_79m").fetchSemanticsNode()
-        val pickCancel = composeRule.onNodeWithTag("maia_download_picker_cancel").fetchSemanticsNode()
-        assertEquals(listOf(MaiaModel.M5.rowLine), pick5.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
-        assertEquals(listOf(MaiaModel.M23.rowLine), pick23.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
-        assertEquals(listOf(MaiaModel.M79.rowLine), pick79.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
-        assertTrue(pick23.boundsInRoot.top >= pick5.boundsInRoot.bottom)
-        assertTrue(pick79.boundsInRoot.top >= pick23.boundsInRoot.bottom)
-        assertTrue(pickCancel.boundsInRoot.top >= pick79.boundsInRoot.bottom)
-
-        composeRule.onNodeWithTag("maia_pick_79m").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("maia_download_picker_dialog").assertDoesNotExist()
         assertEquals(listOf(MaiaModel.M79), downloadCalls)
 
         download = MaiaDownloadState(MaiaModel.M79, 0.45f)
@@ -1740,8 +1723,9 @@ class SettingsAccessibilityRobolectricTest {
             "Downloading 79M, 45 percent",
             progressNode.config.getOrNull(SemanticsProperties.StateDescription)
         )
-        composeRule.onNodeWithTag("maia_available_79m").assertDoesNotExist()
-        composeRule.onNodeWithTag("maia_download_button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("maia_download_5m").assertIsNotEnabled()
+        composeRule.onNodeWithTag("maia_download_23m").assertIsNotEnabled()
+        composeRule.onNodeWithTag("maia_download_79m").assertIsNotEnabled()
 
         composeRule.onNodeWithTag("maia_cancel_download").performScrollTo().performClick()
         assertEquals(1, cancelCalls)
