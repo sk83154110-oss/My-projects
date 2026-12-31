@@ -137,12 +137,15 @@ class SettingsStorage(context: Context) {
         prefs.edit().putString("custom_sounds_${event.key}", arr.toString()).apply()
     }
 
-    fun loadSoundChoices(): Map<SoundEvent, SoundChoice> {
+    fun loadSoundChoices(): Map<SoundEvent, SoundChoice?> {
         return SoundEvent.entries.associateWith { event -> loadSoundChoice(event) }
     }
 
-    fun loadSoundChoice(event: SoundEvent): SoundChoice {
+    fun loadSoundChoice(event: SoundEvent): SoundChoice? {
         val type = prefs.getString("sound_type_${event.key}", TYPE_BUILTIN)
+        if (type == TYPE_NONE) {
+            return null
+        }
         if (type == TYPE_CUSTOM) {
             val uri = prefs.getString("sound_uri_${event.key}", null)
             val id = prefs.getString("sound_id_${event.key}", null)?.takeIf { it.isNotBlank() } ?: uri
@@ -155,9 +158,16 @@ class SettingsStorage(context: Context) {
         return SoundChoice.BuiltIn(index)
     }
 
-    fun saveSoundChoice(event: SoundEvent, choice: SoundChoice) {
+    fun saveSoundChoice(event: SoundEvent, choice: SoundChoice?) {
         prefs.edit().apply {
             when (choice) {
+                null -> {
+                    putString("sound_type_${event.key}", TYPE_NONE)
+                    remove("sound_idx_${event.key}")
+                    remove("sound_id_${event.key}")
+                    remove("sound_uri_${event.key}")
+                    remove("sound_name_${event.key}")
+                }
                 is SoundChoice.BuiltIn -> {
                     putString("sound_type_${event.key}", TYPE_BUILTIN)
                     putInt("sound_idx_${event.key}", choice.index.coerceIn(0, SoundChoice.BUILT_IN_COUNT - 1))
@@ -521,6 +531,7 @@ class SettingsStorage(context: Context) {
         private const val KEY_GAMES_DRAWN = "games_drawn"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
+        private const val TYPE_NONE = "none"
     }
 }
 

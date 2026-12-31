@@ -1051,7 +1051,7 @@ class ChessSoundPlayer(context: Context) {
         get() = synchronized(queueLock) { queuedCueCount <= 0 }
 
     /** Pre-renders built-in PCM clips for the active choices plus stalemate/illegal off the main thread. */
-    fun prewarm(eventChoices: Map<SoundEvent, SoundChoice>) {
+    fun prewarm(eventChoices: Map<SoundEvent, SoundChoice?>) {
         if (released) return
         val snapshot = eventChoices.toMap()
         try {
@@ -1076,7 +1076,7 @@ class ChessSoundPlayer(context: Context) {
 
     fun playCue(
         cue: SoundCue,
-        eventChoices: Map<SoundEvent, SoundChoice>,
+        eventChoices: Map<SoundEvent, SoundChoice?>,
         eventEnabled: Map<SoundEvent, Boolean> = emptyMap(),
         onStarted: (() -> Unit)? = null
     ): Boolean {
@@ -1084,7 +1084,7 @@ class ChessSoundPlayer(context: Context) {
         return when (cue) {
             is SoundCue.Event -> {
                 if (eventEnabled[cue.event] == false) return false
-                val choice = eventChoices[cue.event] ?: SoundChoice.DEFAULT
+                val choice = eventChoices[cue.event] ?: return false
                 playEventChoiceQueued(cue.event, choice, onStarted)
             }
             SoundCue.Stalemate -> enqueuePcmProvider(onStarted) { stalemateClip }

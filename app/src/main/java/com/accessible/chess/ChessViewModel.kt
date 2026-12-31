@@ -196,7 +196,7 @@ data class ChessUiState(
     val selectedVoiceName: String? = null,
     val availableVoices: List<TtsVoiceOption> = emptyList(),
     val voiceSupportsHindi: Boolean = false,
-    val soundChoices: Map<SoundEvent, SoundChoice> = SoundEvent.entries.associateWith { SoundChoice.DEFAULT },
+    val soundChoices: Map<SoundEvent, SoundChoice?> = SoundEvent.entries.associateWith { SoundChoice.DEFAULT },
     val soundEnabled: Map<SoundEvent, Boolean> = SoundEvent.entries.associateWith { true },
     val customSounds: Map<SoundEvent, List<CustomSoundEntry>> = SoundEvent.entries.associateWith { emptyList() },
     val draftSoundChoice: SoundChoice? = null,
@@ -532,7 +532,7 @@ class ChessViewModel @JvmOverloads constructor(
         gamesDrawn: Int = 0,
         enginePackage: String?,
         voiceName: String?,
-        soundChoices: Map<SoundEvent, SoundChoice>,
+        soundChoices: Map<SoundEvent, SoundChoice?>,
         customSounds: Map<SoundEvent, List<CustomSoundEntry>> = emptyMap(),
         soundEnabled: Map<SoundEvent, Boolean> = emptyMap(),
         moveExplanationEnabled: Boolean = true,
@@ -571,11 +571,11 @@ class ChessViewModel @JvmOverloads constructor(
         val normalizedCustom = SoundEvent.entries.associateWith { event ->
             customSounds[event].orEmpty()
         }
-        val normalizedChoices = SoundEvent.entries.associateWith { event ->
-            val saved = soundChoices[event] ?: SoundChoice.DEFAULT
+        val normalizedChoices: Map<SoundEvent, SoundChoice?> = SoundEvent.entries.associateWith { event ->
+            val saved = if (soundChoices.containsKey(event)) soundChoices[event] else SoundChoice.DEFAULT
             if (saved is SoundChoice.CustomFile) {
                 val list = normalizedCustom[event].orEmpty()
-                if (list.any { it.id == saved.id || it.uri == saved.uri }) saved else SoundChoice.DEFAULT
+                if (list.any { it.id == saved.id || it.uri == saved.uri }) saved else null
             } else {
                 saved
             }
@@ -629,7 +629,7 @@ class ChessViewModel @JvmOverloads constructor(
                 optionsAnnouncementEnabled = optionsAnnouncementEnabled,
                 speechRate = normalizedSpeechRate,
                 bgMusicTracks = bgMusicTracks,
-                bgMusicEnabled = bgMusicEnabled && validBgTrackId != null,
+                bgMusicEnabled = bgMusicEnabled,
                 bgMusicVolume = clampedBgVolume,
                 bgMusicSelectedTrackId = validBgTrackId,
                 bgMusicDuckingEnabled = bgMusicDuckingEnabled,
@@ -1067,7 +1067,8 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     fun openSoundPicker(event: SoundEvent) {
-        val current = _uiState.value.soundChoices[event] ?: SoundChoice.DEFAULT
+        val state = _uiState.value
+        val current = if (state.isSoundEnabled(event)) state.soundChoices[event] else null
         _uiState.update {
             it.copy(
                 screen = AppScreen.SoundPicker(event),
@@ -1078,56 +1079,45 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Toggles a single game sound event ON or OFF immediately and independently of Save,
-     * other game sounds, and background music.
-     * Turning OFF stops any active preview for that screen; turning ON restores the already-saved choice.
+     * Toggles a single game sound event ON or OFF immediately.
+     * Turning OFF clears any selection and stops playback.
+     * Turning ON leaves nothing selected and plays nothing until a row is tapped.
      */
     fun setSoundEventEnabled(event: SoundEvent, enabled: Boolean) {
         _uiState.update { state ->
             val isViewingEvent = (state.screen as? AppScreen.SoundPicker)?.event == event
             state.copy(
                 soundEnabled = state.soundEnabled + (event to enabled),
-                playingSoundPreviewKey = if (!enabled && isViewingEvent) null else state.playingSoundPreviewKey,
-                draftSoundChoice = if (enabled && isViewingEvent) {
-                    state.soundChoices[event] ?: SoundChoice.DEFAULT
-                } else {
-                    state.draftSoundChoice
-                }
+                soundChoices = state.soundChoices + (event to null),
+                playingSoundPreviewKey = if (isViewingEvent) null else state.playingSoundPreviewKey,
+                draftSoundChoice = if (isViewingEvent) null else state.draftSoundChoice
             )
         }
     }
 
     /**
-     * Selects [choice] as the active draft choice (like a single-select checkbox).
-     * Tapping the already-selected sound does nothing; never starts playback.
+     * Selects [choice] immediately for [event], turns the toggle ON, and persists it in state.
+     * Returns the saved (event, choice) pair so MainActivity persists it and plays it immediately.
      */
-    fun selectDraftSound(choice: SoundChoice) {
-        val cur = _uiState.value
-        val activeEvent = (cur.screen as? AppScreen.SoundPicker)?.event
-        if (activeEvent != null && !cur.isSoundEnabled(activeEvent)) return
-        if (cur.draftSoundChoice == choice) return
-        _uiState.update { it.copy(draftSoundChoice = choice) }
+    fun selectSoundImmediate(event: SoundEvent, choice: SoundChoice): Pair<SoundEvent, SoundChoice> {
+        val key = soundPreviewKey(choice)
+        _uiState.update { state ->
+            state.copy(
+                soundEnabled = state.soundEnabled + (event to true),
+                soundChoices = state.soundChoices + (event to choice),
+                draftSoundChoice = if ((state.screen as? AppScreen.SoundPicker)?.event == event) choice else state.draftSoundChoice,
+                playingSoundPreviewKey = if ((state.screen as? AppScreen.SoundPicker)?.event == event) key else state.playingSoundPreviewKey
+            )
+        }
+        return event to choice
     }
 
     /**
-     * Toggles preview playback for a single game sound choice without altering which sound is selected.
-     * Game sound previews play alongside regular background music without pausing, restarting,
-     * lowering, or switching off background music, and never change the Background Music setting.
+     * Selects [choice] for the active sound picker event, turns the toggle ON, and saves immediately.
      */
-    fun toggleSoundPreview(choice: SoundChoice): SoundPreviewAction {
-        val cur = _uiState.value
-        val activeEvent = (cur.screen as? AppScreen.SoundPicker)?.event
-        if (activeEvent != null && !cur.isSoundEnabled(activeEvent)) {
-            return SoundPreviewAction(shouldPlay = false, turnedOffBackgroundMusic = false)
-        }
-        val key = soundPreviewKey(choice)
-        val currentlyPlaying = cur.playingSoundPreviewKey == key
-        if (currentlyPlaying) {
-            _uiState.update { it.copy(playingSoundPreviewKey = null) }
-            return SoundPreviewAction(shouldPlay = false, turnedOffBackgroundMusic = false)
-        }
-        _uiState.update { it.copy(playingSoundPreviewKey = key) }
-        return SoundPreviewAction(shouldPlay = true, turnedOffBackgroundMusic = false)
+    fun selectDraftSound(choice: SoundChoice) {
+        val activeEvent = (_uiState.value.screen as? AppScreen.SoundPicker)?.event ?: return
+        selectSoundImmediate(activeEvent, choice)
     }
 
     fun onSoundPreviewFinished(previewKey: String) {
@@ -1145,8 +1135,7 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Permanently appends a chosen audio file to [event]'s numbered sound list (Sound 6, Sound 7, ...)
-     * and selects it as the active draft choice without playing it automatically.
+     * Permanently appends a chosen audio file to [event]'s sound list as an unselected row.
      */
     fun addCustomSound(
         event: SoundEvent,
@@ -1166,22 +1155,21 @@ class ChessViewModel @JvmOverloads constructor(
         )
         _uiState.update {
             it.copy(
-                customSounds = it.customSounds + (event to updatedList),
-                draftSoundChoice = choice
+                customSounds = it.customSounds + (event to updatedList)
             )
         }
         return choice to updatedList
     }
 
     /**
-     * Removes a custom sound entry from [event]'s list, automatically renumbering remaining entries.
-     * Falls back to Sound 1 if the removed sound was currently selected or saved.
-     * Returns the updated list and the replacement saved SoundChoice if the saved choice changed.
+     * Removes a custom sound entry from [event]'s list.
+     * Clears selection if the removed sound was currently selected or saved.
+     * Returns (updatedList, savedChoiceCleared).
      */
     fun removeCustomSound(
         event: SoundEvent,
         entryId: String
-    ): Pair<List<CustomSoundEntry>, SoundChoice?> {
+    ): Pair<List<CustomSoundEntry>, Boolean> {
         val current = _uiState.value
         val existingList = current.customSounds[event].orEmpty()
         val updatedList = existingList.filterNot { it.id == entryId }
@@ -1189,40 +1177,23 @@ class ChessViewModel @JvmOverloads constructor(
         val draftWasRemoved = (current.draftSoundChoice as? SoundChoice.CustomFile)?.id == entryId
         val savedWasRemoved = (current.soundChoices[event] as? SoundChoice.CustomFile)?.id == entryId
         val previewWasRemoved = current.playingSoundPreviewKey == "custom:$entryId"
-        val newSavedChoice = if (savedWasRemoved) SoundChoice.DEFAULT else null
 
         _uiState.update {
             it.copy(
                 customSounds = it.customSounds + (event to updatedList),
-                draftSoundChoice = if (draftWasRemoved) SoundChoice.DEFAULT else it.draftSoundChoice,
+                draftSoundChoice = if (draftWasRemoved) null else it.draftSoundChoice,
                 playingSoundPreviewKey = if (previewWasRemoved) null else it.playingSoundPreviewKey,
                 soundChoices = if (savedWasRemoved) {
-                    it.soundChoices + (event to SoundChoice.DEFAULT)
+                    it.soundChoices + (event to null)
                 } else {
                     it.soundChoices
                 }
             )
         }
-        return updatedList to newSavedChoice
+        return updatedList to savedWasRemoved
     }
 
-    /** Saves the currently selected draft sound for the active SoundPicker event and returns to Sound settings. */
-    fun confirmSaveSoundChoice(): Pair<SoundEvent, SoundChoice>? {
-        val cur = _uiState.value
-        val screen = cur.screen as? AppScreen.SoundPicker ?: return null
-        if (!cur.isSoundEnabled(screen.event)) return null
-        val chosen = cur.draftSoundChoice ?: SoundChoice.DEFAULT
-        _uiState.update {
-            it.copy(
-                screen = AppScreen.SoundSettings,
-                soundChoices = it.soundChoices + (screen.event to chosen),
-                draftSoundChoice = null,
-                playingSoundPreviewKey = null
-            )
-        }
-        return screen.event to chosen
-    }
-
+    /** Leaves SoundPicker and returns to Sound settings (selections are already saved immediately). */
     fun closeSoundPickerWithoutSaving() {
         _uiState.update {
             it.copy(
@@ -1234,7 +1205,7 @@ class ChessViewModel @JvmOverloads constructor(
     }
 
     // ------------------------------------------------------------------------
-    // Background Music Settings (Draft Until Save, Persistent Track List)
+    // Background Music Settings (Immediate Save, Persistent Track List)
     // ------------------------------------------------------------------------
 
     fun openBackgroundMusicSettings(currentlyPlaying: Boolean = _uiState.value.bgMusicEnabled) {
@@ -1243,126 +1214,91 @@ class ChessViewModel @JvmOverloads constructor(
                 screen = AppScreen.BackgroundMusicSettings,
                 draftBgMusicEnabled = state.bgMusicEnabled,
                 draftBgMusicVolume = state.bgMusicVolume,
-                draftBgMusicSelectedTrackId = state.bgMusicSelectedTrackId,
+                draftBgMusicSelectedTrackId = if (state.bgMusicEnabled) state.bgMusicSelectedTrackId else null,
                 draftBgMusicDuckingEnabled = state.bgMusicDuckingEnabled,
-                isBgMusicPreviewPlaying = currentlyPlaying && state.bgMusicSelectedTrackId != null,
+                isBgMusicPreviewPlaying = currentlyPlaying && state.bgMusicEnabled && state.bgMusicSelectedTrackId != null,
                 previewingBgMusicTrackId = null
             )
         }
     }
 
     /**
-     * Toggles the draft on/off switch.
-     * Turning the toggle ON stops any active preview and starts the chosen background track
-     * from the very beginning. Nothing is persisted until [confirmSaveBackgroundMusicSettings] is called.
+     * Toggles background music ON or OFF immediately.
+     * Turning OFF clears the selected track and stops playback immediately.
+     * Turning ON enables the list with nothing selected and plays nothing until a track is tapped.
      */
     fun setDraftBgMusicEnabled(enabled: Boolean): BgMusicToggleAction {
-        val cur = _uiState.value
         if (enabled) {
-            val hadPreview = cur.previewingBgMusicTrackId != null || cur.playingSoundPreviewKey != null
-            val resolvedTrackId = cur.draftBgMusicSelectedTrackId ?: cur.bgMusicTracks.firstOrNull()?.id
-            val track = cur.bgMusicTracks.firstOrNull { it.id == resolvedTrackId }
             _uiState.update {
                 it.copy(
+                    bgMusicEnabled = true,
                     draftBgMusicEnabled = true,
-                    draftBgMusicSelectedTrackId = resolvedTrackId,
+                    bgMusicSelectedTrackId = null,
+                    draftBgMusicSelectedTrackId = null,
                     previewingBgMusicTrackId = null,
                     playingSoundPreviewKey = null,
-                    isBgMusicPreviewPlaying = track != null
+                    isBgMusicPreviewPlaying = false
                 )
             }
             return BgMusicToggleAction(
-                stopPreview = hadPreview,
-                startMainFromBeginningUri = track?.uri,
+                stopPreview = false,
+                startMainFromBeginningUri = null,
                 stopMain = false
             )
         }
 
         _uiState.update {
             it.copy(
+                bgMusicEnabled = false,
                 draftBgMusicEnabled = false,
+                bgMusicSelectedTrackId = null,
+                draftBgMusicSelectedTrackId = null,
+                previewingBgMusicTrackId = null,
                 isBgMusicPreviewPlaying = false
             )
         }
         return BgMusicToggleAction(
-            stopPreview = false,
+            stopPreview = true,
             startMainFromBeginningUri = null,
             stopMain = true
         )
     }
 
-    /** Updates draft volume (1..10). Nothing is persisted until Save. */
+    /** Updates and immediately saves volume (1..10). */
     fun setDraftBgMusicVolume(volume: Int): Int {
         val clamped = volume.coerceIn(
             BackgroundMusicPlayer.MIN_VOLUME,
             BackgroundMusicPlayer.MAX_VOLUME
         )
-        _uiState.update { it.copy(draftBgMusicVolume = clamped) }
+        _uiState.update { it.copy(bgMusicVolume = clamped, draftBgMusicVolume = clamped) }
         return clamped
     }
 
-    /** Updates draft Audio ducking toggle. Nothing is persisted until Save. */
+    /** Updates and immediately saves Audio ducking toggle. */
     fun setDraftBgMusicDuckingEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(draftBgMusicDuckingEnabled = enabled) }
+        _uiState.update { it.copy(bgMusicDuckingEnabled = enabled, draftBgMusicDuckingEnabled = enabled) }
     }
 
     /**
-     * Selects [trackId] in draft only (like a checkbox). Does not play anything.
-     * Tapping the already-selected track does nothing and keeps it selected.
+     * Selects [trackId], turns background music ON, and saves permanently.
+     * Returns the selected track so MainActivity plays it immediately.
      */
-    fun selectDraftBgMusicTrack(trackId: String) {
-        val cur = _uiState.value
-        if (cur.bgMusicTracks.none { it.id == trackId }) return
-        if (cur.draftBgMusicSelectedTrackId == trackId) return
-        _uiState.update { it.copy(draftBgMusicSelectedTrackId = trackId) }
-    }
-
-    /**
-     * Starts or stops preview playback for [trackId] without changing which track is selected.
-     * Pressing Play preview while background music is on turns background music off automatically;
-     * pressing Pause preview stops the preview and leaves background music off.
-     */
-    fun toggleBgMusicTrackPreview(trackId: String): BgMusicTrackPreviewAction {
-        val cur = _uiState.value
-        val track = cur.bgMusicTracks.firstOrNull { it.id == trackId }
-            ?: return BgMusicTrackPreviewAction(false, null, false)
-        val isPreviewingThis = cur.previewingBgMusicTrackId == trackId
-        if (isPreviewingThis) {
-            _uiState.update { it.copy(previewingBgMusicTrackId = null) }
-            return BgMusicTrackPreviewAction(
-                shouldPlayPreview = false,
-                trackUri = track.uri,
-                turnedOffBackgroundMusic = false
-            )
-        }
-        val bgWasOn = cur.draftBgMusicEnabled || cur.bgMusicEnabled || cur.isBgMusicPreviewPlaying
+    fun selectBgMusicTrackImmediate(trackId: String): CustomSoundEntry? {
+        val track = _uiState.value.bgMusicTracks.firstOrNull { it.id == trackId } ?: return null
         _uiState.update {
             it.copy(
-                previewingBgMusicTrackId = trackId,
-                playingSoundPreviewKey = null,
-                draftBgMusicEnabled = false,
-                bgMusicEnabled = if (bgWasOn) false else it.bgMusicEnabled,
-                isBgMusicPreviewPlaying = false
+                bgMusicEnabled = true,
+                draftBgMusicEnabled = true,
+                bgMusicSelectedTrackId = track.id,
+                draftBgMusicSelectedTrackId = track.id,
+                previewingBgMusicTrackId = null,
+                isBgMusicPreviewPlaying = true
             )
         }
-        return BgMusicTrackPreviewAction(
-            shouldPlayPreview = true,
-            trackUri = track.uri,
-            turnedOffBackgroundMusic = bgWasOn
-        )
+        return track
     }
 
-    fun onBgMusicTrackPreviewFinished(trackId: String) {
-        _uiState.update { state ->
-            if (state.previewingBgMusicTrackId == trackId) {
-                state.copy(previewingBgMusicTrackId = null)
-            } else {
-                state
-            }
-        }
-    }
-
-    /** Permanently adds a chosen music file to the track list and selects it in draft (does not auto-play). */
+    /** Permanently adds a chosen music file to the track list as an unselected row. */
     fun addBackgroundMusicTrack(
         uri: String,
         displayName: String
@@ -1375,8 +1311,7 @@ class ChessViewModel @JvmOverloads constructor(
         val updatedList = _uiState.value.bgMusicTracks + entry
         _uiState.update {
             it.copy(
-                bgMusicTracks = updatedList,
-                draftBgMusicSelectedTrackId = entry.id
+                bgMusicTracks = updatedList
             )
         }
         return entry to updatedList
@@ -1396,46 +1331,16 @@ class ChessViewModel @JvmOverloads constructor(
             it.copy(
                 bgMusicTracks = updatedList,
                 draftBgMusicSelectedTrackId = if (draftRemoved) null else it.draftBgMusicSelectedTrackId,
-                isBgMusicPreviewPlaying = if (draftRemoved) false else it.isBgMusicPreviewPlaying,
+                isBgMusicPreviewPlaying = if (draftRemoved || savedRemoved) false else it.isBgMusicPreviewPlaying,
                 previewingBgMusicTrackId = if (previewRemoved) null else it.previewingBgMusicTrackId,
-                bgMusicSelectedTrackId = if (savedRemoved) null else it.bgMusicSelectedTrackId,
-                bgMusicEnabled = if (savedRemoved) false else it.bgMusicEnabled
+                bgMusicSelectedTrackId = if (savedRemoved) null else it.bgMusicSelectedTrackId
             )
         }
         return Triple(updatedList, savedRemoved, draftRemoved || savedRemoved || previewRemoved)
     }
 
-    /**
-     * Commits draft background music on/off, volume, audio ducking, and selected track,
-     * then returns to Sound settings. Returns (savedEnabled, savedVolume, savedTrackId).
-     */
-    fun confirmSaveBackgroundMusicSettings(): Triple<Boolean, Int, String?> {
-        val cur = _uiState.value
-        val validTrackId = cur.draftBgMusicSelectedTrackId?.takeIf { id ->
-            cur.bgMusicTracks.any { it.id == id }
-        }
-        val savedEnabled = cur.draftBgMusicEnabled
-        val savedVolume = cur.draftBgMusicVolume.coerceIn(
-            BackgroundMusicPlayer.MIN_VOLUME,
-            BackgroundMusicPlayer.MAX_VOLUME
-        )
-        val savedDucking = cur.draftBgMusicDuckingEnabled
-        _uiState.update {
-            it.copy(
-                screen = AppScreen.SoundSettings,
-                bgMusicEnabled = savedEnabled,
-                bgMusicVolume = savedVolume,
-                bgMusicSelectedTrackId = validTrackId,
-                bgMusicDuckingEnabled = savedDucking,
-                isBgMusicPreviewPlaying = savedEnabled && validTrackId != null,
-                previewingBgMusicTrackId = null
-            )
-        }
-        return Triple(savedEnabled, savedVolume, validTrackId)
-    }
-
-    /** Discards unsaved draft background music edits and returns to Sound settings. */
-    fun closeBackgroundMusicSettingsWithoutSaving() {
+    /** Leaves Background music settings and returns to Sound settings (changes are already saved immediately). */
+    fun closeBackgroundMusicSettings() {
         _uiState.update { state ->
             state.copy(
                 screen = AppScreen.SoundSettings,
@@ -1443,7 +1348,6 @@ class ChessViewModel @JvmOverloads constructor(
                 draftBgMusicVolume = state.bgMusicVolume,
                 draftBgMusicSelectedTrackId = state.bgMusicSelectedTrackId,
                 draftBgMusicDuckingEnabled = state.bgMusicDuckingEnabled,
-                isBgMusicPreviewPlaying = state.bgMusicEnabled && state.savedBgMusicTrack != null,
                 previewingBgMusicTrackId = null
             )
         }

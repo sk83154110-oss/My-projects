@@ -297,21 +297,20 @@ class ChessUpgradeTest {
         assertEquals("Sound 7", soundChoiceDisplayLabel(choice7, list3))
         assertEquals("Sound 8", soundChoiceDisplayLabel(choice8, list3))
 
-        // Select and save Sound 7, then re-open picker and remove Sound 7.
-        vm.selectDraftSound(choice7)
-        val saved = vm.confirmSaveSoundChoice()
-        assertEquals(choice7, saved?.second)
+        // Selecting a custom sound saves it immediately and enables the event.
+        val saved = vm.selectSoundImmediate(SoundEvent.EN_PASSANT, choice7)
+        assertEquals(choice7, saved.second)
+        assertEquals(choice7, vm.uiState.value.soundChoices[SoundEvent.EN_PASSANT])
 
-        vm.openSoundPicker(SoundEvent.EN_PASSANT)
-        val (afterRemove, fallbackSaved) = vm.removeCustomSound(SoundEvent.EN_PASSANT, choice7.id)
+        // Removing the active saved sound clears the selection cleanly.
+        val (afterRemove, savedCleared) = vm.removeCustomSound(SoundEvent.EN_PASSANT, choice7.id)
         assertEquals(2, afterRemove.size)
         // Former Sound 8 automatically becomes Sound 7!
         assertEquals("Sound 6", soundChoiceDisplayLabel(choice6, afterRemove))
         assertEquals("Sound 7", soundChoiceDisplayLabel(choice8, afterRemove))
-        // Removing the active saved sound falls back cleanly to Sound 1.
-        assertEquals(SoundChoice.BuiltIn(0), fallbackSaved)
-        assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.soundChoices[SoundEvent.EN_PASSANT])
-        assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.draftSoundChoice)
+        assertTrue(savedCleared)
+        assertNull(vm.uiState.value.soundChoices[SoundEvent.EN_PASSANT])
+        assertNull(vm.uiState.value.draftSoundChoice)
     }
 
     @Test
@@ -632,7 +631,7 @@ class ChessUpgradeTest {
         vm.openSettings()
         vm.openSoundPicker(SoundEvent.PIECE_MOVE)
         vm.selectDraftSound(SoundChoice.BuiltIn(2))
-        vm.confirmSaveSoundChoice()
+        vm.closeSoundPickerWithoutSaving()
         vm.openStartMenu()
         advanceUntilIdle()
 
@@ -1063,12 +1062,13 @@ class ChessUpgradeTest {
         assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
         assertEquals(15, SoundEvent.entries.size)
 
-        // Opening a sound picker and saving returns to Sound settings (not main Settings).
+        // Opening a sound picker, tapping a row saves immediately, and Back returns to Sound settings.
         vm.openSoundPicker(SoundEvent.CHECK)
         assertEquals(AppScreen.SoundPicker(SoundEvent.CHECK), vm.uiState.value.screen)
-        vm.selectDraftSound(SoundChoice.BuiltIn(2))
-        val saved = vm.confirmSaveSoundChoice()
+        val saved = vm.selectSoundImmediate(SoundEvent.CHECK, SoundChoice.BuiltIn(2))
         assertEquals(SoundEvent.CHECK to SoundChoice.BuiltIn(2), saved)
+        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.soundChoices[SoundEvent.CHECK])
+        vm.closeSoundPickerWithoutSaving()
         assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
         assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.soundChoices[SoundEvent.CHECK])
 
@@ -1103,78 +1103,59 @@ class ChessUpgradeTest {
         }
         assertEquals(1.0f, BackgroundMusicPlayer.volumeToGain(10), 0.001f)
 
-        // Adding tracks accumulates the list over time and selects latest in draft without auto-playing.
+        // Adding tracks appends them to the list without auto-selecting or auto-playing.
         val (track1, list1) = vm.addBackgroundMusicTrack("content://music/calm.mp3", "Calm Piano")
         val (track2, list2) = vm.addBackgroundMusicTrack("content://music/focus.mp3", "Focus Loop")
         assertEquals(1, list1.size)
         assertEquals(2, list2.size)
-        assertEquals(track2.id, vm.uiState.value.draftBgMusicSelectedTrackId)
-        assertNull(vm.uiState.value.previewingBgMusicTrackId)
+        assertNull(vm.uiState.value.draftBgMusicSelectedTrackId)
+        assertNull(vm.uiState.value.bgMusicSelectedTrackId)
         assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
 
-        // Tapping a track name only selects it (does not play); tapping selected name again stays selected.
-        vm.selectDraftBgMusicTrack(track1.id)
+        // Tapping a track selects it immediately, saves permanently, and turns the toggle ON.
+        val selectedTrack1 = vm.selectBgMusicTrackImmediate(track1.id)
+        assertEquals(track1, selectedTrack1)
         assertEquals(track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
-        assertNull(vm.uiState.value.previewingBgMusicTrackId)
-        vm.selectDraftBgMusicTrack(track1.id)
-        assertEquals("Tapping selected track again must keep it selected", track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
-
-        // Separate preview button plays and pauses that one track without changing which track is selected.
-        val previewActionT2 = vm.toggleBgMusicTrackPreview(track2.id)
-        assertTrue(previewActionT2.shouldPlayPreview)
-        assertEquals(track2.uri, previewActionT2.trackUri)
-        assertEquals(track2.id, vm.uiState.value.previewingBgMusicTrackId)
-        assertEquals("Previewing another track must not change selection", track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
-
-        val pauseActionT2 = vm.toggleBgMusicTrackPreview(track2.id)
-        assertFalse(pauseActionT2.shouldPlayPreview)
-        assertNull(vm.uiState.value.previewingBgMusicTrackId)
-        assertEquals(track1.id, vm.uiState.value.draftBgMusicSelectedTrackId)
-
-        // If toggle is OFF and a preview is playing, turning toggle ON stops active preview
-        // and starts the chosen background track from the very beginning.
-        val previewStarted = vm.toggleBgMusicTrackPreview(track2.id)
-        assertTrue(previewStarted.shouldPlayPreview)
-        assertFalse(vm.uiState.value.draftBgMusicEnabled)
-        val toggleOnAction = vm.setDraftBgMusicEnabled(true)
-        assertTrue("Turning toggle ON must stop active preview", toggleOnAction.stopPreview)
-        assertEquals("Turning toggle ON must start the chosen background track from beginning", track1.uri, toggleOnAction.startMainFromBeginningUri)
-        assertFalse(toggleOnAction.stopMain)
-        assertNull(vm.uiState.value.previewingBgMusicTrackId)
+        assertEquals(track1.id, vm.uiState.value.bgMusicSelectedTrackId)
+        assertTrue(vm.uiState.value.bgMusicEnabled)
+        assertTrue(vm.uiState.value.draftBgMusicEnabled)
         assertTrue(vm.uiState.value.isBgMusicPreviewPlaying)
 
-        // Changing toggle and volume in draft does NOT commit until Save.
-        assertEquals(9, vm.setDraftBgMusicVolume(9))
-        assertEquals(10, vm.setDraftBgMusicVolume(42)) // clamped to 10
-        assertEquals(1, vm.setDraftBgMusicVolume(0))   // clamped to 1
-        vm.setDraftBgMusicVolume(8)
-
-        assertFalse("Saved enabled state must stay false before Save", vm.uiState.value.bgMusicEnabled)
-        assertNull("Saved track must stay null before Save", vm.uiState.value.bgMusicSelectedTrackId)
-        assertEquals(BackgroundMusicPlayer.DEFAULT_VOLUME, vm.uiState.value.bgMusicVolume)
-
-        // Leaving without saving discards draft edits and returns to SoundSettings.
-        vm.closeBackgroundMusicSettingsWithoutSaving()
-        assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
+        // Turning toggle OFF clears selection and requests stopping playback immediately.
+        val toggleOffAction = vm.setDraftBgMusicEnabled(false)
+        assertTrue(toggleOffAction.stopMain)
+        assertTrue(toggleOffAction.stopPreview)
         assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertFalse(vm.uiState.value.draftBgMusicEnabled)
         assertNull(vm.uiState.value.bgMusicSelectedTrackId)
-        assertEquals(BackgroundMusicPlayer.DEFAULT_VOLUME, vm.uiState.value.bgMusicVolume)
+        assertNull(vm.uiState.value.draftBgMusicSelectedTrackId)
+        assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
 
-        // Re-open, configure, and press Save: all three choices commit and survive navigation.
-        vm.openBackgroundMusicSettings(currentlyPlaying = false)
-        vm.selectDraftBgMusicTrack(track2.id)
-        vm.setDraftBgMusicEnabled(true)
+        // Turning toggle ON enables the list with nothing selected and plays nothing.
+        val toggleOnAction = vm.setDraftBgMusicEnabled(true)
+        assertNull(toggleOnAction.startMainFromBeginningUri)
+        assertFalse(toggleOnAction.stopMain)
+        assertTrue(vm.uiState.value.bgMusicEnabled)
+        assertNull(vm.uiState.value.bgMusicSelectedTrackId)
+        assertNull(vm.uiState.value.draftBgMusicSelectedTrackId)
+        assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
+
+        // Volume clamps and saves immediately without a Save button.
+        assertEquals(9, vm.setDraftBgMusicVolume(9))
+        assertEquals(10, vm.setDraftBgMusicVolume(42))
+        assertEquals(1, vm.setDraftBgMusicVolume(0))
         vm.setDraftBgMusicVolume(7)
-        val (savedEnabled, savedVol, savedTrackId) = vm.confirmSaveBackgroundMusicSettings()
+        assertEquals(7, vm.uiState.value.bgMusicVolume)
+
+        // Selecting track 2 saves and enables immediately; Back preserves saved state.
+        vm.selectBgMusicTrackImmediate(track2.id)
+        vm.closeBackgroundMusicSettings()
         assertEquals(AppScreen.SoundSettings, vm.uiState.value.screen)
-        assertTrue(savedEnabled)
-        assertEquals(7, savedVol)
-        assertEquals(track2.id, savedTrackId)
         assertTrue(vm.uiState.value.bgMusicEnabled)
         assertEquals(7, vm.uiState.value.bgMusicVolume)
         assertEquals(track2.id, vm.uiState.value.bgMusicSelectedTrackId)
 
-        // Removing the saved track updates the list and cleanly clears saved selection + disables music.
+        // Removing the saved track updates the list and clears saved selection + stops playback.
         vm.openBackgroundMusicSettings(currentlyPlaying = true)
         val (afterRemove, savedCleared, stopNow) = vm.removeBackgroundMusicTrack(track2.id)
         assertEquals(1, afterRemove.size)
@@ -1182,7 +1163,7 @@ class ChessUpgradeTest {
         assertTrue(savedCleared)
         assertTrue(stopNow)
         assertNull(vm.uiState.value.bgMusicSelectedTrackId)
-        assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
     }
 
     @Test
@@ -1312,36 +1293,22 @@ class ChessUpgradeTest {
         assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.draftSoundChoice)
         assertNull(vm.uiState.value.playingSoundPreviewKey)
 
-        // Tapping another sound selects it and deselects the previous one without starting preview.
+        // Tapping a sound selects, saves permanently, and enables the event immediately.
         vm.selectDraftSound(SoundChoice.BuiltIn(2))
         assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.draftSoundChoice)
-        assertNull(vm.uiState.value.playingSoundPreviewKey)
-        // Tapping the already-selected sound again keeps it selected.
-        vm.selectDraftSound(SoundChoice.BuiltIn(2))
-        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.draftSoundChoice)
-        // Nothing stored in saved choices until Save.
-        assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
+        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
+        assertTrue(vm.uiState.value.isSoundEnabled(SoundEvent.PIECE_MOVE))
+        assertEquals(ChessViewModel.soundPreviewKey(SoundChoice.BuiltIn(2)), vm.uiState.value.playingSoundPreviewKey)
 
-        // Separate preview button starts and stops preview for a single sound without altering selection.
-        assertTrue(vm.toggleSoundPreview(SoundChoice.BuiltIn(4)).shouldPlay)
-        assertEquals(ChessViewModel.soundPreviewKey(SoundChoice.BuiltIn(4)), vm.uiState.value.playingSoundPreviewKey)
-        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.draftSoundChoice)
-
-        // Pausing the preview stops it and resets key to null.
-        assertFalse(vm.toggleSoundPreview(SoundChoice.BuiltIn(4)).shouldPlay)
-        assertNull(vm.uiState.value.playingSoundPreviewKey)
-
-        // Leaving without saving discards selection; re-opening & pressing Save stores it permanently.
-        vm.closeSoundPickerWithoutSaving()
-        assertEquals(SoundChoice.BuiltIn(0), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
-
-        vm.openSoundPicker(SoundEvent.PIECE_MOVE)
+        // Tapping another sound switches the single selection immediately.
         vm.selectDraftSound(SoundChoice.BuiltIn(3))
-        vm.toggleSoundPreview(SoundChoice.BuiltIn(3))
-        val saved = vm.confirmSaveSoundChoice()
-        assertEquals(SoundEvent.PIECE_MOVE to SoundChoice.BuiltIn(3), saved)
         assertEquals(SoundChoice.BuiltIn(3), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
-        assertNull("Saving must clear any active preview", vm.uiState.value.playingSoundPreviewKey)
+        assertEquals(SoundChoice.BuiltIn(3), vm.uiState.value.draftSoundChoice)
+
+        // Pressing Back keeps the saved selection and clears the transient preview key.
+        vm.closeSoundPickerWithoutSaving()
+        assertEquals(SoundChoice.BuiltIn(3), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
+        assertNull(vm.uiState.value.playingSoundPreviewKey)
     }
 
     @Test
@@ -1430,68 +1397,35 @@ class ChessUpgradeTest {
 
         val (track1, _) = vm.addBackgroundMusicTrack("content://music/one.mp3", "Track One")
         val (track2, _) = vm.addBackgroundMusicTrack("content://music/two.mp3", "Track Two")
-        vm.selectDraftBgMusicTrack(track1.id)
-        vm.setDraftBgMusicEnabled(true)
-        vm.confirmSaveBackgroundMusicSettings()
+
+        // Tapping track 1 selects it, turns music ON, and saves permanently.
+        assertEquals(track1, vm.selectBgMusicTrackImmediate(track1.id))
         assertTrue(vm.uiState.value.bgMusicEnabled)
+        assertEquals(track1.id, vm.uiState.value.bgMusicSelectedTrackId)
 
-        // 1. Pressing Play preview on Background Music page while bg music is ON turns bg music OFF automatically.
-        vm.openBackgroundMusicSettings(currentlyPlaying = true)
-        assertTrue(vm.uiState.value.draftBgMusicEnabled)
-        val bgPreviewStart = vm.toggleBgMusicTrackPreview(track2.id)
-        assertTrue(bgPreviewStart.shouldPlayPreview)
-        assertTrue("Play preview must turn background music off", bgPreviewStart.turnedOffBackgroundMusic)
-        assertFalse(vm.uiState.value.draftBgMusicEnabled)
-        assertFalse(vm.uiState.value.bgMusicEnabled)
-        assertFalse(vm.uiState.value.isBgMusicPreviewPlaying)
-        assertEquals(track2.id, vm.uiState.value.previewingBgMusicTrackId)
-
-        // 2. Pressing Pause preview stops preview and keeps background music OFF.
-        val bgPreviewPause = vm.toggleBgMusicTrackPreview(track2.id)
-        assertFalse(bgPreviewPause.shouldPlayPreview)
-        assertNull(vm.uiState.value.previewingBgMusicTrackId)
-        assertFalse(vm.uiState.value.draftBgMusicEnabled)
-        assertFalse(vm.uiState.value.bgMusicEnabled)
-
-        // 3. Turning the background toggle ON while a preview is playing stops preview & starts track from beginning.
-        vm.toggleBgMusicTrackPreview(track2.id)
-        assertEquals(track2.id, vm.uiState.value.previewingBgMusicTrackId)
-        val toggleOn = vm.setDraftBgMusicEnabled(true)
-        assertTrue(toggleOn.stopPreview)
-        assertEquals(track1.uri, toggleOn.startMainFromBeginningUri)
-        assertNull(vm.uiState.value.previewingBgMusicTrackId)
-        assertTrue(vm.uiState.value.draftBgMusicEnabled)
-
-        // Save bg music ON again, then verify game sound previews play alongside background music without turning it off.
-        vm.confirmSaveBackgroundMusicSettings()
+        // Tapping track 2 switches selection immediately while keeping music ON.
+        assertEquals(track2, vm.selectBgMusicTrackImmediate(track2.id))
         assertTrue(vm.uiState.value.bgMusicEnabled)
+        assertEquals(track2.id, vm.uiState.value.bgMusicSelectedTrackId)
 
+        // Selecting a game sound does not turn background music off.
         vm.openSoundPicker(SoundEvent.CHECK)
-        val soundPreviewStart = vm.toggleSoundPreview(SoundChoice.BuiltIn(1))
-        assertTrue(soundPreviewStart.shouldPlay)
-        assertFalse("Game sound preview must NOT turn background music off", soundPreviewStart.turnedOffBackgroundMusic)
+        vm.selectSoundImmediate(SoundEvent.CHECK, SoundChoice.BuiltIn(1))
         assertTrue(vm.uiState.value.bgMusicEnabled)
-        assertTrue(vm.uiState.value.draftBgMusicEnabled)
+        assertEquals(track2.id, vm.uiState.value.bgMusicSelectedTrackId)
 
-        // Pausing the game sound preview leaves background music ON.
-        val soundPreviewPause = vm.toggleSoundPreview(SoundChoice.BuiltIn(1))
-        assertFalse(soundPreviewPause.shouldPlay)
+        // Turning background music OFF clears selection and stops music immediately.
+        vm.openBackgroundMusicSettings(currentlyPlaying = true)
+        val toggleOff = vm.setDraftBgMusicEnabled(false)
+        assertTrue(toggleOff.stopMain)
+        assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertNull(vm.uiState.value.bgMusicSelectedTrackId)
+
+        // Turning background music back ON leaves nothing selected and does not play until tapped.
+        val toggleOn = vm.setDraftBgMusicEnabled(true)
+        assertNull(toggleOn.startMainFromBeginningUri)
         assertTrue(vm.uiState.value.bgMusicEnabled)
-        assertNull(vm.uiState.value.playingSoundPreviewKey)
-
-        // If background music is OFF, starting/stopping a game sound preview leaves it OFF.
-        vm.openBackgroundMusicSettings(currentlyPlaying = false)
-        vm.setDraftBgMusicEnabled(false)
-        vm.confirmSaveBackgroundMusicSettings()
-        assertFalse(vm.uiState.value.bgMusicEnabled)
-
-        vm.openSoundPicker(SoundEvent.PIECE_CAPTURE)
-        val customSoundPreview = vm.toggleSoundPreview(SoundChoice.BuiltIn(2))
-        assertTrue(customSoundPreview.shouldPlay)
-        assertFalse(customSoundPreview.turnedOffBackgroundMusic)
-        assertFalse(vm.uiState.value.bgMusicEnabled)
-        vm.toggleSoundPreview(SoundChoice.BuiltIn(2))
-        assertFalse(vm.uiState.value.bgMusicEnabled)
+        assertNull(vm.uiState.value.bgMusicSelectedTrackId)
     }
 
     @Test
@@ -1778,43 +1712,30 @@ class ChessUpgradeTest {
         // Enable background music to ensure per-sound switches never affect background music.
         vm.openBackgroundMusicSettings(currentlyPlaying = false)
         val (track, _) = vm.addBackgroundMusicTrack("content://music/bg.mp3", "Background")
-        vm.selectDraftBgMusicTrack(track.id)
-        vm.setDraftBgMusicEnabled(true)
-        vm.confirmSaveBackgroundMusicSettings()
+        vm.selectBgMusicTrackImmediate(track.id)
         assertTrue(vm.uiState.value.bgMusicEnabled)
 
-        // Save Sound 3 for Piece Move.
+        // Select Sound 3 for Piece Move immediately.
         vm.openSoundPicker(SoundEvent.PIECE_MOVE)
         vm.selectDraftSound(SoundChoice.BuiltIn(2))
-        val saved = vm.confirmSaveSoundChoice()
-        assertEquals(SoundEvent.PIECE_MOVE to SoundChoice.BuiltIn(2), saved)
-
-        // Reopen Piece Move, start a preview, make an unsaved draft selection, then turn Piece Move OFF.
-        vm.openSoundPicker(SoundEvent.PIECE_MOVE)
-        vm.selectDraftSound(SoundChoice.BuiltIn(4))
-        val previewOn = vm.toggleSoundPreview(SoundChoice.BuiltIn(4))
-        assertTrue(previewOn.shouldPlay)
+        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
         assertNotNull(vm.uiState.value.playingSoundPreviewKey)
 
+        // Turning Piece Move OFF clears selection and stops playback without affecting others.
         vm.setSoundEventEnabled(SoundEvent.PIECE_MOVE, false)
         assertFalse(vm.uiState.value.isSoundEnabled(SoundEvent.PIECE_MOVE))
         assertNull("Turning sound off must stop its active preview", vm.uiState.value.playingSoundPreviewKey)
+        assertNull("Turning sound off must clear saved selection", vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
+        assertNull("Turning sound off must clear draft selection", vm.uiState.value.draftSoundChoice)
         assertTrue("Other game sounds remain ON", vm.uiState.value.isSoundEnabled(SoundEvent.PIECE_CAPTURE))
         assertTrue("Background music remains ON", vm.uiState.value.bgMusicEnabled)
 
-        // While OFF, preview, selection, and save are disabled/no-ops.
-        val blockedPreview = vm.toggleSoundPreview(SoundChoice.BuiltIn(1))
-        assertFalse(blockedPreview.shouldPlay)
-        vm.selectDraftSound(SoundChoice.BuiltIn(0))
-        assertNull(vm.confirmSaveSoundChoice())
-        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
-
-        // Turning Piece Move back ON restores the already saved sound choice (Sound 3) and re-enables controls.
+        // Turning Piece Move back ON re-enables controls with nothing selected and no playback.
         vm.setSoundEventEnabled(SoundEvent.PIECE_MOVE, true)
         assertTrue(vm.uiState.value.isSoundEnabled(SoundEvent.PIECE_MOVE))
-        assertEquals(SoundChoice.BuiltIn(2), vm.uiState.value.draftSoundChoice)
-        val previewAfterReEnable = vm.toggleSoundPreview(SoundChoice.BuiltIn(2))
-        assertTrue(previewAfterReEnable.shouldPlay)
+        assertNull(vm.uiState.value.soundChoices[SoundEvent.PIECE_MOVE])
+        assertNull(vm.uiState.value.draftSoundChoice)
+        assertNull(vm.uiState.value.playingSoundPreviewKey)
     }
 
     @Test
@@ -2288,10 +2209,8 @@ class ChessUpgradeTest {
         // Configure saved background music ON at custom volume 7.
         vm.openBackgroundMusicSettings(currentlyPlaying = false)
         val (track, _) = vm.addBackgroundMusicTrack("content://music/theme.mp3", "Theme")
-        vm.selectDraftBgMusicTrack(track.id)
         vm.setDraftBgMusicVolume(7)
-        vm.setDraftBgMusicEnabled(true)
-        vm.confirmSaveBackgroundMusicSettings()
+        vm.selectBgMusicTrackImmediate(track.id)
         runCurrent()
         assertEquals(7, vm.uiState.value.bgMusicVolume)
         assertTrue(vm.uiState.value.bgMusicEnabled)
@@ -2652,20 +2571,13 @@ class ChessUpgradeTest {
         assertTrue(vm.uiState.value.bgMusicDuckingEnabled)
         assertTrue(vm.uiState.value.draftBgMusicDuckingEnabled)
 
-        // Open Background music settings, toggle draft OFF, then press Back -> discarded, saved stays ON.
+        // Open Background music settings, toggle ducking OFF -> saved immediately and retained when reopened.
         vm.openBackgroundMusicSettings()
         vm.setDraftBgMusicDuckingEnabled(false)
         assertFalse(vm.uiState.value.draftBgMusicDuckingEnabled)
-        assertTrue("Saved setting must not change before Save", vm.uiState.value.bgMusicDuckingEnabled)
+        assertFalse(vm.uiState.value.bgMusicDuckingEnabled)
 
-        vm.closeBackgroundMusicSettingsWithoutSaving()
-        assertTrue(vm.uiState.value.bgMusicDuckingEnabled)
-        assertTrue(vm.uiState.value.draftBgMusicDuckingEnabled)
-
-        // Reopen, toggle draft OFF, then press Save -> committed cleanly and retained when reopened.
-        vm.openBackgroundMusicSettings()
-        vm.setDraftBgMusicDuckingEnabled(false)
-        vm.confirmSaveBackgroundMusicSettings()
+        vm.closeBackgroundMusicSettings()
         assertFalse(vm.uiState.value.bgMusicDuckingEnabled)
         assertFalse(vm.uiState.value.draftBgMusicDuckingEnabled)
 

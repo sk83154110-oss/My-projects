@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -738,16 +739,13 @@ class SettingsAccessibilityRobolectricTest {
                 draftVolume = draftVolume,
                 draftDuckingEnabled = draftDucking,
                 draftSelectedTrackId = null,
-                previewingTrackId = null,
                 tracks = emptyList(),
                 onToggleEnabled = { draftEnabled = it },
                 onVolumeChange = { draftVolume = it },
                 onToggleDuckingEnabled = { draftDucking = it },
                 onSelectTrack = {},
-                onToggleTrackPreview = {},
                 onRemoveTrack = {},
                 onChooseFromFile = {},
-                onSave = {},
                 onBack = {}
             )
         }
@@ -773,6 +771,126 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.waitForIdle()
         assertFalse(draftDucking)
         duckingSwitch.assertIsOff()
+    }
+
+    @Test
+    fun soundPickerAndBgMusicListsShowSingleChoiceRowsWithoutSaveOrPreviewButtons() {
+        val customSound = CustomSoundEntry("c1", "content://sound/chime.mp3", "Custom Chime")
+        var soundEnabled by mutableStateOf(true)
+        var soundChoice by mutableStateOf<SoundChoice?>(SoundChoice.BuiltIn(1))
+
+        composeRule.setContent {
+            SoundPickerScreen(
+                event = SoundEvent.PIECE_MOVE,
+                isEventEnabled = soundEnabled,
+                selectedChoice = soundChoice,
+                customSounds = listOf(customSound),
+                onToggleEnabled = { enabled ->
+                    soundEnabled = enabled
+                    soundChoice = null
+                },
+                onSelectBuiltIn = { idx ->
+                    soundEnabled = true
+                    soundChoice = SoundChoice.BuiltIn(idx)
+                },
+                onSelectCustomSound = { entry ->
+                    soundEnabled = true
+                    soundChoice = SoundChoice.CustomFile(entry.id, entry.uri, entry.displayName)
+                },
+                onRemoveCustomSound = {},
+                onChooseFromFiles = {},
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        // No Save or preview buttons anywhere.
+        composeRule.onNodeWithTag("sound_save").assertDoesNotExist()
+        composeRule.onNodeWithTag("sound_preview_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("sound_preview_6").assertDoesNotExist()
+
+        // Selected row adds ", selected"; unselected rows show only the name; custom row uses its own name only.
+        composeRule.onNodeWithTag("sound_option_1").assertTextEquals("Sound 1")
+        composeRule.onNodeWithTag("sound_option_2").assertTextEquals("Sound 2, selected")
+        composeRule.onNodeWithTag("sound_option_6").assertTextEquals("Custom Chime")
+        composeRule.onNodeWithTag("sound_choose_from_files").assertIsEnabled()
+
+        // Tapping custom sound row selects it immediately.
+        composeRule.onNodeWithTag("sound_option_6").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sound_option_2").assertTextEquals("Sound 2")
+        composeRule.onNodeWithTag("sound_option_6").assertTextEquals("Custom Chime, selected")
+
+        // Turning toggle OFF clears selection, disables rows and file picker, and appends ", disabled".
+        composeRule.onNodeWithTag("sound_event_enabled_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sound_option_1").assertTextEquals("Sound 1, disabled").assertIsNotEnabled()
+        composeRule.onNodeWithTag("sound_option_6").assertTextEquals("Custom Chime, disabled").assertIsNotEnabled()
+        composeRule.onNodeWithTag("sound_choose_from_files").assertIsNotEnabled()
+
+        // Turning toggle ON re-enables rows and file picker with nothing selected.
+        composeRule.onNodeWithTag("sound_event_enabled_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sound_option_1").assertTextEquals("Sound 1").assertIsEnabled()
+        composeRule.onNodeWithTag("sound_option_6").assertTextEquals("Custom Chime").assertIsEnabled()
+        composeRule.onNodeWithTag("sound_choose_from_files").assertIsEnabled()
+    }
+
+    @Test
+    fun bgMusicListShowsSingleChoiceRowsAndDisablesEverythingWhenOff() {
+        val track1 = CustomSoundEntry("t1", "content://music/calm.mp3", "Calm Piano")
+        val track2 = CustomSoundEntry("t2", "content://music/focus.mp3", "Focus Loop")
+        var enabled by mutableStateOf(true)
+        var selectedTrackId by mutableStateOf<String?>(track1.id)
+
+        composeRule.setContent {
+            BackgroundMusicSettingsScreen(
+                draftEnabled = enabled,
+                draftVolume = 5,
+                draftDuckingEnabled = true,
+                draftSelectedTrackId = selectedTrackId,
+                tracks = listOf(track1, track2),
+                onToggleEnabled = { next ->
+                    enabled = next
+                    selectedTrackId = null
+                },
+                onVolumeChange = {},
+                onToggleDuckingEnabled = {},
+                onSelectTrack = { id ->
+                    enabled = true
+                    selectedTrackId = id
+                },
+                onRemoveTrack = {},
+                onChooseFromFile = {},
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("bg_music_save").assertDoesNotExist()
+        composeRule.onNodeWithTag("bg_music_preview_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("bg_music_preview_2").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("bg_music_track_1").assertTextEquals("Calm Piano, selected")
+        composeRule.onNodeWithTag("bg_music_track_2").assertTextEquals("Focus Loop")
+        composeRule.onNodeWithTag("bg_music_choose_from_file").assertIsEnabled()
+
+        composeRule.onNodeWithTag("bg_music_track_2").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bg_music_track_1").assertTextEquals("Calm Piano")
+        composeRule.onNodeWithTag("bg_music_track_2").assertTextEquals("Focus Loop, selected")
+
+        composeRule.onNodeWithTag("bg_music_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bg_music_track_1").assertTextEquals("Calm Piano, disabled").assertIsNotEnabled()
+        composeRule.onNodeWithTag("bg_music_track_2").assertTextEquals("Focus Loop, disabled").assertIsNotEnabled()
+        composeRule.onNodeWithTag("bg_music_choose_from_file").assertIsNotEnabled()
+
+        composeRule.onNodeWithTag("bg_music_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bg_music_track_1").assertTextEquals("Calm Piano").assertIsEnabled()
+        composeRule.onNodeWithTag("bg_music_track_2").assertTextEquals("Focus Loop").assertIsEnabled()
+        composeRule.onNodeWithTag("bg_music_choose_from_file").assertIsEnabled()
     }
 
     @Test

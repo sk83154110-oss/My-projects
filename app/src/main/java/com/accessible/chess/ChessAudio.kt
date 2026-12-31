@@ -32,7 +32,7 @@ class ChessAudioController(
     initialLanguage: AppLanguage,
     initialEnginePackage: String?,
     initialVoiceName: String?,
-    initialSoundChoices: Map<SoundEvent, SoundChoice>,
+    initialSoundChoices: Map<SoundEvent, SoundChoice?>,
     initialSoundEnabled: Map<SoundEvent, Boolean> = SoundEvent.entries.associateWith { true },
     initialSpeechRate: Float = SpeechRateConfig.DEFAULT_RATE,
     private val onTtsStateChanged: (
@@ -82,7 +82,7 @@ class ChessAudioController(
     private var appliedSpeechRate: Float = Float.NaN
 
     @Volatile
-    private var soundChoices: Map<SoundEvent, SoundChoice> = initialSoundChoices
+    private var soundChoices: Map<SoundEvent, SoundChoice?> = initialSoundChoices
 
     @Volatile
     private var soundEnabled: Map<SoundEvent, Boolean> = initialSoundEnabled
@@ -307,7 +307,7 @@ class ChessAudioController(
         speak(sample, forceRepeat = true)
     }
 
-    fun updateSoundChoices(choices: Map<SoundEvent, SoundChoice>) {
+    fun updateSoundChoices(choices: Map<SoundEvent, SoundChoice?>) {
         soundChoices = choices
         soundPlayer.prewarm(choices)
     }

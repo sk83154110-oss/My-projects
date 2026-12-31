@@ -1,6 +1,6 @@
 {
-  "versionCode": 45,
-  "versionName": "1.45",
-  "whatsNew": "What's new in 1.45\nFixed the crash in Computer vs Computer mode\nApp still ships as a release build, so it stays fast",
+  "versionCode": 46,
+  "versionName": "1.46",
+  "whatsNew": "What's new in 1.46\nSound lists are single choice rows that read selected, or disabled when the toggle is off\nTapping a sound plays and saves it at once, and the Save and preview buttons are gone\nEvery sound list has an On/Off toggle that disables the whole list",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }

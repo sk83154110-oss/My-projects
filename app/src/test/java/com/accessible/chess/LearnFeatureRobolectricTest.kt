@@ -297,7 +297,6 @@ class LearnFeatureRobolectricTest {
                 onSelectCustomSound = { _, _ -> },
                 onRemoveCustomSound = { _, _ -> },
                 onChooseSoundFromFiles = {},
-                onSaveSoundChoice = {},
                 onBackFromSoundPicker = {},
                 onBackToStart = {
                     vm.openPlayTab()

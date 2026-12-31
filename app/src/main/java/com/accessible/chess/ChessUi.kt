@@ -231,19 +231,15 @@ fun AccessibleChessApp(
     onChangeBgMusicVolume: (Int) -> Unit = {},
     onToggleBgMusicDucking: (Boolean) -> Unit = {},
     onSelectBgMusicTrack: (String) -> Unit = {},
-    onToggleBgMusicTrackPreview: (String) -> Unit = {},
     onRemoveBgMusicTrack: (String) -> Unit = {},
     onChooseBgMusicFromFile: () -> Unit = {},
-    onSaveBgMusicSettings: () -> Unit = {},
     onBackFromBgMusicSettings: () -> Unit = {},
     onOpenSoundPicker: (SoundEvent) -> Unit,
     onToggleSoundEnabled: (SoundEvent, Boolean) -> Unit = { _, _ -> },
     onSelectBuiltInSound: (SoundEvent, Int) -> Unit,
     onSelectCustomSound: (SoundEvent, CustomSoundEntry) -> Unit,
-    onToggleSoundPreview: (SoundEvent, SoundChoice) -> Unit = { _, _ -> },
     onRemoveCustomSound: (SoundEvent, String) -> Unit,
     onChooseSoundFromFiles: (SoundEvent) -> Unit,
-    onSaveSoundChoice: () -> Unit,
     onBackFromSoundPicker: () -> Unit,
     onBackToStart: () -> Unit,
     onRequestLeaveGame: () -> Unit,
@@ -461,34 +457,30 @@ fun AccessibleChessApp(
             draftEnabled = uiState.draftBgMusicEnabled,
             draftVolume = uiState.draftBgMusicVolume,
             draftDuckingEnabled = uiState.draftBgMusicDuckingEnabled,
-            draftSelectedTrackId = uiState.draftBgMusicSelectedTrackId,
-            previewingTrackId = uiState.previewingBgMusicTrackId,
+            draftSelectedTrackId = if (uiState.draftBgMusicEnabled) uiState.draftBgMusicSelectedTrackId else null,
             tracks = uiState.bgMusicTracks,
             onToggleEnabled = onToggleBgMusicEnabled,
             onVolumeChange = onChangeBgMusicVolume,
             onToggleDuckingEnabled = onToggleBgMusicDucking,
             onSelectTrack = onSelectBgMusicTrack,
-            onToggleTrackPreview = onToggleBgMusicTrackPreview,
             onRemoveTrack = onRemoveBgMusicTrack,
             onChooseFromFile = onChooseBgMusicFromFile,
-            onSave = onSaveBgMusicSettings,
             onBack = onBackFromBgMusicSettings
         )
         is AppScreen.SoundPicker -> SoundPickerScreen(
             event = screen.event,
             isEventEnabled = uiState.isSoundEnabled(screen.event),
-            selectedChoice = uiState.draftSoundChoice
-                ?: uiState.soundChoices[screen.event]
-                ?: SoundChoice.DEFAULT,
-            playingPreviewKey = uiState.playingSoundPreviewKey,
+            selectedChoice = if (uiState.isSoundEnabled(screen.event)) {
+                uiState.draftSoundChoice ?: uiState.soundChoices[screen.event]
+            } else {
+                null
+            },
             customSounds = uiState.customSounds[screen.event].orEmpty(),
             onToggleEnabled = { enabled -> onToggleSoundEnabled(screen.event, enabled) },
             onSelectBuiltIn = { idx -> onSelectBuiltInSound(screen.event, idx) },
             onSelectCustomSound = { entry -> onSelectCustomSound(screen.event, entry) },
-            onTogglePreview = { choice -> onToggleSoundPreview(screen.event, choice) },
             onRemoveCustomSound = { entryId -> onRemoveCustomSound(screen.event, entryId) },
             onChooseFromFiles = { onChooseSoundFromFiles(screen.event) },
-            onSave = onSaveSoundChoice,
             onBack = onBackFromSoundPicker
         )
         AppScreen.Board -> ChessBoardScreen(
