@@ -1647,16 +1647,18 @@ internal fun UpdateAvailableDialog(
 
                 val whatsNewItems = updateInfo.whatsNewItems
                 if (whatsNewItems.isNotEmpty()) {
-                    val whatsNewHeading = if (updateInfo.versionName.startsWith("version", ignoreCase = true)) {
-                        "What's new in ${updateInfo.versionName}"
-                    } else {
-                        "What's new in version ${updateInfo.versionName}"
-                    }
+                    val cleanVersionName = updateInfo.versionName
+                        .trim()
+                        .removePrefix("Version")
+                        .removePrefix("version")
+                        .trim()
                     Text(
-                        text = whatsNewHeading,
+                        text = "What's new in Version $cleanVersionName",
                         color = HighContrastPalette.TextPrimary,
-                        fontSize = 18.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("update_dialog_whats_new_heading")

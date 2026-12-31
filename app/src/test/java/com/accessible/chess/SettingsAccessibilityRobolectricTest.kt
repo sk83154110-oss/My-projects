@@ -837,7 +837,13 @@ class SettingsAccessibilityRobolectricTest {
             composeRule.onNodeWithTag("sound_option_6").fetchSemanticsNode()
                 .config.getOrNull(SemanticsActions.OnLongClick)
         )
-        composeRule.onNodeWithTag("sound_choose_from_files").assertIsNotEnabled()
+        composeRule.onNodeWithTag("sound_choose_from_files")
+            .assertIsNotEnabled()
+            .assertHasNoClickAction()
+        assertNull(
+            composeRule.onNodeWithTag("sound_choose_from_files").fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.Role)
+        )
 
         // Turning toggle ON re-enables rows and file picker with nothing selected.
         composeRule.onNodeWithTag("sound_event_enabled_switch").performScrollTo().performClick()
@@ -905,7 +911,13 @@ class SettingsAccessibilityRobolectricTest {
             composeRule.onNodeWithTag("bg_music_track_1").fetchSemanticsNode()
                 .config.getOrNull(SemanticsActions.OnLongClick)
         )
-        composeRule.onNodeWithTag("bg_music_choose_from_file").assertIsNotEnabled()
+        composeRule.onNodeWithTag("bg_music_choose_from_file")
+            .assertIsNotEnabled()
+            .assertHasNoClickAction()
+        assertNull(
+            composeRule.onNodeWithTag("bg_music_choose_from_file").fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.Role)
+        )
 
         composeRule.onNodeWithTag("bg_music_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -984,17 +996,18 @@ class SettingsAccessibilityRobolectricTest {
             assertEquals(v48, vm4.uiState.value.availableUpdate)
             assertEquals(48L, storage.loadLastShownUpdateVersionCode())
 
-            // 5. Dialog heading dynamically displays "What's new in version 1.47".
+            // 5. Dialog heading dynamically displays "What's new in Version 1.48" on one line.
+            val v48HeadingInfo = v48.copy(versionName = "1.48")
             composeRule.setContent {
                 UpdateAvailableDialog(
-                    updateInfo = v47,
+                    updateInfo = v48HeadingInfo,
                     onUpdateNow = {},
                     onDismissLater = {}
                 )
             }
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("update_dialog_whats_new_heading")
-                .assertTextEquals("What's new in version 1.47")
+                .assertTextEquals("What's new in Version 1.48")
         } finally {
             Dispatchers.resetMain()
         }

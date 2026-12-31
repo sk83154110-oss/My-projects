@@ -1,6 +1,6 @@
 {
-  "versionCode": 47,
-  "versionName": "1.47",
-  "whatsNew": "The update dialog no longer appears twice for the same version\nThe update download link now points to that exact release\nDisabled sound rows now read disabled once, with TalkBack's non-clickable sound\nThe What's new heading now shows the version number",
-  "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/download/build-55/app-debug.apk"
+  "versionCode": 48,
+  "versionName": "1.48",
+  "whatsNew": "The What's new heading now reads What's new in Version followed by the number, on one line\nChoose from your file now reads as a non-clickable item when its list is off",
+  "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }

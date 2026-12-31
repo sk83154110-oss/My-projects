@@ -1247,48 +1247,79 @@ internal fun BackgroundMusicSettingsScreen(
                     }
                 }
 
-                // 5. Choose from file button (disabled when background music toggle is off)
-                Button(
-                    onClick = {
-                        removeRevealedId = null
-                        onChooseFromFile()
-                    },
-                    enabled = draftEnabled,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        2.dp,
-                        if (draftEnabled) HighContrastPalette.AccentCyan else HighContrastPalette.Border
-                    ),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HighContrastPalette.SurfaceElevated,
-                        contentColor = HighContrastPalette.TextPrimary,
-                        disabledContainerColor = HighContrastPalette.Surface,
-                        disabledContentColor = disabledTextColor
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 60.dp)
-                        .testTag("bg_music_choose_from_file")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                // 5. Choose from file button (non-clickable item with no click action when toggle is off)
+                if (draftEnabled) {
+                    Button(
+                        onClick = {
+                            removeRevealedId = null
+                            onChooseFromFile()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighContrastPalette.SurfaceElevated,
+                            contentColor = HighContrastPalette.TextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .testTag("bg_music_choose_from_file")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AudioFile,
-                            contentDescription = null,
-                            tint = if (draftEnabled) HighContrastPalette.AccentCyan else disabledTextColor,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            text = "Choose from file",
-                            color = if (draftEnabled) HighContrastPalette.TextPrimary else disabledTextColor,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AudioFile,
+                                contentDescription = null,
+                                tint = HighContrastPalette.AccentCyan,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                text = "Choose from file",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = HighContrastPalette.Surface,
+                        border = BorderStroke(2.dp, HighContrastPalette.Border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .testTag("bg_music_choose_from_file")
+                            .semantics(mergeDescendants = true) {
+                                disabled()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AudioFile,
+                                contentDescription = null,
+                                tint = disabledTextColor,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                text = "Choose from file",
+                                color = disabledTextColor,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -1774,48 +1805,79 @@ internal fun SoundPickerScreen(
                     )
                 }
 
-                // Choose from your files (zero-permission ACTION_OPEN_DOCUMENT picker).
-                Button(
-                    onClick = {
-                        removeRevealedId = null
-                        onChooseFromFiles()
-                    },
-                    enabled = isEventEnabled,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        2.dp,
-                        if (isEventEnabled) HighContrastPalette.AccentCyan else HighContrastPalette.Border
-                    ),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HighContrastPalette.SurfaceElevated,
-                        contentColor = HighContrastPalette.TextPrimary,
-                        disabledContainerColor = HighContrastPalette.Surface,
-                        disabledContentColor = disabledTextColor
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 60.dp)
-                        .testTag("sound_choose_from_files")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                // Choose from your files (non-clickable item with no click action when toggle is off).
+                if (isEventEnabled) {
+                    Button(
+                        onClick = {
+                            removeRevealedId = null
+                            onChooseFromFiles()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.AccentCyan),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighContrastPalette.SurfaceElevated,
+                            contentColor = HighContrastPalette.TextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .testTag("sound_choose_from_files")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AudioFile,
-                            contentDescription = null,
-                            tint = if (isEventEnabled) HighContrastPalette.AccentCyan else disabledTextColor,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            text = "Choose from your files",
-                            color = if (isEventEnabled) HighContrastPalette.TextPrimary else disabledTextColor,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AudioFile,
+                                contentDescription = null,
+                                tint = HighContrastPalette.AccentCyan,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                text = "Choose from your files",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = HighContrastPalette.Surface,
+                        border = BorderStroke(2.dp, HighContrastPalette.Border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .testTag("sound_choose_from_files")
+                            .semantics(mergeDescendants = true) {
+                                disabled()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AudioFile,
+                                contentDescription = null,
+                                tint = disabledTextColor,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                text = "Choose from your files",
+                                color = disabledTextColor,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }

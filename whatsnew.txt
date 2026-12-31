@@ -1,4 +1,2 @@
-The update dialog no longer appears twice for the same version
-The update download link now points to that exact release
-Disabled sound rows now read disabled once, with TalkBack's non-clickable sound
-The What's new heading now shows the version number
+The What's new heading now reads What's new in Version followed by the number, on one line
+Choose from your file now reads as a non-clickable item when its list is off
