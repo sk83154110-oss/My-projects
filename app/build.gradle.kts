@@ -17,8 +17,8 @@ android {
     applicationId = "com.accessible.chess"
     minSdk = 24
     targetSdk = 36
-    versionCode = 44
-    versionName = "1.44"
+    versionCode = 45
+    versionName = "1.45"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
@@ -47,8 +47,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = true
-      isShrinkResources = true
+      isMinifyEnabled = false
+      isShrinkResources = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
