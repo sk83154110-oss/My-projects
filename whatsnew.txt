@@ -1,4 +1,4 @@
-What's new in 1.46
-Sound lists are single choice rows that read selected, or disabled when the toggle is off
-Tapping a sound plays and saves it at once, and the Save and preview buttons are gone
-Every sound list has an On/Off toggle that disables the whole list
+The update dialog no longer appears twice for the same version
+The update download link now points to that exact release
+Disabled sound rows now read disabled once, with TalkBack's non-clickable sound
+The What's new heading now shows the version number

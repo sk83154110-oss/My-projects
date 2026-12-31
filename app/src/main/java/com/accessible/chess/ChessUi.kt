@@ -1573,7 +1573,7 @@ private fun LeaveGameConfirmDialog(
 }
 
 @Composable
-private fun UpdateAvailableDialog(
+internal fun UpdateAvailableDialog(
     updateInfo: AppUpdateInfo,
     onUpdateNow: () -> Unit,
     onDismissLater: () -> Unit
@@ -1647,8 +1647,13 @@ private fun UpdateAvailableDialog(
 
                 val whatsNewItems = updateInfo.whatsNewItems
                 if (whatsNewItems.isNotEmpty()) {
+                    val whatsNewHeading = if (updateInfo.versionName.startsWith("version", ignoreCase = true)) {
+                        "What's new in ${updateInfo.versionName}"
+                    } else {
+                        "What's new in version ${updateInfo.versionName}"
+                    }
                     Text(
-                        text = "What's new",
+                        text = whatsNewHeading,
                         color = HighContrastPalette.TextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,

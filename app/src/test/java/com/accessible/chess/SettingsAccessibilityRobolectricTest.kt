@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -821,11 +822,21 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.onNodeWithTag("sound_option_2").assertTextEquals("Sound 2")
         composeRule.onNodeWithTag("sound_option_6").assertTextEquals("Custom Chime, selected")
 
-        // Turning toggle OFF clears selection, disables rows and file picker, and appends ", disabled".
+        // Turning toggle OFF clears selection, disables rows and file picker, keeps only the name, and removes click actions.
         composeRule.onNodeWithTag("sound_event_enabled_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("sound_option_1").assertTextEquals("Sound 1, disabled").assertIsNotEnabled()
-        composeRule.onNodeWithTag("sound_option_6").assertTextEquals("Custom Chime, disabled").assertIsNotEnabled()
+        composeRule.onNodeWithTag("sound_option_1")
+            .assertTextEquals("Sound 1")
+            .assertIsNotEnabled()
+            .assertHasNoClickAction()
+        composeRule.onNodeWithTag("sound_option_6")
+            .assertTextEquals("Custom Chime")
+            .assertIsNotEnabled()
+            .assertHasNoClickAction()
+        assertNull(
+            composeRule.onNodeWithTag("sound_option_6").fetchSemanticsNode()
+                .config.getOrNull(SemanticsActions.OnLongClick)
+        )
         composeRule.onNodeWithTag("sound_choose_from_files").assertIsNotEnabled()
 
         // Turning toggle ON re-enables rows and file picker with nothing selected.
@@ -882,8 +893,18 @@ class SettingsAccessibilityRobolectricTest {
 
         composeRule.onNodeWithTag("bg_music_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("bg_music_track_1").assertTextEquals("Calm Piano, disabled").assertIsNotEnabled()
-        composeRule.onNodeWithTag("bg_music_track_2").assertTextEquals("Focus Loop, disabled").assertIsNotEnabled()
+        composeRule.onNodeWithTag("bg_music_track_1")
+            .assertTextEquals("Calm Piano")
+            .assertIsNotEnabled()
+            .assertHasNoClickAction()
+        composeRule.onNodeWithTag("bg_music_track_2")
+            .assertTextEquals("Focus Loop")
+            .assertIsNotEnabled()
+            .assertHasNoClickAction()
+        assertNull(
+            composeRule.onNodeWithTag("bg_music_track_1").fetchSemanticsNode()
+                .config.getOrNull(SemanticsActions.OnLongClick)
+        )
         composeRule.onNodeWithTag("bg_music_choose_from_file").assertIsNotEnabled()
 
         composeRule.onNodeWithTag("bg_music_toggle").performScrollTo().performClick()
@@ -891,6 +912,92 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.onNodeWithTag("bg_music_track_1").assertTextEquals("Calm Piano").assertIsEnabled()
         composeRule.onNodeWithTag("bg_music_track_2").assertTextEquals("Focus Loop").assertIsEnabled()
         composeRule.onNodeWithTag("bg_music_choose_from_file").assertIsEnabled()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun updateDialogHeadingShowsVersionNameAndNeverRepeatsShownOrLowerVersionCode() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val prefs = context.getSharedPreferences("accessible_chess_settings", Context.MODE_PRIVATE)
+            prefs.edit().clear().commit()
+            val storage = SettingsStorage(context)
+
+            val v47 = AppUpdateInfo(
+                versionCode = 47L,
+                versionName = "1.47",
+                whatsNew = "First change\nSecond change",
+                downloadUrl = "https://github.com/sk83154110-oss/My-projects/releases/download/build-12/app-debug.apk"
+            )
+            val v46 = v47.copy(versionCode = 46L, versionName = "1.46")
+            val v48 = v47.copy(versionCode = 48L, versionName = "1.48")
+
+            // 1. First launch sees 47 -> dialog shows and persists 47.
+            val vm1 = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 10L,
+                updateChecker = { UpdateCheckResult.UpdateAvailable(v47) },
+                initialSettingsStorage = storage
+            )
+            vm1.checkForUpdatesOnLaunch(installedVersionCode = 45L)
+            advanceUntilIdle()
+            assertEquals(v47, vm1.uiState.value.availableUpdate)
+            assertEquals(47L, storage.loadLastShownUpdateVersionCode())
+
+            // 2. Second launch seeing 47 -> dialog stays hidden.
+            val vm2 = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 10L,
+                updateChecker = { UpdateCheckResult.UpdateAvailable(v47) },
+                initialSettingsStorage = storage
+            )
+            vm2.checkForUpdatesOnLaunch(installedVersionCode = 45L)
+            advanceUntilIdle()
+            assertNull(vm2.uiState.value.availableUpdate)
+
+            // 3. Launch seeing lower version 46 -> dialog stays hidden.
+            val vm3 = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 10L,
+                updateChecker = { UpdateCheckResult.UpdateAvailable(v46) },
+                initialSettingsStorage = storage
+            )
+            vm3.checkForUpdatesOnLaunch(installedVersionCode = 45L)
+            advanceUntilIdle()
+            assertNull(vm3.uiState.value.availableUpdate)
+
+            // 4. Launch seeing higher version 48 -> dialog shows and updates stored version to 48.
+            val vm4 = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 10L,
+                updateChecker = { UpdateCheckResult.UpdateAvailable(v48) },
+                initialSettingsStorage = storage
+            )
+            vm4.checkForUpdatesOnLaunch(installedVersionCode = 45L)
+            advanceUntilIdle()
+            assertEquals(v48, vm4.uiState.value.availableUpdate)
+            assertEquals(48L, storage.loadLastShownUpdateVersionCode())
+
+            // 5. Dialog heading dynamically displays "What's new in version 1.47".
+            composeRule.setContent {
+                UpdateAvailableDialog(
+                    updateInfo = v47,
+                    onUpdateNow = {},
+                    onDismissLater = {}
+                )
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("update_dialog_whats_new_heading")
+                .assertTextEquals("What's new in version 1.47")
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

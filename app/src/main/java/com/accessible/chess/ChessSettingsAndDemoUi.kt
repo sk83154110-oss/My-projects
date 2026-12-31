@@ -80,7 +80,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -1319,11 +1321,7 @@ private fun BackgroundMusicTrackItem(
         isSelected -> HighContrastPalette.AccentGold
         else -> HighContrastPalette.TextSecondary
     }
-    val rowText = when {
-        !enabled -> "$fileName, disabled"
-        isSelected -> "$fileName, selected"
-        else -> fileName
-    }
+    val rowText = if (enabled && isSelected) "$fileName, selected" else fileName
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
@@ -1335,12 +1333,20 @@ private fun BackgroundMusicTrackItem(
                 .heightIn(min = 60.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .testTag("bg_music_track_$trackIndex")
-                .combinedClickable(
-                    enabled = enabled,
-                    role = Role.RadioButton,
-                    onClick = onSelect,
-                    onLongClick = onLongClick,
-                    onLongClickLabel = "Show remove button"
+                .then(
+                    if (enabled) {
+                        Modifier.combinedClickable(
+                            role = Role.RadioButton,
+                            onClick = onSelect,
+                            onLongClick = onLongClick,
+                            onLongClickLabel = "Show remove button"
+                        )
+                    } else {
+                        Modifier.semantics(mergeDescendants = true) {
+                            disabled()
+                            role = Role.RadioButton
+                        }
+                    }
                 )
                 .semantics {
                     selected = enabled && isSelected
@@ -1837,11 +1843,7 @@ private fun BuiltInSoundOptionRow(
         isSelected -> HighContrastPalette.AccentGold
         else -> HighContrastPalette.TextSecondary
     }
-    val rowText = when {
-        !enabled -> "Sound $soundNumber, disabled"
-        isSelected -> "Sound $soundNumber, selected"
-        else -> "Sound $soundNumber"
-    }
+    val rowText = if (enabled && isSelected) "Sound $soundNumber, selected" else "Sound $soundNumber"
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -1852,7 +1854,16 @@ private fun BuiltInSoundOptionRow(
             .heightIn(min = 60.dp)
             .clip(RoundedCornerShape(14.dp))
             .testTag("sound_option_$soundNumber")
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .then(
+                if (enabled) {
+                    Modifier.clickable(role = Role.RadioButton, onClick = onSelect)
+                } else {
+                    Modifier.semantics(mergeDescendants = true) {
+                        disabled()
+                        role = Role.RadioButton
+                    }
+                }
+            )
             .semantics {
                 selected = enabled && isSelected
             }
@@ -1910,11 +1921,7 @@ private fun CustomSoundOptionItem(
         isSelected -> HighContrastPalette.AccentGold
         else -> HighContrastPalette.TextSecondary
     }
-    val rowText = when {
-        !enabled -> "$fileName, disabled"
-        isSelected -> "$fileName, selected"
-        else -> fileName
-    }
+    val rowText = if (enabled && isSelected) "$fileName, selected" else fileName
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
@@ -1926,12 +1933,20 @@ private fun CustomSoundOptionItem(
                 .heightIn(min = 60.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .testTag("sound_option_$soundNumber")
-                .combinedClickable(
-                    enabled = enabled,
-                    role = Role.RadioButton,
-                    onClick = onSelect,
-                    onLongClick = onLongClick,
-                    onLongClickLabel = "Show remove button"
+                .then(
+                    if (enabled) {
+                        Modifier.combinedClickable(
+                            role = Role.RadioButton,
+                            onClick = onSelect,
+                            onLongClick = onLongClick,
+                            onLongClickLabel = "Show remove button"
+                        )
+                    } else {
+                        Modifier.semantics(mergeDescendants = true) {
+                            disabled()
+                            role = Role.RadioButton
+                        }
+                    }
                 )
                 .semantics {
                     selected = enabled && isSelected

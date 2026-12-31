@@ -490,6 +490,18 @@ class SettingsStorage(context: Context) {
         prefs.edit().putInt(KEY_DEMO_BLACK_LEVEL, level.coerceIn(1, 10)).apply()
     }
 
+    /** Highest versionCode for which the update dialog has already been shown on this device. */
+    fun loadLastShownUpdateVersionCode(): Long =
+        prefs.getLong(KEY_LAST_SHOWN_UPDATE_VERSION_CODE, 0L).coerceAtLeast(0L)
+
+    /** Stores the max of the existing value and [versionCode] so it never moves backward. */
+    fun saveLastShownUpdateVersionCode(versionCode: Long) {
+        val current = loadLastShownUpdateVersionCode()
+        if (versionCode > current) {
+            prefs.edit().putLong(KEY_LAST_SHOWN_UPDATE_VERSION_CODE, versionCode).apply()
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "accessible_chess_settings"
         private const val KEY_LANGUAGE = "announcement_language"
@@ -529,6 +541,7 @@ class SettingsStorage(context: Context) {
         private const val KEY_GAMES_PLAYED = "games_played"
         private const val KEY_GAMES_WON = "games_won"
         private const val KEY_GAMES_DRAWN = "games_drawn"
+        private const val KEY_LAST_SHOWN_UPDATE_VERSION_CODE = "last_shown_update_version_code"
         private const val TYPE_BUILTIN = "builtin"
         private const val TYPE_CUSTOM = "custom"
         private const val TYPE_NONE = "none"

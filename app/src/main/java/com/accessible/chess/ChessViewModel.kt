@@ -393,6 +393,8 @@ class ChessViewModel @JvmOverloads constructor(
     private var updateJob: Job? = null
     private var voiceListenJob: Job? = null
     private var hasRunLaunchUpdateCheck: Boolean = false
+    private var lastShownUpdateVersionCode: Long =
+        initialSettingsStorage?.loadLastShownUpdateVersionCode() ?: 0L
     private var hasAnnouncedStockfishFallback: Boolean = false
     private var hasAnnouncedMaiaFallback: Boolean = false
     private var lastAnnouncedMaiaDownloadStep: Int = 0
@@ -469,6 +471,22 @@ class ChessViewModel @JvmOverloads constructor(
     // App Update Check (Silent Launch Check & On-Demand Settings Check)
     // ------------------------------------------------------------------------
 
+    /**
+     * Records [info] as shown and returns true if its versionCode is higher than any previously
+     * shown update dialog on this device; returns false if it must stay hidden.
+     */
+    private fun recordAndShouldShowUpdateDialog(info: AppUpdateInfo): Boolean {
+        val persisted = settingsStorage?.loadLastShownUpdateVersionCode() ?: 0L
+        val highestShown = maxOf(lastShownUpdateVersionCode, persisted)
+        if (info.versionCode <= highestShown) {
+            lastShownUpdateVersionCode = highestShown
+            return false
+        }
+        lastShownUpdateVersionCode = info.versionCode
+        settingsStorage?.saveLastShownUpdateVersionCode(info.versionCode)
+        return true
+    }
+
     /** Runs once on app launch off the main thread; fails silently with zero delay or message. */
     fun checkForUpdatesOnLaunch(installedVersionCode: Long) {
         if (hasRunLaunchUpdateCheck) return
@@ -479,7 +497,7 @@ class ChessViewModel @JvmOverloads constructor(
             } catch (_: Throwable) {
                 UpdateCheckResult.Failed
             }
-            if (result is UpdateCheckResult.UpdateAvailable) {
+            if (result is UpdateCheckResult.UpdateAvailable && recordAndShouldShowUpdateDialog(result.info)) {
                 _uiState.update { it.copy(availableUpdate = result.info) }
             }
         }
@@ -496,10 +514,15 @@ class ChessViewModel @JvmOverloads constructor(
             } catch (_: Throwable) {
                 UpdateCheckResult.Failed
             }
+            val dialogUpdate = if (result is UpdateCheckResult.UpdateAvailable && recordAndShouldShowUpdateDialog(result.info)) {
+                result.info
+            } else {
+                null
+            }
             _uiState.update { state ->
                 state.copy(
                     isCheckingForUpdates = false,
-                    availableUpdate = if (result is UpdateCheckResult.UpdateAvailable) result.info else state.availableUpdate
+                    availableUpdate = dialogUpdate ?: state.availableUpdate
                 )
             }
             val message = when (result) {
@@ -568,6 +591,10 @@ class ChessViewModel @JvmOverloads constructor(
         settingsStorage: SettingsStorage? = this.settingsStorage
     ) {
         this.settingsStorage = settingsStorage
+        lastShownUpdateVersionCode = maxOf(
+            lastShownUpdateVersionCode,
+            settingsStorage?.loadLastShownUpdateVersionCode() ?: 0L
+        )
         val normalizedCustom = SoundEvent.entries.associateWith { event ->
             customSounds[event].orEmpty()
         }
