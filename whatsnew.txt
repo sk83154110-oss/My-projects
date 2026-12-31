@@ -1,5 +1,5 @@
-What's new in 1.39
-Learn tab now shows a single section called The Basics holding all six chapters in order
-Settings is now the third tab in the bottom navigation bar beside Play and Learn in English
-Removed the top right Settings button from the start screen
-Settings screen keeps its Back button and shows the bottom bar while deeper settings screens remain unchanged
+What's new in 1.40
+Learn section screen back button now reads Back in English in every app language
+The Basics row now speaks only its name, without the part word or the chapter count
+Each Maia model now has its own Download button with downloaded or available to download status
+App is now shrunk and optimized, so it is smaller and lighter

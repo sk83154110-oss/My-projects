@@ -1,6 +1,6 @@
 {
-  "versionCode": 39,
-  "versionName": "1.39",
-  "whatsNew": "What's new in 1.39\nLearn tab now shows a single section called The Basics holding all six chapters in order\nSettings is now the third tab in the bottom navigation bar beside Play and Learn in English\nRemoved the top right Settings button from the start screen\nSettings screen keeps its Back button and shows the bottom bar while deeper settings screens remain unchanged",
+  "versionCode": 40,
+  "versionName": "1.40",
+  "whatsNew": "What's new in 1.40\nLearn section screen back button now reads Back in English in every app language\nThe Basics row now speaks only its name, without the part word or the chapter count\nEach Maia model now has its own Download button with downloaded or available to download status\nApp is now shrunk and optimized, so it is smaller and lighter",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }
