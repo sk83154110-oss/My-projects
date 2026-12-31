@@ -2590,13 +2590,14 @@ internal fun MaiaModelScreen(
                                         .heightIn(min = 48.dp)
                                         .testTag("maia_download_$tagSuffix")
                                         .semantics {
-                                            contentDescription = "Download ${model.label}"
+                                            contentDescription = "Download, ${model.megabytes} MB"
                                         }
                                 ) {
                                     Text(
                                         text = "Download",
                                         fontSize = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.clearAndSetSemantics {}
                                     )
                                 }
                             }

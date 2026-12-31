@@ -1,6 +1,6 @@
 {
-  "versionCode": 40,
-  "versionName": "1.40",
-  "whatsNew": "What's new in 1.40\nLearn section screen back button now reads Back in English in every app language\nThe Basics row now speaks only its name, without the part word or the chapter count\nEach Maia model now has its own Download button with downloaded or available to download status\nApp is now shrunk and optimized, so it is smaller and lighter",
+  "versionCode": 41,
+  "versionName": "1.41",
+  "whatsNew": "What's new in 1.41\nMaia model rows now say Download with the model size once instead of twice\nApp now ships as a release build, so it is faster and lighter",
   "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
 }

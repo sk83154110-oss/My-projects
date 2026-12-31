@@ -1650,6 +1650,11 @@ class SettingsAccessibilityRobolectricTest {
             useUnmergedTree = true
         ).fetchSemanticsNode().boundsInRoot.right - 1f)
         dl5m.assertIsEnabled()
+        assertEquals(
+            listOf("Download, 21 MB"),
+            dl5m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)
+        )
+        assertNull(dl5m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text))
 
         assertEquals(
             listOf("Maia 3, 23 million parameters, 91 MB, about half a second per move, downloaded, in use"),
@@ -1664,6 +1669,11 @@ class SettingsAccessibilityRobolectricTest {
             useUnmergedTree = true
         ).assertExists()
         dl79m.assertIsEnabled()
+        assertEquals(
+            listOf("Download, 312 MB"),
+            dl79m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)
+        )
+        assertNull(dl79m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text))
 
         assertTrue(row23m.fetchSemanticsNode().boundsInRoot.top >= row5m.fetchSemanticsNode().boundsInRoot.bottom)
         assertTrue(row79m.fetchSemanticsNode().boundsInRoot.top >= row23m.fetchSemanticsNode().boundsInRoot.bottom)
@@ -1705,7 +1715,12 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.onNodeWithTag("maia_cancel_download").assertDoesNotExist()
 
         composeRule.onNodeWithTag("maia_download_5m").assertIsEnabled()
-        composeRule.onNodeWithTag("maia_download_23m").assertIsEnabled()
+        val dl23m = composeRule.onNodeWithTag("maia_download_23m").assertIsEnabled()
+        assertEquals(
+            listOf("Download, 91 MB"),
+            dl23m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)
+        )
+        assertNull(dl23m.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text))
         composeRule.onNodeWithTag("maia_download_79m").performScrollTo().assertIsEnabled().performClick()
         composeRule.waitForIdle()
 

@@ -1,5 +1,3 @@
-What's new in 1.40
-Learn section screen back button now reads Back in English in every app language
-The Basics row now speaks only its name, without the part word or the chapter count
-Each Maia model now has its own Download button with downloaded or available to download status
-App is now shrunk and optimized, so it is smaller and lighter
+What's new in 1.41
+Maia model rows now say Download with the model size once instead of twice
+App now ships as a release build, so it is faster and lighter
