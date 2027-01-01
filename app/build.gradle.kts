@@ -17,8 +17,8 @@ android {
     applicationId = "com.accessible.chess"
     minSdk = 24
     targetSdk = 36
-    versionCode = 49
-    versionName = "1.49"
+    versionCode = 50
+    versionName = "1.50"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
@@ -77,6 +77,7 @@ android {
       jniLibs {
         useLegacyPackaging = true
         keepDebugSymbols += "**/libstockfish.so"
+        keepDebugSymbols += "**/liblc0.so"
       }
     }
 }

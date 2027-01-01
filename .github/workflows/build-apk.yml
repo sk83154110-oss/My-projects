@@ -25,9 +25,9 @@ jobs:
       - name: Fetch lc0 engine
         run: |
           set -e
-          mkdir -p app/src/main/assets
-          curl -sL -o app/src/main/assets/lc0-arm64 "https://ci.appveyor.com/api/buildjobs/vt918v92sxtiystb/artifacts/arm64-v8a%2Flc0"
-          chmod 755 app/src/main/assets/lc0-arm64
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          curl -sL -o app/src/main/jniLibs/arm64-v8a/liblc0.so "https://ci.appveyor.com/api/buildjobs/vt918v92sxtiystb/artifacts/arm64-v8a%2Flc0"
+          chmod 755 app/src/main/jniLibs/arm64-v8a/liblc0.so
       - name: Build release
         env:
           KS_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}

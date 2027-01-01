@@ -5,8 +5,6 @@ import android.os.Build
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
-import java.io.FileOutputStream
-import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.util.concurrent.LinkedBlockingQueue
@@ -15,13 +13,12 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * Long-lived UCI client for the packaged Leela Chess Zero (lc0) binary.
- * On first use, extracts assets/lc0-arm64 into app filesDir/lc0/lc0-arm64, marks it executable,
- * starts it as a process, configures WeightsFile to the downloaded network, and drives it over UCI
- * with node- and time-limited searches.
+ * Long-lived UCI client for the packaged Leela Chess Zero (lc0) native binary.
+ * Runs liblc0.so directly from nativeLibraryDir, configures WeightsFile to the downloaded network,
+ * and drives it over UCI with node- and time-limited searches.
  */
 object LeelaEngine {
-    const val ASSET_NAME = "lc0-arm64"
+    const val LIBRARY_NAME = "liblc0.so"
     const val DEFAULT_READ_TIMEOUT_MS = 10_000L
     const val DEFAULT_HANDSHAKE_TIMEOUT_MS = 25_000L
     private const val START_ATTEMPTS = 2
@@ -29,8 +26,8 @@ object LeelaEngine {
 
     internal enum class LeelaFailure {
         NONE,
-        NO_CONTEXT,
-        ASSET_MISSING,
+        NO_PATH,
+        FILE_MISSING,
         NETWORK_MISSING,
         START_FAILED,
         HANDSHAKE_FAILED,
@@ -41,10 +38,7 @@ object LeelaEngine {
     private val defaultFactory: (String, String) -> UciProcessSession? = ::defaultSessionFactory
 
     @Volatile
-    private var appContext: Context? = null
-
-    @Volatile
-    private var binaryFile: File? = null
+    private var binaryPath: String? = null
 
     @Volatile
     private var networkFile: File? = null
@@ -70,14 +64,8 @@ object LeelaEngine {
 
     fun init(context: Context) {
         val app = context.applicationContext
-        appContext = app
-        binaryFile = File(File(app.filesDir, "lc0"), ASSET_NAME)
+        binaryPath = app.applicationInfo.nativeLibraryDir + "/$LIBRARY_NAME"
         networkFile = File(File(app.filesDir, "leela"), LeelaNetworkStore.NETWORK_FILE_NAME)
-    }
-
-    /** Copies assets/lc0-arm64 to filesDir/lc0/lc0-arm64 if missing and ensures it is executable. */
-    fun ensureBinaryExtracted(): File? = lock.withLock {
-        ensureBinaryExtractedLocked()
     }
 
     /** Returns true when the downloaded network file is present and non-empty. */
@@ -157,42 +145,10 @@ object LeelaEngine {
         activeSession?.isAlive == true
     }
 
-    internal fun copyAssetToExecutableFile(
-        inputProvider: () -> InputStream,
-        destination: File
-    ): File? {
-        return try {
-            destination.parentFile?.mkdirs()
-            if (!destination.exists() || destination.length() <= 0L) {
-                val part = File(destination.parentFile, "${destination.name}.part")
-                part.delete()
-                inputProvider().use { input ->
-                    FileOutputStream(part).use { output ->
-                        input.copyTo(output, bufferSize = 32 * 1024)
-                    }
-                }
-                if (part.length() <= 0L) {
-                    part.delete()
-                    return null
-                }
-                if (destination.exists() && !destination.delete()) {
-                    part.delete()
-                    return null
-                }
-                if (!part.renameTo(destination)) {
-                    part.delete()
-                    return null
-                }
-            }
-            destination.setExecutable(true, false)
-            destination
-        } catch (_: Throwable) {
-            null
-        }
-    }
+    internal fun resolvedBinaryPath(): String? = binaryPath
 
     internal fun resetForTest(
-        testBinaryFile: File? = null,
+        testBinaryPath: String? = null,
         testNetworkFile: File? = null,
         timeoutMs: Long = DEFAULT_READ_TIMEOUT_MS,
         handshakeTimeoutMs: Long = timeoutMs,
@@ -200,40 +156,13 @@ object LeelaEngine {
     ) {
         lock.withLock {
             shutdownLocked()
-            appContext = null
-            binaryFile = testBinaryFile
+            binaryPath = testBinaryPath
             networkFile = testNetworkFile
             readTimeoutMs = timeoutMs
             this.handshakeTimeoutMs = handshakeTimeoutMs
             sessionFactory = factory
             lastFailure = LeelaFailure.NONE
         }
-    }
-
-    private fun ensureBinaryExtractedLocked(): File? {
-        val target = binaryFile ?: run {
-            lastFailure = LeelaFailure.NO_CONTEXT
-            return null
-        }
-        if (target.exists() && target.isFile && target.length() > 0L) {
-            target.setExecutable(true, false)
-            return target
-        }
-        if (sessionFactory !== defaultFactory) {
-            return target
-        }
-        val context = appContext ?: run {
-            lastFailure = LeelaFailure.NO_CONTEXT
-            return null
-        }
-        val extracted = copyAssetToExecutableFile(
-            inputProvider = { context.assets.open(ASSET_NAME) },
-            destination = target
-        )
-        if (extracted == null) {
-            lastFailure = LeelaFailure.ASSET_MISSING
-        }
-        return extracted
     }
 
     private fun ensureSessionLocked(): UciProcessSession? {
@@ -258,17 +187,19 @@ object LeelaEngine {
     }
 
     private fun startSessionLocked(networkPath: String): UciProcessSession? {
-        val binary = ensureBinaryExtractedLocked() ?: return null
-        val binaryPath = binary.absolutePath
-        if (sessionFactory === defaultFactory && !binary.exists()) {
-            lastFailure = LeelaFailure.ASSET_MISSING
+        val path = binaryPath?.takeIf { it.isNotBlank() } ?: run {
+            lastFailure = LeelaFailure.NO_PATH
+            return null
+        }
+        if (sessionFactory === defaultFactory && !File(path).exists()) {
+            lastFailure = LeelaFailure.FILE_MISSING
             return null
         }
 
         var attemptFailure = LeelaFailure.START_FAILED
         for (attempt in 0 until START_ATTEMPTS) {
             val session = try {
-                sessionFactory(binaryPath, networkPath)
+                sessionFactory(path, networkPath)
             } catch (_: Throwable) {
                 null
             }

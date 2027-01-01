@@ -965,7 +965,6 @@ class ChessViewModel @JvmOverloads constructor(
     private fun warmupLeelaInBackground() {
         leelaWarmupJob?.cancel()
         leelaWarmupJob = viewModelScope.launch(computeDispatcher) {
-            LeelaEngine.ensureBinaryExtracted()
             if (LeelaEngine.isNetworkInstalled()) {
                 LeelaEngine.ensureStarted()
             }

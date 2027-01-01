@@ -32,7 +32,7 @@ enum class EngineChoice(
     LEELA(
         id = "leela",
         displayName = "Leela Chess Zero",
-        summary = "Neural network engine. Downloads its first network once, about 35 MB."
+        summary = "Neural network that learned by playing itself. Strong, positional, and human-like, unlike Stockfish."
     );
 
     companion object {

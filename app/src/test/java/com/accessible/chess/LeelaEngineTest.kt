@@ -1,11 +1,13 @@
 package com.accessible.chess
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +18,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
@@ -47,13 +48,19 @@ class LeelaEngineTest {
     }
 
     @Test
-    fun leelaStringsAndLicenceMatchEnglishAndHindiRequirements() {
+    fun leelaStringsAndLicenceMatchStockfishAndMaiaStyle() {
+        val expectedSummary =
+            "Neural network that learned by playing itself. Strong, positional, and human-like, unlike Stockfish."
         assertEquals(
             "Leela Chess Zero, GPLv3 licence, lczero.org",
             ChessStrings.LEELA_LICENCE_LINE
         )
         assertEquals("Leela Chess Zero", ChessStrings.engineName(EngineChoice.LEELA, AppLanguage.ENGLISH_US))
-        assertEquals("लीला चेस ज़ीरो", ChessStrings.engineName(EngineChoice.LEELA, AppLanguage.HINDI))
+        assertEquals("Leela Chess Zero", ChessStrings.engineName(EngineChoice.LEELA, AppLanguage.HINDI))
+        assertEquals(expectedSummary, ChessStrings.engineSummary(EngineChoice.LEELA, AppLanguage.ENGLISH_US))
+        assertEquals(expectedSummary, ChessStrings.engineSummary(EngineChoice.LEELA, AppLanguage.HINDI))
+        assertFalse(expectedSummary.contains("MB", ignoreCase = true))
+        assertFalse(expectedSummary.contains("download", ignoreCase = true))
         assertEquals(
             "Level 3, 100 nodes, 1000 ms",
             ChessStrings.leelaLevelValueText(3, AppLanguage.ENGLISH_US)
@@ -69,57 +76,36 @@ class LeelaEngineTest {
     }
 
     @Test
-    fun leelaCopiesAssetBinaryToExecutableFileOnce() {
-        val tempDir = createTempDirectory("leela-asset-test").toFile()
-        try {
-            val dest = File(tempDir, "lc0/lc0-arm64")
-            var opens = 0
-            val copied = LeelaEngine.copyAssetToExecutableFile(
-                inputProvider = {
-                    opens++
-                    ByteArrayInputStream(byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
-                },
-                destination = dest
-            )
-            assertNotNull(copied)
-            assertTrue(dest.exists())
-            assertEquals(4L, dest.length())
-            assertTrue(dest.canExecute())
-            assertEquals(1, opens)
-
-            // Second call reuses existing extracted binary instead of re-copying.
-            val reused = LeelaEngine.copyAssetToExecutableFile(
-                inputProvider = {
-                    opens++
-                    ByteArrayInputStream(byteArrayOf(1, 2, 3))
-                },
-                destination = dest
-            )
-            assertNotNull(reused)
-            assertEquals(1, opens)
-            assertEquals(4L, dest.length())
-        } finally {
-            tempDir.deleteRecursively()
-        }
+    fun leelaInitUsesNativeLibraryDirLibLc0So() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        LeelaEngine.init(context)
+        assertEquals(
+            context.applicationInfo.nativeLibraryDir + "/liblc0.so",
+            LeelaEngine.resolvedBinaryPath()
+        )
     }
 
     @Test
     fun leelaUciHandshakeConfiguresNetworkRunsNodeLimitedSearchAndQuits() {
         val tempDir = createTempDirectory("leela-uci-test").toFile()
         try {
-            val fakeBinary = File(tempDir, "lc0-arm64").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val fakeBinaryPath = "/fake/liblc0.so"
             val fakeNetwork = File(tempDir, LeelaNetworkStore.NETWORK_FILE_NAME).apply {
                 writeBytes(byteArrayOf(4, 5, 6))
             }
             val written = CopyOnWriteArrayList<String>()
+            var startedBinaryPath: String? = null
             val fakeSession = FakeLeelaSession(written)
 
             LeelaEngine.resetForTest(
-                testBinaryFile = fakeBinary,
+                testBinaryPath = fakeBinaryPath,
                 testNetworkFile = fakeNetwork,
                 timeoutMs = 1_000L,
                 handshakeTimeoutMs = 1_000L,
-                factory = { _, _ -> fakeSession }
+                factory = { binaryPath, _ ->
+                    startedBinaryPath = binaryPath
+                    fakeSession
+                }
             )
 
             val state = ChessEngine.initialState()
@@ -130,6 +116,7 @@ class LeelaEngineTest {
             )
 
             assertFalse(selection.usedLeelaFallback)
+            assertEquals(fakeBinaryPath, startedBinaryPath)
             assertNotNull(selection.move)
             val expectedMove = ChessEngine.findLegalMoveForUci(state, "e2e4")
             assertEquals(expectedMove?.from, selection.move?.from)
@@ -168,6 +155,11 @@ class LeelaEngineTest {
                 onBack = {}
             )
         }
+
+        composeRule.onNodeWithTag("engine_single_description")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Neural network that learned by playing itself. Strong, positional, and human-like, unlike Stockfish.")
 
         composeRule.onNodeWithTag("engine_leela_licence")
             .performScrollTo()

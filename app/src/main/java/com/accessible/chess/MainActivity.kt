@@ -886,16 +886,10 @@ class MainActivity : ComponentActivity() {
         if (viewModel.uiState.value.leelaDownload != null) return
         if (leelaNetworkStore.isInstalled()) {
             viewModel.updateLeelaNetworkInstalled(true)
-            lifecycleScope.launch(Dispatchers.IO) {
-                LeelaEngine.ensureBinaryExtracted()
-            }
             return
         }
         lifecycleScope.launch {
             viewModel.setLeelaDownloading(active = true, progress = 0f)
-            withContext(Dispatchers.IO) {
-                LeelaEngine.ensureBinaryExtracted()
-            }
             val succeeded = leelaNetworkStore.download { progress ->
                 runOnUiThread {
                     if (viewModel.uiState.value.leelaDownload != null) {

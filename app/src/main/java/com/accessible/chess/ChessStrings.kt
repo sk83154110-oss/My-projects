@@ -1410,16 +1410,9 @@ object ChessStrings {
     const val MAIA_LICENCE_LINE = "Maia 3, AGPLv3 licence, CSSLab, University of Toronto"
     const val LEELA_LICENCE_LINE = "Leela Chess Zero, GPLv3 licence, lczero.org"
 
-    fun engineName(choice: EngineChoice, lang: AppLanguage): String = when {
-        choice == EngineChoice.LEELA && lang == AppLanguage.HINDI -> "लीला चेस ज़ीरो"
-        else -> choice.displayName
-    }
+    fun engineName(choice: EngineChoice, lang: AppLanguage): String = choice.displayName
 
-    fun engineSummary(choice: EngineChoice, lang: AppLanguage): String = when {
-        choice == EngineChoice.LEELA && lang == AppLanguage.HINDI ->
-            "न्यूरल नेटवर्क इंजन। पहली बार उपयोग पर एक नेटवर्क डाउनलोड होता है, लगभग 35 MB।"
-        else -> choice.summary
-    }
+    fun engineSummary(choice: EngineChoice, lang: AppLanguage): String = choice.summary
 
     fun leelaLevelHeading(side: String?, lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> when (side) {

@@ -1,3 +1,2 @@
-Leela Chess Zero is now a third engine
-Leela downloads its first network once, about 35 MB
-Leela strength follows nodes and time per move
+Leela now runs from the app's native library folder, which Android allows
+The Leela row now describes how it plays, like Stockfish and Maia
