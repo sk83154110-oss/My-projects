@@ -55,6 +55,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -1441,7 +1442,7 @@ private fun BackgroundMusicTrackItem(
     }
 }
 
-private data class DropdownOption(
+internal data class DropdownOption(
     val id: String,
     val label: String,
     val isSelected: Boolean,
@@ -1450,7 +1451,7 @@ private data class DropdownOption(
 )
 
 @Composable
-private fun AccessibleDropdownSection(
+internal fun AccessibleDropdownSection(
     headingText: String,
     currentValue: String,
     dropdownTag: String,
@@ -2086,6 +2087,10 @@ internal fun EngineSettingsScreen(
     blackStockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     whiteMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
+    whiteLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+    blackLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+    leelaNetworkInstalled: Boolean = false,
+    leelaDownload: LeelaDownloadState? = null,
     downloadedMaiaModels: Set<MaiaModel> = emptySet(),
     maiaActiveModelId: String = "",
     maiaDownload: MaiaDownloadState? = null,
@@ -2098,6 +2103,10 @@ internal fun EngineSettingsScreen(
     onBlackStockfishRatingChange: (Int) -> Unit = {},
     onWhiteMaiaRatingChange: (Int) -> Unit = {},
     onBlackMaiaRatingChange: (Int) -> Unit = {},
+    onWhiteLeelaLevelChange: (Int) -> Unit = {},
+    onBlackLeelaLevelChange: (Int) -> Unit = {},
+    onDownloadLeelaNetwork: () -> Unit = {},
+    onCancelLeelaDownload: () -> Unit = {},
     onOpenMaiaModel: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -2225,6 +2234,30 @@ internal fun EngineSettingsScreen(
                             sliderTag = "engine_black_maia_rating_slider",
                             onRatingChange = onBlackMaiaRatingChange
                         )
+                    } else if (selectedEngine == EngineChoice.LEELA) {
+                        Text(
+                            text = ChessStrings.LEELA_LICENCE_LINE,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("engine_leela_licence")
+                        )
+
+                        LeelaLevelSliderCard(
+                            label = ChessStrings.leelaLevelHeading("white", language),
+                            level = whiteLeelaLevel,
+                            language = language,
+                            sliderTag = "engine_white_leela_level_slider",
+                            onLevelChange = onWhiteLeelaLevelChange
+                        )
+
+                        LeelaLevelSliderCard(
+                            label = ChessStrings.leelaLevelHeading("black", language),
+                            level = blackLeelaLevel,
+                            language = language,
+                            sliderTag = "engine_black_leela_level_slider",
+                            onLevelChange = onBlackLeelaLevelChange
+                        )
                     }
                 } else {
                     AccessibleDropdownSection(
@@ -2259,6 +2292,14 @@ internal fun EngineSettingsScreen(
                             sliderTag = "engine_white_maia_rating_slider",
                             onRatingChange = onWhiteMaiaRatingChange
                         )
+                    } else if (selectedWhiteEngine == EngineChoice.LEELA) {
+                        LeelaLevelSliderCard(
+                            label = ChessStrings.leelaLevelHeading("white", language),
+                            level = whiteLeelaLevel,
+                            language = language,
+                            sliderTag = "engine_white_leela_level_slider",
+                            onLevelChange = onWhiteLeelaLevelChange
+                        )
                     }
 
                     Text(
@@ -2287,6 +2328,14 @@ internal fun EngineSettingsScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("engine_white_maia_licence")
+                        )
+                    } else if (selectedWhiteEngine == EngineChoice.LEELA) {
+                        Text(
+                            text = ChessStrings.LEELA_LICENCE_LINE,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("engine_white_leela_licence")
                         )
                     }
 
@@ -2322,6 +2371,14 @@ internal fun EngineSettingsScreen(
                             sliderTag = "engine_black_maia_rating_slider",
                             onRatingChange = onBlackMaiaRatingChange
                         )
+                    } else if (selectedBlackEngine == EngineChoice.LEELA) {
+                        LeelaLevelSliderCard(
+                            label = ChessStrings.leelaLevelHeading("black", language),
+                            level = blackLeelaLevel,
+                            language = language,
+                            sliderTag = "engine_black_leela_level_slider",
+                            onLevelChange = onBlackLeelaLevelChange
+                        )
                     }
 
                     Text(
@@ -2351,7 +2408,31 @@ internal fun EngineSettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("engine_black_maia_licence")
                         )
+                    } else if (selectedBlackEngine == EngineChoice.LEELA) {
+                        Text(
+                            text = ChessStrings.LEELA_LICENCE_LINE,
+                            color = HighContrastPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("engine_black_leela_licence")
+                        )
                     }
+                }
+
+                val showLeelaStatus = if (separateEnginesEnabled) {
+                    selectedWhiteEngine == EngineChoice.LEELA || selectedBlackEngine == EngineChoice.LEELA
+                } else {
+                    selectedEngine == EngineChoice.LEELA
+                }
+                if (showLeelaStatus) {
+                    LeelaNetworkStatusCard(
+                        installed = leelaNetworkInstalled,
+                        download = leelaDownload,
+                        language = language,
+                        onDownload = onDownloadLeelaNetwork,
+                        onCancel = onCancelLeelaDownload,
+                        testTagPrefix = "engine_leela"
+                    )
                 }
 
                 val showMaiaModelRow = if (separateEnginesEnabled) {
@@ -3064,6 +3145,169 @@ internal fun MaiaRatingSliderCard(
     }
 }
 
+@Composable
+internal fun LeelaLevelSliderCard(
+    label: String,
+    level: Int,
+    language: AppLanguage,
+    sliderTag: String,
+    onLevelChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val normalized = LeelaStrength.normalize(level)
+    val valueText = ChessStrings.leelaLevelValueText(normalized, language)
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = HighContrastPalette.SurfaceElevated,
+        border = BorderStroke(2.dp, HighContrastPalette.Border),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = label,
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = valueText,
+                    color = HighContrastPalette.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Slider(
+                value = normalized.toFloat(),
+                onValueChange = { raw ->
+                    val nextLevel = LeelaStrength.normalize(raw.roundToInt())
+                    if (nextLevel != normalized) {
+                        onLevelChange(nextLevel)
+                    }
+                },
+                valueRange = LeelaStrength.MIN_LEVEL.toFloat()..LeelaStrength.MAX_LEVEL.toFloat(),
+                steps = LeelaStrength.SLIDER_STEPS,
+                colors = SliderDefaults.colors(
+                    thumbColor = HighContrastPalette.AccentGold,
+                    activeTrackColor = HighContrastPalette.AccentGold,
+                    inactiveTrackColor = HighContrastPalette.Surface,
+                    activeTickColor = HighContrastPalette.Background,
+                    inactiveTickColor = HighContrastPalette.TextSecondary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag(sliderTag)
+                    .semantics {
+                        contentDescription = label
+                        stateDescription = valueText
+                    }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun LeelaNetworkStatusCard(
+    installed: Boolean,
+    download: LeelaDownloadState?,
+    language: AppLanguage,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier
+) {
+    val statusText = ChessStrings.leelaNetworkStatusLabel(
+        installed = installed,
+        downloadProgress = download?.progress,
+        lang = language
+    )
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = HighContrastPalette.Surface,
+        border = BorderStroke(
+            2.dp,
+            if (download != null) HighContrastPalette.AccentGold else HighContrastPalette.Border
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("${testTagPrefix}_network_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = statusText,
+                color = HighContrastPalette.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("${testTagPrefix}_network_status")
+            )
+            if (download != null) {
+                LinearProgressIndicator(
+                    progress = { download.progress.coerceIn(0f, 1f) },
+                    color = HighContrastPalette.AccentGold,
+                    trackColor = HighContrastPalette.SurfaceElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .testTag("${testTagPrefix}_network_progress")
+                )
+                OutlinedButton(
+                    onClick = onCancel,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("${testTagPrefix}_network_cancel")
+                ) {
+                    Text(
+                        text = ChessStrings.leelaCancelLabel(language),
+                        color = HighContrastPalette.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else if (!installed) {
+                Button(
+                    onClick = onDownload,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.AccentGold,
+                        contentColor = HighContrastPalette.Background
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("${testTagPrefix}_network_download")
+                ) {
+                    Text(
+                        text = ChessStrings.leelaDownloadRetryLabel(language),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ============================================================================
 // Computer vs Computer Demo Setup Screen (Level 1..10 + Ending Demos)
 // ============================================================================
@@ -3079,14 +3323,24 @@ internal fun DemoSetupScreen(
     blackStockfishRating: Int,
     whiteMaiaRating: Int,
     blackMaiaRating: Int,
+    whiteLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+    blackLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+    leelaNetworkInstalled: Boolean = false,
+    leelaDownload: LeelaDownloadState? = null,
     selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectSide: (PieceColor) -> Unit,
+    onSelectWhiteEngine: (EngineChoice) -> Unit = {},
+    onSelectBlackEngine: (EngineChoice) -> Unit = {},
     onSelectWhiteLevel: (Int) -> Unit,
     onSelectBlackLevel: (Int) -> Unit,
     onWhiteStockfishRatingChange: (Int) -> Unit,
     onBlackStockfishRatingChange: (Int) -> Unit,
     onWhiteMaiaRatingChange: (Int) -> Unit,
     onBlackMaiaRatingChange: (Int) -> Unit,
+    onWhiteLeelaLevelChange: (Int) -> Unit = {},
+    onBlackLeelaLevelChange: (Int) -> Unit = {},
+    onDownloadLeelaNetwork: () -> Unit = {},
+    onCancelLeelaDownload: () -> Unit = {},
     onStartDemo: () -> Unit,
     onStartPatternDemo: (DemoPattern) -> Unit,
     onBack: () -> Unit
@@ -3146,6 +3400,24 @@ internal fun DemoSetupScreen(
                     )
                 }
 
+                AccessibleDropdownSection(
+                    headingText = ChessStrings.whiteEngineHeading(selectedLanguage),
+                    currentValue = ChessStrings.engineName(whiteEngine, selectedLanguage),
+                    dropdownTag = "demo_white_engine_dropdown",
+                    items = ChessEngines.all.map { engine ->
+                        DropdownOption(
+                            id = engine.choice.id,
+                            label = ChessStrings.engineName(engine.choice, selectedLanguage),
+                            isSelected = engine.choice == whiteEngine,
+                            tag = "demo_white_engine_${engine.choice.id}",
+                            summary = ChessStrings.engineSummary(engine.choice, selectedLanguage)
+                        )
+                    },
+                    onItemSelected = { id ->
+                        onSelectWhiteEngine(EngineChoice.fromId(id))
+                    }
+                )
+
                 when (whiteEngine) {
                     EngineChoice.STOCKFISH -> StockfishRatingSliderCard(
                         label = "White Stockfish rating",
@@ -3158,6 +3430,13 @@ internal fun DemoSetupScreen(
                         rating = whiteMaiaRating,
                         sliderTag = "demo_white_maia_rating_slider",
                         onRatingChange = onWhiteMaiaRatingChange
+                    )
+                    EngineChoice.LEELA -> LeelaLevelSliderCard(
+                        label = ChessStrings.leelaLevelHeading("white", selectedLanguage),
+                        level = whiteLeelaLevel,
+                        language = selectedLanguage,
+                        sliderTag = "demo_white_leela_level_slider",
+                        onLevelChange = onWhiteLeelaLevelChange
                     )
                     else -> AccessibleDropdownSection(
                         headingText = "White level (1 to 10)",
@@ -3177,6 +3456,24 @@ internal fun DemoSetupScreen(
                     )
                 }
 
+                AccessibleDropdownSection(
+                    headingText = ChessStrings.blackEngineHeading(selectedLanguage),
+                    currentValue = ChessStrings.engineName(blackEngine, selectedLanguage),
+                    dropdownTag = "demo_black_engine_dropdown",
+                    items = ChessEngines.all.map { engine ->
+                        DropdownOption(
+                            id = engine.choice.id,
+                            label = ChessStrings.engineName(engine.choice, selectedLanguage),
+                            isSelected = engine.choice == blackEngine,
+                            tag = "demo_black_engine_${engine.choice.id}",
+                            summary = ChessStrings.engineSummary(engine.choice, selectedLanguage)
+                        )
+                    },
+                    onItemSelected = { id ->
+                        onSelectBlackEngine(EngineChoice.fromId(id))
+                    }
+                )
+
                 when (blackEngine) {
                     EngineChoice.STOCKFISH -> StockfishRatingSliderCard(
                         label = "Black Stockfish rating",
@@ -3189,6 +3486,13 @@ internal fun DemoSetupScreen(
                         rating = blackMaiaRating,
                         sliderTag = "demo_black_maia_rating_slider",
                         onRatingChange = onBlackMaiaRatingChange
+                    )
+                    EngineChoice.LEELA -> LeelaLevelSliderCard(
+                        label = ChessStrings.leelaLevelHeading("black", selectedLanguage),
+                        level = blackLeelaLevel,
+                        language = selectedLanguage,
+                        sliderTag = "demo_black_leela_level_slider",
+                        onLevelChange = onBlackLeelaLevelChange
                     )
                     else -> AccessibleDropdownSection(
                         headingText = "Black level (1 to 10)",
@@ -3205,6 +3509,17 @@ internal fun DemoSetupScreen(
                         onItemSelected = { id ->
                             id.toIntOrNull()?.let(onSelectBlackLevel)
                         }
+                    )
+                }
+
+                if (whiteEngine == EngineChoice.LEELA || blackEngine == EngineChoice.LEELA) {
+                    LeelaNetworkStatusCard(
+                        installed = leelaNetworkInstalled,
+                        download = leelaDownload,
+                        language = selectedLanguage,
+                        onDownload = onDownloadLeelaNetwork,
+                        onCancel = onCancelLeelaDownload,
+                        testTagPrefix = "demo_leela"
                     )
                 }
 

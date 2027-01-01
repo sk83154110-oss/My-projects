@@ -1506,22 +1506,23 @@ class SettingsAccessibilityRobolectricTest {
             updatedBtnText.contains("White: Classic engine, Black: Strong engine")
         )
 
-        // 3. DemoSetupScreen: NO per-side engine dropdowns; keeps side, level, Start game, patterns.
+        // 3. DemoSetupScreen: shows per-side engine dropdowns alongside side, level, Start game, patterns.
         screenMode = "demo"
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("demo_white_engine_dropdown").assertDoesNotExist()
-        composeRule.onNodeWithTag("demo_black_engine_dropdown").assertDoesNotExist()
-        composeRule.onNodeWithText("White engine").assertDoesNotExist()
-        composeRule.onNodeWithText("Black engine").assertDoesNotExist()
+        composeRule.onNodeWithTag("demo_white_engine_dropdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("demo_black_engine_dropdown").performScrollTo().assertIsDisplayed()
 
         val demoStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val whiteEngineIdx = demoStops.indexOf("demo_white_engine_dropdown")
         val whiteLevelIdx = demoStops.indexOf("demo_white_level_dropdown")
+        val blackEngineIdx = demoStops.indexOf("demo_black_engine_dropdown")
         val blackLevelIdx = demoStops.indexOf("demo_black_level_dropdown")
         val startIdx = demoStops.indexOf("demo_start_button")
         assertTrue(
-            "Expected White level, Black level, and Start button in demo stops: $demoStops",
-            whiteLevelIdx >= 0 && blackLevelIdx > whiteLevelIdx && startIdx > blackLevelIdx
+            "Expected White engine, White level, Black engine, Black level, and Start button in demo stops: $demoStops",
+            whiteEngineIdx >= 0 && whiteLevelIdx > whiteEngineIdx &&
+                blackEngineIdx > whiteLevelIdx && blackLevelIdx > blackEngineIdx && startIdx > blackLevelIdx
         )
     }
 
@@ -2230,11 +2231,13 @@ class SettingsAccessibilityRobolectricTest {
 
         val stops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         val blackSideIdx = stops.indexOf("setup_side_black")
+        val engineDropIdx = stops.indexOf("setup_engine_dropdown")
         val sliderIdx = stops.indexOf("setup_stockfish_rating_slider")
         val startIdx = stops.indexOf("setup_start_game")
         assertTrue(
-            "Focus order must go side -> slider -> start without checkbox or duplicate label stop: $stops",
-            blackSideIdx >= 0 && sliderIdx == blackSideIdx + 1 && startIdx == sliderIdx + 1
+            "Focus order must go side -> engine dropdown -> slider -> start without checkbox or duplicate label stop: $stops",
+            blackSideIdx >= 0 && engineDropIdx > blackSideIdx &&
+                sliderIdx == engineDropIdx + 1 && startIdx == sliderIdx + 1
         )
 
         // Step slider up through discrete stops & clamp at ends.
@@ -3375,11 +3378,13 @@ class SettingsAccessibilityRobolectricTest {
 
         val maiaStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         val blackSideIdx = maiaStops.indexOf("setup_side_black")
+        val engineDropIdx = maiaStops.indexOf("setup_engine_dropdown")
         val sliderIdx = maiaStops.indexOf("setup_maia_rating_slider")
         val startIdx = maiaStops.indexOf("setup_start_game")
         assertTrue(
-            "Maia setup focus order must place Maia slider between side buttons and Start: $maiaStops",
-            blackSideIdx >= 0 && sliderIdx == blackSideIdx + 1 && startIdx == sliderIdx + 1
+            "Maia setup focus order must go side -> engine dropdown -> Maia slider -> Start: $maiaStops",
+            blackSideIdx >= 0 && engineDropIdx > blackSideIdx &&
+                sliderIdx == engineDropIdx + 1 && startIdx == sliderIdx + 1
         )
 
         slider.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(15f) }

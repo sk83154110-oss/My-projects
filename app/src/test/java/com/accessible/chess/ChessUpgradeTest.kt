@@ -2609,12 +2609,18 @@ class ChessUpgradeTest {
         assertEquals(EngineChoice.STOCKFISH, EngineChoice.fromId(" STOCKFISH "))
         assertEquals(EngineChoice.MAIA, EngineChoice.fromId("maia"))
         assertEquals(EngineChoice.MAIA, EngineChoice.fromId(" MAIA "))
+        assertEquals(EngineChoice.LEELA, EngineChoice.fromId("leela"))
+        assertEquals(EngineChoice.LEELA, EngineChoice.fromId(" LEELA "))
 
-        assertEquals(listOf(ClassicMoveEngine, StrongMoveEngine, StockfishMoveEngine, MaiaMoveEngine), ChessEngines.all)
+        assertEquals(
+            listOf(ClassicMoveEngine, StrongMoveEngine, StockfishMoveEngine, MaiaMoveEngine, LeelaMoveEngine),
+            ChessEngines.all
+        )
         assertEquals(ClassicMoveEngine, ChessEngines.engineFor(EngineChoice.CLASSIC))
         assertEquals(StrongMoveEngine, ChessEngines.engineFor(EngineChoice.STRONG))
         assertEquals(StockfishMoveEngine, ChessEngines.engineFor(EngineChoice.STOCKFISH))
         assertEquals(MaiaMoveEngine, ChessEngines.engineFor(EngineChoice.MAIA))
+        assertEquals(LeelaMoveEngine, ChessEngines.engineFor(EngineChoice.LEELA))
 
         val initial = ChessEngine.initialState()
         ChessAi.resetOpeningHistory()

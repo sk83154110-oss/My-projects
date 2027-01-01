@@ -28,6 +28,11 @@ enum class EngineChoice(
         id = "maia",
         displayName = "Maia",
         summary = "Plays like a human at the rating you choose. Needs a downloaded model."
+    ),
+    LEELA(
+        id = "leela",
+        displayName = "Leela Chess Zero",
+        summary = "Neural network engine. Downloads its first network once, about 35 MB."
     );
 
     companion object {
@@ -38,11 +43,12 @@ enum class EngineChoice(
     }
 }
 
-/** Result of selecting a move, indicating whether Stockfish or Maia fell back to StrongChessEngine. */
+/** Result of selecting a move, indicating whether Stockfish, Maia, or Leela fell back to StrongChessEngine. */
 data class EngineMoveSelection(
     val move: ChessMove?,
     val usedStockfishFallback: Boolean = false,
-    val usedMaiaFallback: Boolean = false
+    val usedMaiaFallback: Boolean = false,
+    val usedLeelaFallback: Boolean = false
 )
 
 /** Pure, blocking move selection contract used off the main thread by ViewModel coroutines. */
@@ -318,13 +324,120 @@ object MaiaMoveEngine : MoveEngine {
     )
 }
 
+/** Discrete strength levels for Leela Chess Zero based on nodes and time per move. */
+object LeelaStrength {
+    const val MIN_LEVEL: Int = 1
+    const val MAX_LEVEL: Int = 4
+    const val DEFAULT_LEVEL: Int = 1
+    const val MOVE_TIME_MS: Long = 1000L
+    const val SLIDER_STEPS: Int = 2
+
+    fun normalize(level: Int?): Int =
+        (level ?: DEFAULT_LEVEL).coerceIn(MIN_LEVEL, MAX_LEVEL)
+
+    fun nodesForLevel(level: Int): Int = when (normalize(level)) {
+        1 -> 1
+        2 -> 10
+        3 -> 100
+        else -> 1000
+    }
+}
+
+/** Delegates to [LeelaEngine] over UCI and falls back cleanly to [StrongChessEngine]. */
+object LeelaMoveEngine : MoveEngine {
+    override val choice: EngineChoice = EngineChoice.LEELA
+
+    override fun chooseMoveVsComputer(
+        state: ChessState,
+        difficulty: AiDifficulty,
+        recentPositionKeys: Map<String, Int>,
+        random: Random
+    ): ChessMove? = chooseMoveVsComputerWithFallback(
+        state = state,
+        difficulty = difficulty,
+        recentPositionKeys = recentPositionKeys,
+        random = random
+    ).move
+
+    override fun chooseMoveForDemo(
+        state: ChessState,
+        level: Int,
+        recentPositionKeys: Map<String, Int>,
+        random: Random
+    ): ChessMove? = chooseMoveForDemoWithFallback(
+        state = state,
+        level = level,
+        recentPositionKeys = recentPositionKeys,
+        random = random
+    ).move
+
+    fun chooseMoveVsComputerWithFallback(
+        state: ChessState,
+        difficulty: AiDifficulty,
+        recentPositionKeys: Map<String, Int> = emptyMap(),
+        random: Random = Random.Default,
+        leelaLevel: Int? = null
+    ): EngineMoveSelection {
+        if (state.status.isGameOver) return EngineMoveSelection(null)
+        val resolvedLevel = leelaLevel ?: when (difficulty) {
+            AiDifficulty.EASY -> 1
+            AiDifficulty.MEDIUM -> 2
+            AiDifficulty.HARD -> 4
+        }
+        val nodes = LeelaStrength.nodesForLevel(resolvedLevel)
+        val uci = LeelaEngine.chooseUciMove(state.toFen(), nodes, LeelaStrength.MOVE_TIME_MS)
+        val legal = ChessEngine.findLegalMoveForUci(state, uci)
+        if (legal != null) {
+            return EngineMoveSelection(legal, usedLeelaFallback = false)
+        }
+        val fallback = StrongChessEngine.chooseMoveVsComputer(
+            state = state,
+            difficulty = difficulty,
+            recentPositionKeys = recentPositionKeys,
+            random = random
+        )
+        return EngineMoveSelection(fallback, usedLeelaFallback = true)
+    }
+
+    fun chooseMoveForDemoWithFallback(
+        state: ChessState,
+        level: Int,
+        recentPositionKeys: Map<String, Int> = emptyMap(),
+        random: Random = Random.Default,
+        leelaLevel: Int? = null
+    ): EngineMoveSelection {
+        if (state.status.isGameOver) return EngineMoveSelection(null)
+        val resolvedLevel = LeelaStrength.normalize(leelaLevel ?: level)
+        val nodes = LeelaStrength.nodesForLevel(resolvedLevel)
+        val uci = LeelaEngine.chooseUciMove(state.toFen(), nodes, LeelaStrength.MOVE_TIME_MS)
+        val legal = ChessEngine.findLegalMoveForUci(state, uci)
+        if (legal != null) {
+            return EngineMoveSelection(legal, usedLeelaFallback = false)
+        }
+        val fallback = StrongChessEngine.chooseMoveForDemo(
+            state = state,
+            level = level,
+            recentPositionKeys = recentPositionKeys,
+            random = random
+        )
+        return EngineMoveSelection(fallback, usedLeelaFallback = true)
+    }
+}
+
 object ChessEngines {
-    val all: List<MoveEngine> = listOf(ClassicMoveEngine, StrongMoveEngine, StockfishMoveEngine, MaiaMoveEngine)
+    val all: List<MoveEngine> = listOf(
+        ClassicMoveEngine,
+        StrongMoveEngine,
+        StockfishMoveEngine,
+        MaiaMoveEngine,
+        LeelaMoveEngine
+    )
 
     fun engineFor(choice: EngineChoice): MoveEngine = when (choice) {
         EngineChoice.CLASSIC -> ClassicMoveEngine
         EngineChoice.STRONG -> StrongMoveEngine
         EngineChoice.STOCKFISH -> StockfishMoveEngine
         EngineChoice.MAIA -> MaiaMoveEngine
+        EngineChoice.LEELA -> LeelaMoveEngine
     }
 }

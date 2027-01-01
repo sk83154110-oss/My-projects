@@ -60,7 +60,8 @@ sealed interface GameMode {
         val difficulty: AiDifficulty,
         val engine: EngineChoice = EngineChoice.CLASSIC,
         val stockfishRating: Int? = null,
-        val maiaRating: Int? = null
+        val maiaRating: Int? = null,
+        val leelaLevel: Int? = null
     ) : GameMode
     data class Demo(
         val whiteLevel: Int = 5,
@@ -72,7 +73,9 @@ sealed interface GameMode {
         val whiteStockfishRating: Int? = null,
         val blackStockfishRating: Int? = null,
         val whiteMaiaRating: Int? = null,
-        val blackMaiaRating: Int? = null
+        val blackMaiaRating: Int? = null,
+        val whiteLeelaLevel: Int? = null,
+        val blackLeelaLevel: Int? = null
     ) : GameMode
     data object Puzzles : GameMode
 }
@@ -102,6 +105,10 @@ data class BgMusicTrackPreviewAction(
 
 data class MaiaDownloadState(
     val model: MaiaModel,
+    val progress: Float
+)
+
+data class LeelaDownloadState(
     val progress: Float
 )
 
@@ -190,6 +197,9 @@ data class ChessUiState(
     val vsComputerMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     val whiteMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     val blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
+    val vsComputerLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+    val whiteLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+    val blackLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
     val selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     val selectedEnginePackage: String? = null,
     val availableEngines: List<TtsEngineOption> = emptyList(),
@@ -251,6 +261,8 @@ data class ChessUiState(
     val maiaActiveModelId: String = "",
     val downloadedMaiaModels: Set<MaiaModel> = emptySet(),
     val maiaDownload: MaiaDownloadState? = null,
+    val leelaNetworkInstalled: Boolean = false,
+    val leelaDownload: LeelaDownloadState? = null,
     val learnQuizIndex: Int = 0,
     val learnQuizFeedback: String = "",
     val learnBoardFeedback: String = "",
@@ -292,6 +304,13 @@ data class ChessUiState(
     fun effectiveVsComputerMaiaRating(humanColor: PieceColor = setupHumanColor): Int? =
         if (effectiveVsComputerEngine(humanColor) == EngineChoice.MAIA) {
             MaiaRatings.normalize(vsComputerMaiaRating)
+        } else {
+            null
+        }
+
+    fun effectiveVsComputerLeelaLevel(humanColor: PieceColor = setupHumanColor): Int? =
+        if (effectiveVsComputerEngine(humanColor) == EngineChoice.LEELA) {
+            LeelaStrength.normalize(vsComputerLeelaLevel)
         } else {
             null
         }
@@ -389,6 +408,7 @@ class ChessViewModel @JvmOverloads constructor(
     private var engineJob: Job? = null
     private var warmupJob: Job? = null
     private var maiaWarmupJob: Job? = null
+    private var leelaWarmupJob: Job? = null
     private var hintJob: Job? = null
     private var updateJob: Job? = null
     private var voiceListenJob: Job? = null
@@ -397,7 +417,9 @@ class ChessViewModel @JvmOverloads constructor(
         initialSettingsStorage?.loadLastShownUpdateVersionCode() ?: 0L
     private var hasAnnouncedStockfishFallback: Boolean = false
     private var hasAnnouncedMaiaFallback: Boolean = false
+    private var hasAnnouncedLeelaFallback: Boolean = false
     private var lastAnnouncedMaiaDownloadStep: Int = 0
+    private var lastAnnouncedLeelaDownloadStep: Int = 0
     private var nextSpeechCompletionId: Long = 1L
     private val pendingSpeechCompletions = mutableMapOf<Long, CompletableDeferred<Unit>>()
     private val demoPositionCounts = mutableMapOf<String, Int>()
@@ -581,6 +603,9 @@ class ChessViewModel @JvmOverloads constructor(
         vsComputerMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
         whiteMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
         blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
+        vsComputerLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+        whiteLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+        blackLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
         demoWhiteLevel: Int = 1,
         demoBlackLevel: Int = 1,
         voiceInputLanguage: VoiceInputLanguage = VoiceInputLanguage.HINDI,
@@ -588,6 +613,7 @@ class ChessViewModel @JvmOverloads constructor(
         downloadedVoicePacks: Set<VoiceInputLanguage> = emptySet(),
         maiaActiveModelId: String = "",
         downloadedMaiaModels: Set<MaiaModel> = emptySet(),
+        leelaNetworkInstalled: Boolean = false,
         settingsStorage: SettingsStorage? = this.settingsStorage
     ) {
         this.settingsStorage = settingsStorage
@@ -642,6 +668,9 @@ class ChessViewModel @JvmOverloads constructor(
                 vsComputerMaiaRating = MaiaRatings.normalize(vsComputerMaiaRating),
                 whiteMaiaRating = MaiaRatings.normalize(whiteMaiaRating),
                 blackMaiaRating = MaiaRatings.normalize(blackMaiaRating),
+                vsComputerLeelaLevel = LeelaStrength.normalize(vsComputerLeelaLevel),
+                whiteLeelaLevel = LeelaStrength.normalize(whiteLeelaLevel),
+                blackLeelaLevel = LeelaStrength.normalize(blackLeelaLevel),
                 demoWhiteLevel = demoWhiteLevel.coerceIn(1, 10),
                 demoBlackLevel = demoBlackLevel.coerceIn(1, 10),
                 soundChoices = normalizedChoices,
@@ -669,7 +698,8 @@ class ChessViewModel @JvmOverloads constructor(
                 hasMicPermission = hasMicPermission,
                 downloadedVoicePacks = downloadedVoicePacks,
                 maiaActiveModelId = maiaActiveModelId,
-                downloadedMaiaModels = downloadedMaiaModels
+                downloadedMaiaModels = downloadedMaiaModels,
+                leelaNetworkInstalled = leelaNetworkInstalled
             )
         }
         MaiaEngine.setActiveModel(MaiaModel.fromId(maiaActiveModelId))
@@ -746,6 +776,7 @@ class ChessViewModel @JvmOverloads constructor(
         settingsStorage?.saveDefaultEngineChoice(choice)
         shutdownStockfishIfUnused()
         shutdownMaiaIfUnused()
+        shutdownLeelaIfUnused()
     }
 
     fun setSeparateEnginesEnabled(enabled: Boolean) {
@@ -753,6 +784,7 @@ class ChessViewModel @JvmOverloads constructor(
         settingsStorage?.saveSeparateEnginesEnabled(enabled)
         shutdownStockfishIfUnused()
         shutdownMaiaIfUnused()
+        shutdownLeelaIfUnused()
     }
 
     fun selectWhiteEngine(choice: EngineChoice) {
@@ -760,6 +792,7 @@ class ChessViewModel @JvmOverloads constructor(
         settingsStorage?.saveWhiteEngineChoice(choice)
         shutdownStockfishIfUnused()
         shutdownMaiaIfUnused()
+        shutdownLeelaIfUnused()
     }
 
     fun selectBlackEngine(choice: EngineChoice) {
@@ -767,6 +800,7 @@ class ChessViewModel @JvmOverloads constructor(
         settingsStorage?.saveBlackEngineChoice(choice)
         shutdownStockfishIfUnused()
         shutdownMaiaIfUnused()
+        shutdownLeelaIfUnused()
     }
 
     fun setVsComputerStockfishRating(rating: Int) {
@@ -803,6 +837,24 @@ class ChessViewModel @JvmOverloads constructor(
         val normalized = MaiaRatings.normalize(rating)
         _uiState.update { it.copy(blackMaiaRating = normalized) }
         settingsStorage?.saveBlackMaiaRating(normalized)
+    }
+
+    fun setVsComputerLeelaLevel(level: Int) {
+        val normalized = LeelaStrength.normalize(level)
+        _uiState.update { it.copy(vsComputerLeelaLevel = normalized) }
+        settingsStorage?.saveVsComputerLeelaLevel(normalized)
+    }
+
+    fun setWhiteLeelaLevel(level: Int) {
+        val normalized = LeelaStrength.normalize(level)
+        _uiState.update { it.copy(whiteLeelaLevel = normalized) }
+        settingsStorage?.saveWhiteLeelaLevel(normalized)
+    }
+
+    fun setBlackLeelaLevel(level: Int) {
+        val normalized = LeelaStrength.normalize(level)
+        _uiState.update { it.copy(blackLeelaLevel = normalized) }
+        settingsStorage?.saveBlackLeelaLevel(normalized)
     }
 
     fun effectiveWhiteEngine(): EngineChoice = with(_uiState.value) {
@@ -883,6 +935,113 @@ class ChessViewModel @JvmOverloads constructor(
         maiaWarmupJob = viewModelScope.launch(computeDispatcher) {
             MaiaEngine.ensureLoaded()
         }
+    }
+
+    private fun isLeelaConfiguredOrActiveInDemo(): Boolean {
+        val state = _uiState.value
+        val configured = if (state.separateEnginesEnabled) {
+            state.whiteEngineChoice == EngineChoice.LEELA ||
+                state.blackEngineChoice == EngineChoice.LEELA
+        } else {
+            state.defaultEngine == EngineChoice.LEELA
+        }
+        val activeDemo = (state.screen == AppScreen.Board) &&
+            (state.mode as? GameMode.Demo)?.let {
+                it.whiteEngine == EngineChoice.LEELA || it.blackEngine == EngineChoice.LEELA
+            } == true
+        val activeVsComputer = (state.screen == AppScreen.Board) &&
+            (state.mode as? GameMode.VsComputer)?.engine == EngineChoice.LEELA
+        return configured || activeDemo || activeVsComputer
+    }
+
+    private fun shutdownLeelaIfUnused() {
+        if (!isLeelaConfiguredOrActiveInDemo()) {
+            leelaWarmupJob?.cancel()
+            leelaWarmupJob = null
+            LeelaEngine.shutdown()
+        }
+    }
+
+    private fun warmupLeelaInBackground() {
+        leelaWarmupJob?.cancel()
+        leelaWarmupJob = viewModelScope.launch(computeDispatcher) {
+            LeelaEngine.ensureBinaryExtracted()
+            if (LeelaEngine.isNetworkInstalled()) {
+                LeelaEngine.ensureStarted()
+            }
+        }
+    }
+
+    fun updateLeelaNetworkInstalled(installed: Boolean) {
+        _uiState.update { it.copy(leelaNetworkInstalled = installed) }
+    }
+
+    fun setLeelaDownloading(active: Boolean, progress: Float = 0f) {
+        if (!active) {
+            lastAnnouncedLeelaDownloadStep = 0
+            _uiState.update { it.copy(leelaDownload = null) }
+            return
+        }
+        val clamped = progress.coerceIn(0f, 1f)
+        val percent = (clamped * 100f).roundToInt().coerceIn(0, 100)
+        val prev = _uiState.value.leelaDownload
+        val isStarting = prev == null
+        val spokenMessage: String? = if (isStarting) {
+            lastAnnouncedLeelaDownloadStep = 0
+            ChessStrings.leelaDownloadStarted(lang)
+        } else {
+            val step = (percent / 10) * 10
+            if (step >= 10 && step < 100 && step > lastAnnouncedLeelaDownloadStep) {
+                lastAnnouncedLeelaDownloadStep = step
+                ChessStrings.leelaDownloadProgress(percent, lang)
+            } else {
+                null
+            }
+        }
+        _uiState.update {
+            it.copy(
+                leelaDownload = LeelaDownloadState(clamped),
+                lastAnnouncement = spokenMessage ?: it.lastAnnouncement
+            )
+        }
+        if (spokenMessage != null) {
+            emitFeedback(spokenMessage, null, forceRepeat = true)
+        }
+    }
+
+    fun onLeelaDownloadReady() {
+        val message = ChessStrings.leelaDownloadReady(lang)
+        hasAnnouncedLeelaFallback = false
+        _uiState.update {
+            it.copy(
+                leelaNetworkInstalled = true,
+                leelaDownload = null,
+                lastAnnouncement = message
+            )
+        }
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
+    fun onLeelaDownloadFailed() {
+        val message = ChessStrings.leelaDownloadFailed(lang)
+        _uiState.update {
+            it.copy(
+                leelaDownload = null,
+                lastAnnouncement = message
+            )
+        }
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
+    fun onLeelaDownloadCancelled() {
+        val message = ChessStrings.leelaDownloadCancelled(lang)
+        _uiState.update {
+            it.copy(
+                leelaDownload = null,
+                lastAnnouncement = message
+            )
+        }
+        emitFeedback(message, null, forceRepeat = true)
     }
 
     fun openMaiaModelScreen() {
@@ -2320,12 +2479,13 @@ class ChessViewModel @JvmOverloads constructor(
         val opponentEngine = current.effectiveVsComputerEngine(humanColor)
         val appliedRating = current.effectiveVsComputerStockfishRating(humanColor)
         val appliedMaiaRating = current.effectiveVsComputerMaiaRating(humanColor)
+        val appliedLeelaLevel = current.effectiveVsComputerLeelaLevel(humanColor)
         val initial = ChessEngine.initialState()
         val message = ChessStrings.vsComputerStart(
             humanColor = humanColor,
             difficulty = difficulty,
             lang = lang,
-            includeDifficulty = (appliedRating == null && appliedMaiaRating == null),
+            includeDifficulty = (appliedRating == null && appliedMaiaRating == null && appliedLeelaLevel == null),
             announceTurn = current.turnAnnouncementEnabled
         )
         _uiState.update {
@@ -2336,7 +2496,8 @@ class ChessViewModel @JvmOverloads constructor(
                     difficulty = difficulty,
                     engine = opponentEngine,
                     stockfishRating = appliedRating,
-                    maiaRating = appliedMaiaRating
+                    maiaRating = appliedMaiaRating,
+                    leelaLevel = appliedLeelaLevel
                 ),
                 setupHumanColor = humanColor,
                 setupDifficulty = difficulty,
@@ -2361,6 +2522,8 @@ class ChessViewModel @JvmOverloads constructor(
             warmupStockfishInBackground()
         } else if (opponentEngine == EngineChoice.MAIA) {
             warmupMaiaInBackground()
+        } else if (opponentEngine == EngineChoice.LEELA) {
+            warmupLeelaInBackground()
         }
 
         if (humanColor == PieceColor.BLACK) {
@@ -2403,6 +2566,16 @@ class ChessViewModel @JvmOverloads constructor(
         } else {
             null
         }
+        val whiteLeelaLevel = if (whiteEngine == EngineChoice.LEELA) {
+            LeelaStrength.normalize(cur.whiteLeelaLevel)
+        } else {
+            null
+        }
+        val blackLeelaLevel = if (blackEngine == EngineChoice.LEELA) {
+            LeelaStrength.normalize(cur.blackLeelaLevel)
+        } else {
+            null
+        }
         val initial = ChessEngine.initialState()
         demoPositionCounts.clear()
         demoPositionCounts[initial.positionKey()] = 1
@@ -2414,8 +2587,8 @@ class ChessViewModel @JvmOverloads constructor(
             whiteStockfishRating = whiteRating ?: whiteMaiaRating,
             blackStockfishRating = blackRating ?: blackMaiaRating,
             announceTurn = cur.turnAnnouncementEnabled,
-            whiteLevel = clampedWhiteLevel,
-            blackLevel = clampedBlackLevel
+            whiteLevel = whiteLeelaLevel ?: clampedWhiteLevel,
+            blackLevel = blackLeelaLevel ?: clampedBlackLevel
         )
         _uiState.update {
             it.copy(
@@ -2430,7 +2603,9 @@ class ChessViewModel @JvmOverloads constructor(
                     whiteStockfishRating = whiteRating,
                     blackStockfishRating = blackRating,
                     whiteMaiaRating = whiteMaiaRating,
-                    blackMaiaRating = blackMaiaRating
+                    blackMaiaRating = blackMaiaRating,
+                    whiteLeelaLevel = whiteLeelaLevel,
+                    blackLeelaLevel = blackLeelaLevel
                 ),
                 demoWhiteLevel = clampedWhiteLevel,
                 demoBlackLevel = clampedBlackLevel,
@@ -2458,6 +2633,9 @@ class ChessViewModel @JvmOverloads constructor(
         if (whiteEngine == EngineChoice.MAIA || blackEngine == EngineChoice.MAIA) {
             warmupMaiaInBackground()
         }
+        if (whiteEngine == EngineChoice.LEELA || blackEngine == EngineChoice.LEELA) {
+            warmupLeelaInBackground()
+        }
         launchLiveDemoLoop(
             whiteLevel = clampedWhiteLevel,
             blackLevel = clampedBlackLevel,
@@ -2468,7 +2646,9 @@ class ChessViewModel @JvmOverloads constructor(
             whiteStockfishRating = whiteRating,
             blackStockfishRating = blackRating,
             whiteMaiaRating = whiteMaiaRating,
-            blackMaiaRating = blackMaiaRating
+            blackMaiaRating = blackMaiaRating,
+            whiteLeelaLevel = whiteLeelaLevel,
+            blackLeelaLevel = blackLeelaLevel
         )
     }
 
@@ -3622,6 +3802,14 @@ class ChessViewModel @JvmOverloads constructor(
                             ?: snapshot.effectiveVsComputerMaiaRating(snapshot.setupHumanColor)
                             ?: MaiaRatings.DEFAULT_RATING
                     )
+                    is LeelaMoveEngine -> engine.chooseMoveVsComputerWithFallback(
+                        state = snapshot.gameState,
+                        difficulty = difficulty,
+                        recentPositionKeys = recentPositionKeys,
+                        leelaLevel = vsMode?.leelaLevel
+                            ?: snapshot.effectiveVsComputerLeelaLevel(snapshot.setupHumanColor)
+                            ?: LeelaStrength.DEFAULT_LEVEL
+                    )
                     else -> EngineMoveSelection(
                         move = engine.chooseMoveVsComputer(
                             state = snapshot.gameState,
@@ -3645,6 +3833,10 @@ class ChessViewModel @JvmOverloads constructor(
                     hasAnnouncedMaiaFallback = true
                     ChessStrings.maiaFallbackAnnouncement(lang)
                 }
+                selection.usedLeelaFallback && !hasAnnouncedLeelaFallback -> {
+                    hasAnnouncedLeelaFallback = true
+                    ChessStrings.leelaFallbackAnnouncement(lang)
+                }
                 else -> null
             }
             _uiState.update { it.copy(isComputerThinking = false) }
@@ -3667,7 +3859,9 @@ class ChessViewModel @JvmOverloads constructor(
         whiteStockfishRating: Int? = null,
         blackStockfishRating: Int? = null,
         whiteMaiaRating: Int? = null,
-        blackMaiaRating: Int? = null
+        blackMaiaRating: Int? = null,
+        whiteLeelaLevel: Int? = null,
+        blackLeelaLevel: Int? = null
     ) {
         val initialLevel = if (_uiState.value.gameState.turn == PieceColor.WHITE) whiteLevel else blackLevel
         val initialStepDelayMs = demoMoveIntervalOverrideMs ?: ChessAi.demoMoveDelayMsForLevel(initialLevel)
@@ -3699,6 +3893,7 @@ class ChessViewModel @JvmOverloads constructor(
                 var extraSuffix: String? = null
                 var stockfishFallbackUsedForMove = false
                 var maiaFallbackUsedForMove = false
+                var leelaFallbackUsedForMove = false
                 val chosen: ChessMove? = run {
                     val epPlan = activeEnPassantDemoPlan
                     if (pattern == DemoPattern.EN_PASSANT && epPlan != null && enPassantDemoStep < 2) {
@@ -3769,6 +3964,21 @@ class ChessViewModel @JvmOverloads constructor(
                                 maiaFallbackUsedForMove = result.usedMaiaFallback
                                 result.move
                             }
+                            is LeelaMoveEngine -> {
+                                val sideLeelaLevel = if (activeTurn == PieceColor.WHITE) {
+                                    whiteLeelaLevel
+                                } else {
+                                    blackLeelaLevel
+                                }
+                                val result = engine.chooseMoveForDemoWithFallback(
+                                    state = snapshot.gameState,
+                                    level = sideLevel,
+                                    recentPositionKeys = demoPositionCounts.toMap(),
+                                    leelaLevel = sideLeelaLevel ?: LeelaStrength.DEFAULT_LEVEL
+                                )
+                                leelaFallbackUsedForMove = result.usedLeelaFallback
+                                result.move
+                            }
                             else -> {
                                 engine.chooseMoveForDemo(
                                     state = snapshot.gameState,
@@ -3797,6 +4007,10 @@ class ChessViewModel @JvmOverloads constructor(
                     maiaFallbackUsedForMove && !hasAnnouncedMaiaFallback -> {
                         hasAnnouncedMaiaFallback = true
                         ChessStrings.maiaFallbackAnnouncement(lang)
+                    }
+                    leelaFallbackUsedForMove && !hasAnnouncedLeelaFallback -> {
+                        hasAnnouncedLeelaFallback = true
+                        ChessStrings.leelaFallbackAnnouncement(lang)
                     }
                     else -> null
                 }
@@ -4114,9 +4328,12 @@ class ChessViewModel @JvmOverloads constructor(
         warmupJob = null
         maiaWarmupJob?.cancel()
         maiaWarmupJob = null
+        leelaWarmupJob?.cancel()
+        leelaWarmupJob = null
         updateJob?.cancel()
         StockfishEngine.shutdown()
         MaiaEngine.shutdown()
+        LeelaEngine.shutdown()
         super.onCleared()
     }
 

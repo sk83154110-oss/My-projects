@@ -1,2 +1,3 @@
-The What's new heading now reads What's new in Version followed by the number, on one line
-Choose from your file now reads as a non-clickable item when its list is off
+Leela Chess Zero is now a third engine
+Leela downloads its first network once, about 35 MB
+Leela strength follows nodes and time per move

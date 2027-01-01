@@ -17,8 +17,8 @@ android {
     applicationId = "com.accessible.chess"
     minSdk = 24
     targetSdk = 36
-    versionCode = 48
-    versionName = "1.48"
+    versionCode = 49
+    versionName = "1.49"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {

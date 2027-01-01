@@ -432,6 +432,33 @@ class SettingsStorage(context: Context) {
         prefs.edit().putInt(KEY_BLACK_MAIA_RATING, MaiaRatings.normalize(rating)).apply()
     }
 
+    fun loadVsComputerLeelaLevel(): Int =
+        LeelaStrength.normalize(
+            prefs.getInt(KEY_VS_COMPUTER_LEELA_LEVEL, LeelaStrength.DEFAULT_LEVEL)
+        )
+
+    fun saveVsComputerLeelaLevel(level: Int) {
+        prefs.edit().putInt(KEY_VS_COMPUTER_LEELA_LEVEL, LeelaStrength.normalize(level)).apply()
+    }
+
+    fun loadWhiteLeelaLevel(): Int =
+        LeelaStrength.normalize(
+            prefs.getInt(KEY_WHITE_LEELA_LEVEL, LeelaStrength.DEFAULT_LEVEL)
+        )
+
+    fun saveWhiteLeelaLevel(level: Int) {
+        prefs.edit().putInt(KEY_WHITE_LEELA_LEVEL, LeelaStrength.normalize(level)).apply()
+    }
+
+    fun loadBlackLeelaLevel(): Int =
+        LeelaStrength.normalize(
+            prefs.getInt(KEY_BLACK_LEELA_LEVEL, LeelaStrength.DEFAULT_LEVEL)
+        )
+
+    fun saveBlackLeelaLevel(level: Int) {
+        prefs.edit().putInt(KEY_BLACK_LEELA_LEVEL, LeelaStrength.normalize(level)).apply()
+    }
+
     fun loadVoiceInputLanguage(): VoiceInputLanguage =
         VoiceInputLanguage.fromCode(prefs.getString(KEY_VOICE_INPUT_LANGUAGE, VoiceInputLanguage.HINDI.code))
 
@@ -532,6 +559,9 @@ class SettingsStorage(context: Context) {
         private const val KEY_VS_COMPUTER_MAIA_RATING = "vs_computer_maia_rating"
         private const val KEY_WHITE_MAIA_RATING = "white_maia_rating"
         private const val KEY_BLACK_MAIA_RATING = "black_maia_rating"
+        private const val KEY_VS_COMPUTER_LEELA_LEVEL = "vs_computer_leela_level"
+        private const val KEY_WHITE_LEELA_LEVEL = "white_leela_level"
+        private const val KEY_BLACK_LEELA_LEVEL = "black_leela_level"
         private const val KEY_DEMO_WHITE_LEVEL = "demo_white_level"
         private const val KEY_DEMO_BLACK_LEVEL = "demo_black_level"
         private const val KEY_VOICE_INPUT_LANGUAGE = "voice_input_language"
@@ -1378,10 +1408,126 @@ object ChessStrings {
 
     const val STOCKFISH_LICENCE_LINE = "Stockfish 19, GPLv3 licence, stockfishchess.org"
     const val MAIA_LICENCE_LINE = "Maia 3, AGPLv3 licence, CSSLab, University of Toronto"
+    const val LEELA_LICENCE_LINE = "Leela Chess Zero, GPLv3 licence, lczero.org"
 
-    fun engineName(choice: EngineChoice, lang: AppLanguage): String = choice.displayName
+    fun engineName(choice: EngineChoice, lang: AppLanguage): String = when {
+        choice == EngineChoice.LEELA && lang == AppLanguage.HINDI -> "लीला चेस ज़ीरो"
+        else -> choice.displayName
+    }
 
-    fun engineSummary(choice: EngineChoice, lang: AppLanguage): String = choice.summary
+    fun engineSummary(choice: EngineChoice, lang: AppLanguage): String = when {
+        choice == EngineChoice.LEELA && lang == AppLanguage.HINDI ->
+            "न्यूरल नेटवर्क इंजन। पहली बार उपयोग पर एक नेटवर्क डाउनलोड होता है, लगभग 35 MB।"
+        else -> choice.summary
+    }
+
+    fun leelaLevelHeading(side: String?, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> when (side) {
+            "white" -> "सफ़ेद लीला स्तर"
+            "black" -> "काला लीला स्तर"
+            else -> "लीला स्तर"
+        }
+        else -> when (side) {
+            "white" -> "White Leela level"
+            "black" -> "Black Leela level"
+            else -> "Leela level"
+        }
+    }
+
+    fun leelaLevelValueText(level: Int, lang: AppLanguage): String {
+        val normalized = LeelaStrength.normalize(level)
+        val nodes = LeelaStrength.nodesForLevel(normalized)
+        val timeMs = LeelaStrength.MOVE_TIME_MS
+        val nodeWord = if (lang == AppLanguage.HINDI) {
+            "नोड"
+        } else {
+            if (nodes == 1) "node" else "nodes"
+        }
+        return if (lang == AppLanguage.HINDI) {
+            "स्तर $normalized, $nodes $nodeWord, $timeMs मिलीसेकंड"
+        } else {
+            "Level $normalized, $nodes $nodeWord, $timeMs ms"
+        }
+    }
+
+    fun leelaFallbackAnnouncement(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला तैयार नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"
+        else -> "Leela is not ready. Using the strong engine."
+    }
+
+    fun leelaDownloadStarted(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला नेटवर्क डाउनलोड हो रहा है, लगभग 35 MB।"
+        else -> "Downloading Leela network, about 35 MB."
+    }
+
+    fun leelaDownloadProgress(percent: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला नेटवर्क डाउनलोड हो रहा है, $percent प्रतिशत।"
+        else -> "Downloading Leela network, $percent percent."
+    }
+
+    fun leelaDownloadReady(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला नेटवर्क तैयार है।"
+        else -> "Leela network is ready."
+    }
+
+    fun leelaDownloadFailed(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला नेटवर्क डाउनलोड नहीं हो सका। कनेक्शन जांचें।"
+        else -> "Leela network could not be downloaded. Check your connection."
+    }
+
+    fun leelaDownloadCancelled(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला नेटवर्क डाउनलोड रद्द किया गया।"
+        else -> "Leela network download cancelled."
+    }
+
+    fun leelaNetworkStatusLabel(
+        installed: Boolean,
+        downloadProgress: Float?,
+        lang: AppLanguage
+    ): String {
+        if (downloadProgress != null) {
+            val pct = (downloadProgress * 100f).roundToInt().coerceIn(0, 100)
+            return if (lang == AppLanguage.HINDI) {
+                "लीला नेटवर्क डाउनलोड हो रहा है, $pct प्रतिशत"
+            } else {
+                "Downloading Leela network, $pct%"
+            }
+        }
+        return if (installed) {
+            if (lang == AppLanguage.HINDI) "लीला नेटवर्क तैयार है" else "Leela network ready"
+        } else {
+            if (lang == AppLanguage.HINDI) {
+                "लीला नेटवर्क पहली बार उपयोग पर डाउनलोड होगा (लगभग 35 MB)"
+            } else {
+                "Leela network downloads once on first use (about 35 MB)"
+            }
+        }
+    }
+
+    fun leelaDownloadRetryLabel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला नेटवर्क डाउनलोड करें"
+        else -> "Download Leela network"
+    }
+
+    fun leelaCancelLabel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "डाउनलोड रद्द करें"
+        else -> "Cancel download"
+    }
+
+    fun engineSelectHeading(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "इंजन चुनें"
+        else -> "Choose engine"
+    }
+
+    fun whiteEngineHeading(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "सफ़ेद इंजन"
+        else -> "White engine"
+    }
+
+    fun blackEngineHeading(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "काला इंजन"
+        else -> "Black engine"
+    }
 
     fun stockfishFallbackAnnouncement(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "इस फ़ोन पर स्टॉकफ़िश उपलब्ध नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"

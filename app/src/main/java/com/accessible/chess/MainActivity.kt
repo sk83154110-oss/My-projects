@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var voiceModelManager: VoiceModelManager
     private lateinit var voiceMoveRecognizer: VoiceMoveRecognizer
     private lateinit var maiaModelStore: MaiaModelStore
+    private lateinit var leelaNetworkStore: LeelaNetworkStore
 
     private var receiversRegistered = false
 
@@ -89,6 +90,9 @@ class MainActivity : ComponentActivity() {
         val savedVsComputerMaiaRating = settingsStorage.loadVsComputerMaiaRating()
         val savedWhiteMaiaRating = settingsStorage.loadWhiteMaiaRating()
         val savedBlackMaiaRating = settingsStorage.loadBlackMaiaRating()
+        val savedVsComputerLeelaLevel = settingsStorage.loadVsComputerLeelaLevel()
+        val savedWhiteLeelaLevel = settingsStorage.loadWhiteLeelaLevel()
+        val savedBlackLeelaLevel = settingsStorage.loadBlackLeelaLevel()
         val savedDemoWhiteLevel = settingsStorage.loadDemoWhiteLevel()
         val savedDemoBlackLevel = settingsStorage.loadDemoBlackLevel()
         val savedVoiceInputLanguage = settingsStorage.loadVoiceInputLanguage()
@@ -100,11 +104,14 @@ class MainActivity : ComponentActivity() {
         EngineLearning.init(applicationContext)
         StockfishEngine.init(applicationContext)
         MaiaEngine.init(applicationContext)
+        LeelaEngine.init(applicationContext)
         voiceModelManager = VoiceModelManager(applicationContext)
         voiceMoveRecognizer = VoiceMoveRecognizer(applicationContext, voiceModelManager)
         maiaModelStore = MaiaModelStore(applicationContext)
+        leelaNetworkStore = LeelaNetworkStore(applicationContext)
         val downloadedVoicePacks = voiceModelManager.downloadedLanguages()
         val downloadedMaiaModels = maiaModelStore.installedModels()
+        val leelaNetworkInstalled = leelaNetworkStore.isInstalled()
         val savedMaiaActiveModelId = settingsStorage.loadMaiaActiveModelId()
 
         viewModel.applyInitialSettings(
@@ -142,6 +149,9 @@ class MainActivity : ComponentActivity() {
             vsComputerMaiaRating = savedVsComputerMaiaRating,
             whiteMaiaRating = savedWhiteMaiaRating,
             blackMaiaRating = savedBlackMaiaRating,
+            vsComputerLeelaLevel = savedVsComputerLeelaLevel,
+            whiteLeelaLevel = savedWhiteLeelaLevel,
+            blackLeelaLevel = savedBlackLeelaLevel,
             demoWhiteLevel = savedDemoWhiteLevel,
             demoBlackLevel = savedDemoBlackLevel,
             voiceInputLanguage = savedVoiceInputLanguage,
@@ -149,6 +159,7 @@ class MainActivity : ComponentActivity() {
             downloadedVoicePacks = downloadedVoicePacks,
             maiaActiveModelId = savedMaiaActiveModelId,
             downloadedMaiaModels = downloadedMaiaModels,
+            leelaNetworkInstalled = leelaNetworkInstalled,
             settingsStorage = settingsStorage
         )
         if (savedVoiceInputLanguage in downloadedVoicePacks) {
@@ -318,7 +329,15 @@ class MainActivity : ComponentActivity() {
                     },
                     onSelectSetupColor = viewModel::selectSetupColor,
                     onSelectSetupDifficulty = viewModel::selectSetupDifficulty,
-                    onConfirmStartVsComputer = viewModel::confirmStartVsComputer,
+                    onConfirmStartVsComputer = {
+                        val opponentEngine = viewModel.uiState.value.effectiveVsComputerEngine(
+                            viewModel.uiState.value.setupHumanColor
+                        )
+                        if (opponentEngine == EngineChoice.LEELA) {
+                            startLeelaNetworkDownloadIfNeeded()
+                        }
+                        viewModel.confirmStartVsComputer()
+                    },
                     onSelectDemoSide = viewModel::selectSetupDemoSide,
                     onSelectDemoWhiteLevel = { level ->
                         settingsStorage.saveDemoWhiteLevel(level)
@@ -328,7 +347,15 @@ class MainActivity : ComponentActivity() {
                         settingsStorage.saveDemoBlackLevel(level)
                         viewModel.selectSetupBlackDemoLevel(level)
                     },
-                    onConfirmStartDemo = viewModel::confirmStartDemo,
+                    onConfirmStartDemo = {
+                        val state = viewModel.uiState.value
+                        if (state.effectiveWhiteEngine() == EngineChoice.LEELA ||
+                            state.effectiveBlackEngine() == EngineChoice.LEELA
+                        ) {
+                            startLeelaNetworkDownloadIfNeeded()
+                        }
+                        viewModel.confirmStartDemo()
+                    },
                     onStartPatternDemo = { pattern -> viewModel.startPatternDemo(pattern) },
                     onSelectLanguage = { language ->
                         settingsStorage.saveLanguage(language)
@@ -368,18 +395,37 @@ class MainActivity : ComponentActivity() {
                     onSelectDefaultEngine = { choice ->
                         settingsStorage.saveDefaultEngineChoice(choice)
                         viewModel.selectDefaultEngine(choice)
+                        if (choice == EngineChoice.LEELA) {
+                            startLeelaNetworkDownloadIfNeeded()
+                        }
                     },
                     onToggleSeparateEngines = { enabled ->
                         settingsStorage.saveSeparateEnginesEnabled(enabled)
                         viewModel.setSeparateEnginesEnabled(enabled)
+                        val state = viewModel.uiState.value
+                        val usesLeela = if (enabled) {
+                            state.whiteEngineChoice == EngineChoice.LEELA ||
+                                state.blackEngineChoice == EngineChoice.LEELA
+                        } else {
+                            state.defaultEngine == EngineChoice.LEELA
+                        }
+                        if (usesLeela) {
+                            startLeelaNetworkDownloadIfNeeded()
+                        }
                     },
                     onSelectWhiteEngine = { choice ->
                         settingsStorage.saveWhiteEngineChoice(choice)
                         viewModel.selectWhiteEngine(choice)
+                        if (choice == EngineChoice.LEELA) {
+                            startLeelaNetworkDownloadIfNeeded()
+                        }
                     },
                     onSelectBlackEngine = { choice ->
                         settingsStorage.saveBlackEngineChoice(choice)
                         viewModel.selectBlackEngine(choice)
+                        if (choice == EngineChoice.LEELA) {
+                            startLeelaNetworkDownloadIfNeeded()
+                        }
                     },
                     onVsComputerStockfishRatingChange = { rating ->
                         val normalized = StockfishRatings.normalize(rating)
@@ -410,6 +456,76 @@ class MainActivity : ComponentActivity() {
                         val normalized = MaiaRatings.normalize(rating)
                         settingsStorage.saveBlackMaiaRating(normalized)
                         viewModel.setBlackMaiaRating(normalized)
+                    },
+                    onVsComputerLeelaLevelChange = { level ->
+                        val normalized = LeelaStrength.normalize(level)
+                        settingsStorage.saveVsComputerLeelaLevel(normalized)
+                        viewModel.setVsComputerLeelaLevel(normalized)
+                    },
+                    onWhiteLeelaLevelChange = { level ->
+                        val normalized = LeelaStrength.normalize(level)
+                        settingsStorage.saveWhiteLeelaLevel(normalized)
+                        viewModel.setWhiteLeelaLevel(normalized)
+                    },
+                    onBlackLeelaLevelChange = { level ->
+                        val normalized = LeelaStrength.normalize(level)
+                        settingsStorage.saveBlackLeelaLevel(normalized)
+                        viewModel.setBlackLeelaLevel(normalized)
+                    },
+                    onSelectSetupEngine = { choice ->
+                        val state = viewModel.uiState.value
+                        if (state.separateEnginesEnabled) {
+                            if (state.setupHumanColor == PieceColor.WHITE) {
+                                settingsStorage.saveBlackEngineChoice(choice)
+                                viewModel.selectBlackEngine(choice)
+                            } else {
+                                settingsStorage.saveWhiteEngineChoice(choice)
+                                viewModel.selectWhiteEngine(choice)
+                            }
+                        } else {
+                            settingsStorage.saveDefaultEngineChoice(choice)
+                            viewModel.selectDefaultEngine(choice)
+                        }
+                        if (choice == EngineChoice.LEELA) {
+                            startLeelaNetworkDownloadIfNeeded()
+                        }
+                    },
+                    onSelectDemoWhiteEngine = { choice ->
+                        val state = viewModel.uiState.value
+                        if (!state.separateEnginesEnabled) {
+                            val currentBlack = state.effectiveBlackEngine()
+                            settingsStorage.saveBlackEngineChoice(currentBlack)
+                            viewModel.selectBlackEngine(currentBlack)
+                            settingsStorage.saveSeparateEnginesEnabled(true)
+                            viewModel.setSeparateEnginesEnabled(true)
+                        }
+                        settingsStorage.saveWhiteEngineChoice(choice)
+                        viewModel.selectWhiteEngine(choice)
+                        if (choice == EngineChoice.LEELA) {
+                            startLeelaNetworkDownloadIfNeeded()
+                        }
+                    },
+                    onSelectDemoBlackEngine = { choice ->
+                        val state = viewModel.uiState.value
+                        if (!state.separateEnginesEnabled) {
+                            val currentWhite = state.effectiveWhiteEngine()
+                            settingsStorage.saveWhiteEngineChoice(currentWhite)
+                            viewModel.selectWhiteEngine(currentWhite)
+                            settingsStorage.saveSeparateEnginesEnabled(true)
+                            viewModel.setSeparateEnginesEnabled(true)
+                        }
+                        settingsStorage.saveBlackEngineChoice(choice)
+                        viewModel.selectBlackEngine(choice)
+                        if (choice == EngineChoice.LEELA) {
+                            startLeelaNetworkDownloadIfNeeded()
+                        }
+                    },
+                    onDownloadLeelaNetwork = {
+                        startLeelaNetworkDownloadIfNeeded()
+                    },
+                    onCancelLeelaDownload = {
+                        leelaNetworkStore.cancelDownload()
+                        viewModel.onLeelaDownloadCancelled()
                     },
                     onBackFromEngineSettings = viewModel::openSettings,
                     onOpenMaiaModel = viewModel::openMaiaModelScreen,
@@ -729,9 +845,10 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         viewModel.setHasMicPermission(micGranted)
-        if (::voiceModelManager.isInitialized || ::maiaModelStore.isInitialized) {
+        if (::voiceModelManager.isInitialized || ::maiaModelStore.isInitialized || ::leelaNetworkStore.isInitialized) {
             val checkVoicePacks = ::voiceModelManager.isInitialized
             val checkMaiaModels = ::maiaModelStore.isInitialized
+            val checkLeelaNetwork = ::leelaNetworkStore.isInitialized
             lifecycleScope.launch {
                 val (packs, models) = withContext(Dispatchers.IO) {
                     val downloadedPacks = if (checkVoicePacks) {
@@ -746,11 +863,53 @@ class MainActivity : ComponentActivity() {
                     }
                     downloadedPacks to installedMaia
                 }
+                val leelaInstalled = if (checkLeelaNetwork) {
+                    withContext(Dispatchers.IO) { leelaNetworkStore.isInstalled() }
+                } else {
+                    null
+                }
                 if (packs != null) {
                     viewModel.updateDownloadedVoicePacks(packs)
                 }
                 if (models != null) {
                     viewModel.updateDownloadedMaiaModels(models)
+                }
+                if (leelaInstalled != null) {
+                    viewModel.updateLeelaNetworkInstalled(leelaInstalled)
+                }
+            }
+        }
+    }
+
+    private fun startLeelaNetworkDownloadIfNeeded() {
+        if (!::leelaNetworkStore.isInitialized) return
+        if (viewModel.uiState.value.leelaDownload != null) return
+        if (leelaNetworkStore.isInstalled()) {
+            viewModel.updateLeelaNetworkInstalled(true)
+            lifecycleScope.launch(Dispatchers.IO) {
+                LeelaEngine.ensureBinaryExtracted()
+            }
+            return
+        }
+        lifecycleScope.launch {
+            viewModel.setLeelaDownloading(active = true, progress = 0f)
+            withContext(Dispatchers.IO) {
+                LeelaEngine.ensureBinaryExtracted()
+            }
+            val succeeded = leelaNetworkStore.download { progress ->
+                runOnUiThread {
+                    if (viewModel.uiState.value.leelaDownload != null) {
+                        viewModel.setLeelaDownloading(active = true, progress = progress)
+                    }
+                }
+            }
+            val installedNow = withContext(Dispatchers.IO) { leelaNetworkStore.isInstalled() }
+            viewModel.updateLeelaNetworkInstalled(installedNow)
+            if (viewModel.uiState.value.leelaDownload != null) {
+                if (succeeded && installedNow) {
+                    viewModel.onLeelaDownloadReady()
+                } else {
+                    viewModel.onLeelaDownloadFailed()
                 }
             }
         }
@@ -849,6 +1008,7 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             StockfishEngine.shutdown()
             MaiaEngine.shutdown()
+            LeelaEngine.shutdown()
         }
     }
 }

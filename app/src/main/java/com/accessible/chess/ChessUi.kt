@@ -214,6 +214,14 @@ fun AccessibleChessApp(
     onVsComputerMaiaRatingChange: (Int) -> Unit = {},
     onWhiteMaiaRatingChange: (Int) -> Unit = {},
     onBlackMaiaRatingChange: (Int) -> Unit = {},
+    onVsComputerLeelaLevelChange: (Int) -> Unit = {},
+    onWhiteLeelaLevelChange: (Int) -> Unit = {},
+    onBlackLeelaLevelChange: (Int) -> Unit = {},
+    onSelectSetupEngine: (EngineChoice) -> Unit = {},
+    onSelectDemoWhiteEngine: (EngineChoice) -> Unit = {},
+    onSelectDemoBlackEngine: (EngineChoice) -> Unit = {},
+    onDownloadLeelaNetwork: () -> Unit = {},
+    onCancelLeelaDownload: () -> Unit = {},
     onBackFromEngineSettings: () -> Unit = {},
     onOpenMaiaModel: () -> Unit = {},
     onBackFromMaiaModel: () -> Unit = {},
@@ -314,10 +322,18 @@ fun AccessibleChessApp(
             effectiveOpponentEngine = uiState.effectiveVsComputerEngine(uiState.setupHumanColor),
             stockfishRating = uiState.vsComputerStockfishRating,
             maiaRating = uiState.vsComputerMaiaRating,
+            leelaLevel = uiState.vsComputerLeelaLevel,
+            leelaNetworkInstalled = uiState.leelaNetworkInstalled,
+            leelaDownload = uiState.leelaDownload,
+            selectedLanguage = uiState.selectedLanguage,
             onSelectColor = onSelectSetupColor,
+            onSelectEngine = onSelectSetupEngine,
             onSelectDifficulty = onSelectSetupDifficulty,
             onStockfishRatingChange = onVsComputerStockfishRatingChange,
             onMaiaRatingChange = onVsComputerMaiaRatingChange,
+            onLeelaLevelChange = onVsComputerLeelaLevelChange,
+            onDownloadLeelaNetwork = onDownloadLeelaNetwork,
+            onCancelLeelaDownload = onCancelLeelaDownload,
             onStart = onConfirmStartVsComputer,
             onBack = onBackToStart
         )
@@ -331,14 +347,24 @@ fun AccessibleChessApp(
             blackStockfishRating = uiState.blackStockfishRating,
             whiteMaiaRating = uiState.whiteMaiaRating,
             blackMaiaRating = uiState.blackMaiaRating,
+            whiteLeelaLevel = uiState.whiteLeelaLevel,
+            blackLeelaLevel = uiState.blackLeelaLevel,
+            leelaNetworkInstalled = uiState.leelaNetworkInstalled,
+            leelaDownload = uiState.leelaDownload,
             selectedLanguage = uiState.selectedLanguage,
             onSelectSide = onSelectDemoSide,
+            onSelectWhiteEngine = onSelectDemoWhiteEngine,
+            onSelectBlackEngine = onSelectDemoBlackEngine,
             onSelectWhiteLevel = onSelectDemoWhiteLevel,
             onSelectBlackLevel = onSelectDemoBlackLevel,
             onWhiteStockfishRatingChange = onWhiteStockfishRatingChange,
             onBlackStockfishRatingChange = onBlackStockfishRatingChange,
             onWhiteMaiaRatingChange = onWhiteMaiaRatingChange,
             onBlackMaiaRatingChange = onBlackMaiaRatingChange,
+            onWhiteLeelaLevelChange = onWhiteLeelaLevelChange,
+            onBlackLeelaLevelChange = onBlackLeelaLevelChange,
+            onDownloadLeelaNetwork = onDownloadLeelaNetwork,
+            onCancelLeelaDownload = onCancelLeelaDownload,
             onStartDemo = onConfirmStartDemo,
             onStartPatternDemo = onStartPatternDemo,
             onBack = onBackToStart
@@ -410,6 +436,10 @@ fun AccessibleChessApp(
             blackStockfishRating = uiState.blackStockfishRating,
             whiteMaiaRating = uiState.whiteMaiaRating,
             blackMaiaRating = uiState.blackMaiaRating,
+            whiteLeelaLevel = uiState.whiteLeelaLevel,
+            blackLeelaLevel = uiState.blackLeelaLevel,
+            leelaNetworkInstalled = uiState.leelaNetworkInstalled,
+            leelaDownload = uiState.leelaDownload,
             downloadedMaiaModels = uiState.downloadedMaiaModels,
             maiaActiveModelId = uiState.maiaActiveModelId,
             maiaDownload = uiState.maiaDownload,
@@ -422,6 +452,10 @@ fun AccessibleChessApp(
             onBlackStockfishRatingChange = onBlackStockfishRatingChange,
             onWhiteMaiaRatingChange = onWhiteMaiaRatingChange,
             onBlackMaiaRatingChange = onBlackMaiaRatingChange,
+            onWhiteLeelaLevelChange = onWhiteLeelaLevelChange,
+            onBlackLeelaLevelChange = onBlackLeelaLevelChange,
+            onDownloadLeelaNetwork = onDownloadLeelaNetwork,
+            onCancelLeelaDownload = onCancelLeelaDownload,
             onOpenMaiaModel = onOpenMaiaModel,
             onBack = onBackFromEngineSettings
         )
@@ -981,10 +1015,18 @@ internal fun VsComputerSetupScreen(
     effectiveOpponentEngine: EngineChoice = EngineChoice.CLASSIC,
     stockfishRating: Int = StockfishRatings.DEFAULT_RATING,
     maiaRating: Int = MaiaRatings.DEFAULT_RATING,
+    leelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+    leelaNetworkInstalled: Boolean = false,
+    leelaDownload: LeelaDownloadState? = null,
+    selectedLanguage: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectColor: (PieceColor) -> Unit,
+    onSelectEngine: (EngineChoice) -> Unit = {},
     onSelectDifficulty: (AiDifficulty) -> Unit,
     onStockfishRatingChange: (Int) -> Unit = {},
     onMaiaRatingChange: (Int) -> Unit = {},
+    onLeelaLevelChange: (Int) -> Unit = {},
+    onDownloadLeelaNetwork: () -> Unit = {},
+    onCancelLeelaDownload: () -> Unit = {},
     onStart: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -1074,6 +1116,24 @@ internal fun VsComputerSetupScreen(
                     )
                 }
 
+                AccessibleDropdownSection(
+                    headingText = ChessStrings.engineSelectHeading(selectedLanguage),
+                    currentValue = ChessStrings.engineName(effectiveOpponentEngine, selectedLanguage),
+                    dropdownTag = "setup_engine_dropdown",
+                    items = ChessEngines.all.map { engine ->
+                        DropdownOption(
+                            id = engine.choice.id,
+                            label = ChessStrings.engineName(engine.choice, selectedLanguage),
+                            isSelected = engine.choice == effectiveOpponentEngine,
+                            tag = "setup_engine_${engine.choice.id}",
+                            summary = ChessStrings.engineSummary(engine.choice, selectedLanguage)
+                        )
+                    },
+                    onItemSelected = { id ->
+                        onSelectEngine(EngineChoice.fromId(id))
+                    }
+                )
+
                 when (effectiveOpponentEngine) {
                     EngineChoice.MAIA -> MaiaRatingSliderCard(
                         label = "Maia rating",
@@ -1087,6 +1147,23 @@ internal fun VsComputerSetupScreen(
                         sliderTag = "setup_stockfish_rating_slider",
                         onRatingChange = onStockfishRatingChange
                     )
+                    EngineChoice.LEELA -> {
+                        LeelaLevelSliderCard(
+                            label = ChessStrings.leelaLevelHeading(null, selectedLanguage),
+                            level = leelaLevel,
+                            language = selectedLanguage,
+                            sliderTag = "setup_leela_level_slider",
+                            onLevelChange = onLeelaLevelChange
+                        )
+                        LeelaNetworkStatusCard(
+                            installed = leelaNetworkInstalled,
+                            download = leelaDownload,
+                            language = selectedLanguage,
+                            onDownload = onDownloadLeelaNetwork,
+                            onCancel = onCancelLeelaDownload,
+                            testTagPrefix = "setup_leela"
+                        )
+                    }
                     else -> {
                     Text(
                         text = "Choose difficulty",
