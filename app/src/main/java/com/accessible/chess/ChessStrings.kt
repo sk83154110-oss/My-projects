@@ -1425,33 +1425,18 @@ object ChessStrings {
 
     fun engineSummary(choice: EngineChoice, lang: AppLanguage): String = choice.summary
 
-    fun leelaLevelHeading(side: String?, lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> when (side) {
-            "white" -> "सफ़ेद लीला स्तर"
-            "black" -> "काला लीला स्तर"
-            else -> "लीला स्तर"
-        }
-        else -> when (side) {
-            "white" -> "White Leela level"
-            "black" -> "Black Leela level"
-            else -> "Leela level"
-        }
+    fun leelaLevelHeading(side: String?, lang: AppLanguage): String = when (side) {
+        "white" -> "White Leela level"
+        "black" -> "Black Leela level"
+        else -> "Leela level"
     }
 
     fun leelaLevelValueText(level: Int, lang: AppLanguage): String {
         val normalized = LeelaStrength.normalize(level)
         val nodes = LeelaStrength.nodesForLevel(normalized)
-        val timeMs = LeelaStrength.MOVE_TIME_MS
-        val nodeWord = if (lang == AppLanguage.HINDI) {
-            "नोड"
-        } else {
-            if (nodes == 1) "node" else "nodes"
-        }
-        return if (lang == AppLanguage.HINDI) {
-            "स्तर $normalized, $nodes $nodeWord, $timeMs मिलीसेकंड"
-        } else {
-            "Level $normalized, $nodes $nodeWord, $timeMs ms"
-        }
+        val timeMs = LeelaStrength.moveTimeMsForLevel(normalized)
+        val nodeWord = if (nodes == 1) "node" else "nodes"
+        return "Level $normalized, $nodes $nodeWord, $timeMs ms"
     }
 
     const val LEELA_NETWORK_WARNING_HEADING =

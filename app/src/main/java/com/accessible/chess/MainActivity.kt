@@ -352,12 +352,6 @@ class MainActivity : ComponentActivity() {
                         viewModel.selectSetupBlackDemoLevel(level)
                     },
                     onConfirmStartDemo = {
-                        val state = viewModel.uiState.value
-                        if (state.effectiveWhiteEngine() == EngineChoice.LEELA ||
-                            state.effectiveBlackEngine() == EngineChoice.LEELA
-                        ) {
-                            startLeelaNetworkDownloadIfNeeded()
-                        }
                         viewModel.confirmStartDemo()
                     },
                     onStartPatternDemo = { pattern -> viewModel.startPatternDemo(pattern) },

@@ -336,10 +336,17 @@ object LeelaStrength {
         (level ?: DEFAULT_LEVEL).coerceIn(MIN_LEVEL, MAX_LEVEL)
 
     fun nodesForLevel(level: Int): Int = when (normalize(level)) {
-        1 -> 1
-        2 -> 10
-        3 -> 100
-        else -> 1000
+        1 -> 10
+        2 -> 100
+        3 -> 1000
+        else -> 10000
+    }
+
+    fun moveTimeMsForLevel(level: Int): Long = when (normalize(level)) {
+        1 -> 1000L
+        2 -> 1000L
+        3 -> 2000L
+        else -> 4000L
     }
 }
 
@@ -385,7 +392,8 @@ object LeelaMoveEngine : MoveEngine {
             AiDifficulty.HARD -> 4
         }
         val nodes = LeelaStrength.nodesForLevel(resolvedLevel)
-        val uci = LeelaEngine.chooseUciMove(state.toFen(), nodes, LeelaStrength.MOVE_TIME_MS)
+        val moveTimeMs = LeelaStrength.moveTimeMsForLevel(resolvedLevel)
+        val uci = LeelaEngine.chooseUciMove(state.toFen(), nodes, moveTimeMs)
         val legal = ChessEngine.findLegalMoveForUci(state, uci)
         if (legal != null) {
             return EngineMoveSelection(legal, usedLeelaFallback = false)
@@ -409,7 +417,8 @@ object LeelaMoveEngine : MoveEngine {
         if (state.status.isGameOver) return EngineMoveSelection(null)
         val resolvedLevel = LeelaStrength.normalize(leelaLevel ?: level)
         val nodes = LeelaStrength.nodesForLevel(resolvedLevel)
-        val uci = LeelaEngine.chooseUciMove(state.toFen(), nodes, LeelaStrength.MOVE_TIME_MS)
+        val moveTimeMs = LeelaStrength.moveTimeMsForLevel(resolvedLevel)
+        val uci = LeelaEngine.chooseUciMove(state.toFen(), nodes, moveTimeMs)
         val legal = ChessEngine.findLegalMoveForUci(state, uci)
         if (legal != null) {
             return EngineMoveSelection(legal, usedLeelaFallback = false)

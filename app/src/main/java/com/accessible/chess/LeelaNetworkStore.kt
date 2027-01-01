@@ -13,6 +13,7 @@ import java.net.URL
 enum class LeelaNetwork(
     val id: String,
     val label: String,
+    val sizeMb: Int,
     val memoryText: String,
     val description: String,
     val url: String
@@ -20,6 +21,7 @@ enum class LeelaNetwork(
     SMALL(
         id = "small",
         label = "Small",
+        sizeMb = 37,
         memoryText = "about 1.6 GB memory",
         description = "fastest and lightest, works on most phones",
         url = "https://storage.lczero.org/files/networks-contrib/t1-256x10-distilled-swa-2432500.pb.gz"
@@ -27,6 +29,7 @@ enum class LeelaNetwork(
     MEDIUM(
         id = "medium",
         label = "Medium",
+        sizeMb = 143,
         memoryText = "about 1.8 GB memory",
         description = "stronger than Small, still fine on a phone",
         url = "https://storage.lczero.org/files/networks-contrib/t1-512x15x8h-distilled-swa-3395000.pb.gz"
@@ -34,6 +37,7 @@ enum class LeelaNetwork(
     MEDIUM_2(
         id = "medium_2",
         label = "Medium 2",
+        sizeMb = 148,
         memoryText = "about 1.8 GB memory",
         description = "a little stronger than Medium, similar memory",
         url = "https://storage.lczero.org/files/networks-contrib/big-transformers/t3-512x15x16h-distill2-swa-03477500.pb.gz"
@@ -41,6 +45,7 @@ enum class LeelaNetwork(
     LARGE(
         id = "large",
         label = "Large",
+        sizeMb = 162,
         memoryText = "about 2.4 GB memory",
         description = "strong play, needs a phone with plenty of memory",
         url = "https://storage.lczero.org/files/768x15x24h-t82-swa-7464000.pb.gz"
@@ -48,6 +53,7 @@ enum class LeelaNetwork(
     LARGE_2(
         id = "large_2",
         label = "Large 2",
+        sizeMb = 182,
         memoryText = "about 2.6 GB memory",
         description = "a bit stronger than Large, similar memory",
         url = "https://storage.lczero.org/files/networks-contrib/BT3-768x15x24h-swa-2790000.pb.gz"
@@ -55,6 +61,7 @@ enum class LeelaNetwork(
     VERY_LARGE(
         id = "very_large",
         label = "Very large",
+        sizeMb = 320,
         memoryText = "about 4 GB memory",
         description = "strongest play, needs a lot of memory",
         url = "https://storage.lczero.org/files/networks-contrib/big-transformers/BT4-1024x15x32h-swa-6147500.pb.gz"
@@ -62,6 +69,7 @@ enum class LeelaNetwork(
     VERY_LARGE_2(
         id = "very_large_2",
         label = "Very large 2",
+        sizeMb = 365,
         memoryText = "about 4 GB memory",
         description = "strongest play, needs a lot of memory",
         url = "https://storage.lczero.org/files/networks-contrib/BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz"

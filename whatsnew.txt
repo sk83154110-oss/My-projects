@@ -1,2 +1,4 @@
-The update check now always reads the newest version file
-Each Leela network has its own Download model and Delete model button
+The Leela network message before Computer vs Computer is gone
+Every Leela network row now shows its size
+The Leela engine line stays in English in both languages
+Leela's levels are stronger, from 10 to 10000 nodes

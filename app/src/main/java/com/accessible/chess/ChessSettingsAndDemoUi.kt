@@ -3530,9 +3530,9 @@ internal fun LeelaNetworkScreen(
                         0
                     }
                     val rowText = when {
-                        isDownloading -> "Leela Chess ${network.label}, downloading $pct%"
-                        isInstalled -> "Leela Chess ${network.label}, downloaded"
-                        else -> "Leela Chess ${network.label}, available to download"
+                        isDownloading -> "Leela Chess ${network.label}, ${network.sizeMb} MB, downloading $pct%"
+                        isInstalled -> "Leela Chess ${network.label}, ${network.sizeMb} MB, downloaded"
+                        else -> "Leela Chess ${network.label}, ${network.sizeMb} MB, available to download"
                     }
 
                     // Keep the radio row and its Download/Delete button as direct siblings so
@@ -3869,17 +3869,6 @@ internal fun DemoSetupScreen(
                         onItemSelected = { id ->
                             id.toIntOrNull()?.let(onSelectBlackLevel)
                         }
-                    )
-                }
-
-                if (whiteEngine == EngineChoice.LEELA || blackEngine == EngineChoice.LEELA) {
-                    LeelaNetworkStatusCard(
-                        installed = leelaNetworkInstalled,
-                        download = leelaDownload,
-                        language = uiLanguage,
-                        onDownload = onDownloadLeelaNetwork,
-                        onCancel = onCancelLeelaDownload,
-                        testTagPrefix = "demo_leela"
                     )
                 }
 

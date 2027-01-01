@@ -1599,10 +1599,15 @@ class SettingsAccessibilityRobolectricTest {
 
         composeRule.onNodeWithText("White engine").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Black engine").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("demo_leela_network_status")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assertTextEquals("Downloading Leela Small network, 50%")
+        val whiteLeelaSlider = composeRule.onNodeWithTag("demo_white_leela_level_slider")
+        whiteLeelaSlider.performScrollTo().assertIsDisplayed()
+        whiteLeelaSlider.assertContentDescriptionEquals("White Leela level")
+        assertEquals(
+            "Level 2, 100 nodes, 1000 ms",
+            whiteLeelaSlider.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        )
+        composeRule.onNodeWithTag("demo_leela_network_status").assertDoesNotExist()
+        composeRule.onNodeWithTag("demo_leela_network_card").assertDoesNotExist()
         composeRule.onNodeWithText("सफेद इंजन").assertDoesNotExist()
         composeRule.onNodeWithText("काला इंजन").assertDoesNotExist()
     }

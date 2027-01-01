@@ -45,12 +45,15 @@ class LeelaEngineTest {
     }
 
     @Test
-    fun leelaStrengthMapsLevelsToNodesAndFixedMoveTime() {
-        assertEquals(1, LeelaStrength.nodesForLevel(1))
-        assertEquals(10, LeelaStrength.nodesForLevel(2))
-        assertEquals(100, LeelaStrength.nodesForLevel(3))
-        assertEquals(1000, LeelaStrength.nodesForLevel(4))
-        assertEquals(1000L, LeelaStrength.MOVE_TIME_MS)
+    fun leelaStrengthMapsLevelsToNodesAndPerLevelMoveTime() {
+        assertEquals(10, LeelaStrength.nodesForLevel(1))
+        assertEquals(100, LeelaStrength.nodesForLevel(2))
+        assertEquals(1000, LeelaStrength.nodesForLevel(3))
+        assertEquals(10000, LeelaStrength.nodesForLevel(4))
+        assertEquals(1000L, LeelaStrength.moveTimeMsForLevel(1))
+        assertEquals(1000L, LeelaStrength.moveTimeMsForLevel(2))
+        assertEquals(2000L, LeelaStrength.moveTimeMsForLevel(3))
+        assertEquals(4000L, LeelaStrength.moveTimeMsForLevel(4))
         assertEquals(1, LeelaStrength.normalize(0))
         assertEquals(4, LeelaStrength.normalize(99))
     }
@@ -69,13 +72,24 @@ class LeelaEngineTest {
         assertEquals(expectedSummary, ChessStrings.engineSummary(EngineChoice.LEELA, AppLanguage.HINDI))
         assertFalse(expectedSummary.contains("MB", ignoreCase = true))
         assertFalse(expectedSummary.contains("download", ignoreCase = true))
+        assertEquals("Black Leela level", ChessStrings.leelaLevelHeading("black", AppLanguage.ENGLISH_US))
+        assertEquals("Black Leela level", ChessStrings.leelaLevelHeading("black", AppLanguage.HINDI))
+        assertEquals("White Leela level", ChessStrings.leelaLevelHeading("white", AppLanguage.HINDI))
         assertEquals(
-            "Level 3, 100 nodes, 1000 ms",
+            "Level 1, 10 nodes, 1000 ms",
+            ChessStrings.leelaLevelValueText(1, AppLanguage.HINDI)
+        )
+        assertEquals(
+            "Level 3, 1000 nodes, 2000 ms",
             ChessStrings.leelaLevelValueText(3, AppLanguage.ENGLISH_US)
         )
         assertEquals(
-            "स्तर 3, 100 नोड, 1000 मिलीसेकंड",
+            "Level 3, 1000 nodes, 2000 ms",
             ChessStrings.leelaLevelValueText(3, AppLanguage.HINDI)
+        )
+        assertEquals(
+            "Level 4, 10000 nodes, 4000 ms",
+            ChessStrings.leelaLevelValueText(4, AppLanguage.HINDI)
         )
         assertEquals(
             "https://storage.lczero.org/files/networks-contrib/t1-256x10-distilled-swa-2432500.pb.gz",
@@ -101,10 +115,12 @@ class LeelaEngineTest {
             "Very large 2, about 4 GB memory, strongest play, needs a lot of memory" to
                 "https://storage.lczero.org/files/networks-contrib/BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz"
         )
+        val expectedSizesMb = listOf(37, 143, 148, 162, 182, 320, 365)
         assertEquals(7, LeelaNetwork.entries.size)
         expected.forEachIndexed { index, (rowLine, url) ->
             val network = LeelaNetwork.entries[index]
             assertEquals("Row $index mismatch", rowLine, network.rowLine)
+            assertEquals("Size $index mismatch", expectedSizesMb[index], network.sizeMb)
             assertEquals("URL $index mismatch", url, network.url)
         }
         assertEquals(LeelaNetwork.SMALL, LeelaNetwork.DEFAULT)
@@ -160,7 +176,7 @@ class LeelaEngineTest {
             assertTrue(written.contains("setoption name WeightsFile value ${fakeNetwork.absolutePath}"))
             assertTrue(written.contains("isready"))
             assertTrue(written.contains("position fen ${state.toFen()}"))
-            assertTrue(written.contains("go nodes 100 movetime 1000"))
+            assertTrue(written.contains("go nodes 1000 movetime 2000"))
 
             LeelaEngine.shutdown()
             assertTrue(written.contains("quit"))
@@ -246,7 +262,7 @@ class LeelaEngineTest {
         composeRule.onNodeWithTag("leela_network_${LeelaNetwork.SMALL.id}")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("Leela Chess Small, downloaded")
+            .assertTextEquals("Leela Chess Small, 37 MB, downloaded")
 
         composeRule.onNodeWithTag("leela_network_delete_${LeelaNetwork.SMALL.id}")
             .performScrollTo()
@@ -258,7 +274,7 @@ class LeelaEngineTest {
         composeRule.onNodeWithTag("leela_network_${LeelaNetwork.MEDIUM.id}")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("Leela Chess Medium, available to download")
+            .assertTextEquals("Leela Chess Medium, 143 MB, available to download")
 
         composeRule.onNodeWithTag("leela_network_download_${LeelaNetwork.MEDIUM.id}")
             .performScrollTo()
@@ -270,12 +286,12 @@ class LeelaEngineTest {
         composeRule.onNodeWithTag("leela_network_${LeelaNetwork.LARGE.id}")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("Leela Chess Large, downloaded")
+            .assertTextEquals("Leela Chess Large, 162 MB, downloaded")
 
         composeRule.onNodeWithTag("leela_network_${LeelaNetwork.VERY_LARGE_2.id}")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("Leela Chess Very large 2, available to download")
+            .assertTextEquals("Leela Chess Very large 2, 365 MB, available to download")
             .performClick()
 
         assertEquals(LeelaNetwork.VERY_LARGE_2, tappedNetwork)
@@ -298,7 +314,7 @@ class LeelaEngineTest {
         composeRule.onNodeWithTag("leela_network_${LeelaNetwork.MEDIUM.id}")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("Leela Chess Medium, downloading 65%")
+            .assertTextEquals("Leela Chess Medium, 143 MB, downloading 65%")
 
         composeRule.onNodeWithTag("leela_network_progress_${LeelaNetwork.MEDIUM.id}")
             .performScrollTo()
