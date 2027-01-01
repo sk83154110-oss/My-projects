@@ -145,35 +145,31 @@ class SettingsAccessibilityRobolectricTest {
         var recognisedMoveAnnouncement by mutableStateOf(true)
         var samplePlayedAtRate: Float? = null
         var onAnnouncementScreen by mutableStateOf(false)
+        var onTtsScreen by mutableStateOf(false)
         var focusAnnouncementButton by mutableStateOf(false)
 
         composeRule.setContent {
-            if (!onAnnouncementScreen) {
-                SettingsScreen(
-                    focusAnnouncementSettings = focusAnnouncementButton,
-                    onAnnouncementFocusHandled = { focusAnnouncementButton = false },
-                    onOpenAnnouncementSettings = { onAnnouncementScreen = true },
-                    onOpenSoundSettings = {},
-                    onBack = {}
-                )
-            } else {
-                AnnouncementSettingsScreen(
+            when {
+                onTtsScreen -> TtsAndLanguageSettingsScreen(
                     selectedLanguage = AppLanguage.ENGLISH_US,
                     selectedEnginePackage = "pkg.tts",
                     availableEngines = listOf(TtsEngineOption("pkg.tts", "Google TTS")),
                     selectedVoiceName = "en-us-1",
                     availableVoices = listOf(TtsVoiceOption("en-us-1", "English US · Voice 1", "en-US", false)),
                     speechRate = speechRate,
-                    moveExplanationEnabled = moveExplanation,
-                    moveAndExplanationEnabled = moveAndExplanation,
-                    turnAnnouncementEnabled = turnAnnouncement,
-                    listeningAnnouncementEnabled = listeningAnnouncement,
-                    recognisedMoveAnnouncementEnabled = recognisedMoveAnnouncement,
                     onSelectLanguage = {},
                     onSelectEngine = {},
                     onSelectVoice = {},
                     onSpeechRateChange = { speechRate = it },
                     onPlaySample = { samplePlayedAtRate = speechRate },
+                    onBack = { onTtsScreen = false }
+                )
+                onAnnouncementScreen -> AnnouncementSettingsScreen(
+                    moveExplanationEnabled = moveExplanation,
+                    moveAndExplanationEnabled = moveAndExplanation,
+                    turnAnnouncementEnabled = turnAnnouncement,
+                    listeningAnnouncementEnabled = listeningAnnouncement,
+                    recognisedMoveAnnouncementEnabled = recognisedMoveAnnouncement,
                     onToggleMoveExplanation = { moveExplanation = it },
                     onToggleMoveAndExplanation = { moveAndExplanation = it },
                     onToggleTurnAnnouncement = { turnAnnouncement = it },
@@ -184,19 +180,31 @@ class SettingsAccessibilityRobolectricTest {
                         focusAnnouncementButton = true
                     }
                 )
+                else -> SettingsScreen(
+                    focusAnnouncementSettings = focusAnnouncementButton,
+                    onAnnouncementFocusHandled = { focusAnnouncementButton = false },
+                    onOpenAnnouncementSettings = { onAnnouncementScreen = true },
+                    onOpenSoundSettings = {},
+                    onOpenTtsAndLanguageSettings = { onTtsScreen = true },
+                    onBack = {}
+                )
             }
         }
         composeRule.waitForIdle()
 
-        // 0. SettingsScreen shows Announcements -> Announcement settings before Sounds -> Sound settings,
-        //    and none of the announcement controls or Stockfish licence line remain directly on SettingsScreen.
+        // 0. SettingsScreen shows Announcements -> Sounds -> TTS and language -> Chess engine,
+        //    and none of the announcement/TTS controls or Stockfish licence line remain directly on SettingsScreen.
         val settingsStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
         val annHeadingIdx = settingsStops.indexOf("Announcements")
         val annBtnIdx = settingsStops.indexOf("settings_announcement_settings")
         val soundsHeadingIdx = settingsStops.indexOf("Sounds")
         val soundBtnIdx = settingsStops.indexOf("settings_sound_settings")
-        assertTrue("Expected Announcements before Sounds on SettingsScreen: $settingsStops",
-            annHeadingIdx >= 0 && annBtnIdx == annHeadingIdx + 1 && soundsHeadingIdx > annBtnIdx && soundBtnIdx > soundsHeadingIdx)
+        val ttsBtnIdx = settingsStops.indexOf("settings_tts_language_settings")
+        val engineBtnIdx = settingsStops.indexOf("settings_engine_settings")
+        assertTrue("Expected Announcements -> Sounds -> TTS and language -> Engine on SettingsScreen: $settingsStops",
+            annHeadingIdx >= 0 && annBtnIdx == annHeadingIdx + 1 &&
+                soundsHeadingIdx > annBtnIdx && soundBtnIdx > soundsHeadingIdx &&
+                ttsBtnIdx > soundBtnIdx && engineBtnIdx > ttsBtnIdx)
         composeRule.onNodeWithTag("settings_language_dropdown").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_voice_dropdown").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_speech_rate_slider").assertDoesNotExist()
@@ -204,40 +212,23 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.onNodeWithTag("settings_move_explanation_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_stockfish_licence").assertDoesNotExist()
 
-        // Open Announcement settings page.
-        composeRule.onNodeWithTag("settings_announcement_settings").performScrollTo().performClick()
+        // Open TTS and language settings page and verify ordered controls + speech rate + play sample.
+        composeRule.onNodeWithTag("settings_tts_language_settings").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // 1. Move delay and old split switches are completely removed.
-        composeRule.onNodeWithTag("settings_move_delay_dropdown").assertDoesNotExist()
-        composeRule.onNodeWithText("Move delay").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_move_announcement_switch").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_move_explanation_detail_switch").assertDoesNotExist()
-        composeRule.onNodeWithText("Move announcement").assertDoesNotExist()
-        composeRule.onNodeWithText("Move explanation detail").assertDoesNotExist()
-
-        // 2. Verify TalkBack traversal order on AnnouncementSettingsScreen:
-        //    Language -> TTS engine -> Voice -> Speech rate slider -> Play sample -> Move explanation -> Detail -> Turn -> Listening -> Recognised move
-        val focusableTags = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
-        val langIdx = focusableTags.indexOf("settings_language_dropdown")
-        val engineIdx = focusableTags.indexOf("settings_engine_dropdown")
-        val voiceIdx = focusableTags.indexOf("settings_voice_dropdown")
-        val sliderIdx = focusableTags.indexOf("settings_speech_rate_slider")
-        val sampleIdx = focusableTags.indexOf("settings_play_sample")
-        val moveExpIdx = focusableTags.indexOf("settings_move_explanation_switch")
-        val detailIdx = focusableTags.indexOf("settings_move_and_explanation_switch")
-        val turnIdx = focusableTags.indexOf("settings_turn_announcement_switch")
-        val listenSwitchIdx = focusableTags.indexOf("settings_listening_announcement_switch")
-        val recogSwitchIdx = focusableTags.indexOf("settings_recognised_move_announcement_switch")
+        val ttsStops = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val langIdx = ttsStops.indexOf("settings_language_dropdown")
+        val engineIdx = ttsStops.indexOf("settings_engine_dropdown")
+        val voiceIdx = ttsStops.indexOf("settings_voice_dropdown")
+        val sliderIdx = ttsStops.indexOf("settings_speech_rate_slider")
+        val sampleIdx = ttsStops.indexOf("settings_play_sample")
         assertTrue(
-            "Expected full ordered focus stops on AnnouncementSettingsScreen: $focusableTags",
+            "Expected ordered focus stops on TtsAndLanguageSettingsScreen: $ttsStops",
             langIdx >= 0 && engineIdx > langIdx && voiceIdx > engineIdx &&
-                sliderIdx == voiceIdx + 1 && sampleIdx == sliderIdx + 1 &&
-                moveExpIdx == sampleIdx + 1 && detailIdx == moveExpIdx + 1 &&
-                turnIdx == detailIdx + 1 && listenSwitchIdx == turnIdx + 1 && recogSwitchIdx == listenSwitchIdx + 1
+                sliderIdx == voiceIdx + 1 && sampleIdx == sliderIdx + 1
         )
 
-        // 3. Verify Speech rate slider semantics at default 1.0 and after adjusting to 1.4.
+        // Verify Speech rate slider semantics at default 1.0 and after adjusting to 1.4.
         val sliderNode = composeRule.onNodeWithTag("settings_speech_rate_slider")
         sliderNode.assertContentDescriptionEquals("Speech rate")
         assertEquals(
@@ -256,6 +247,41 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.onNodeWithTag("settings_play_sample").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1.4f, samplePlayedAtRate ?: -1f, 0.0001f)
+
+        composeRule.onNodeWithTag("tts_language_settings_back").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Open Announcement settings page and confirm none of the TTS/language items appear twice.
+        composeRule.onNodeWithTag("settings_announcement_settings").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_language_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_engine_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_voice_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_speech_rate_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_play_sample").assertDoesNotExist()
+
+        // 1. Move delay and old split switches are completely removed.
+        composeRule.onNodeWithTag("settings_move_delay_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithText("Move delay").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_move_announcement_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_move_explanation_detail_switch").assertDoesNotExist()
+        composeRule.onNodeWithText("Move announcement").assertDoesNotExist()
+        composeRule.onNodeWithText("Move explanation detail").assertDoesNotExist()
+
+        // 2. Verify TalkBack traversal order on AnnouncementSettingsScreen:
+        //    Move explanation -> Detail -> Turn -> Listening -> Recognised move
+        val focusableTags = collectFocusStops(composeRule.onRoot().fetchSemanticsNode())
+        val moveExpIdx = focusableTags.indexOf("settings_move_explanation_switch")
+        val detailIdx = focusableTags.indexOf("settings_move_and_explanation_switch")
+        val turnIdx = focusableTags.indexOf("settings_turn_announcement_switch")
+        val listenSwitchIdx = focusableTags.indexOf("settings_listening_announcement_switch")
+        val recogSwitchIdx = focusableTags.indexOf("settings_recognised_move_announcement_switch")
+        assertTrue(
+            "Expected ordered switch focus stops on AnnouncementSettingsScreen: $focusableTags",
+            moveExpIdx >= 0 && detailIdx == moveExpIdx + 1 &&
+                turnIdx == detailIdx + 1 && listenSwitchIdx == turnIdx + 1 && recogSwitchIdx == listenSwitchIdx + 1
+        )
 
         // 4. Verify the switches below Move explanation: Detail, Turn, Listening, Recognised move.
         val mergedSwitch = composeRule.onNodeWithTag("settings_move_and_explanation_switch")
@@ -772,6 +798,19 @@ class SettingsAccessibilityRobolectricTest {
         composeRule.waitForIdle()
         assertFalse(draftDucking)
         duckingSwitch.assertIsOff()
+
+        // 3. Turning Background music OFF hides both Volume slider and Audio ducking switch; turning ON restores them.
+        composeRule.onNodeWithTag("bg_music_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(draftEnabled)
+        composeRule.onNodeWithTag("bg_music_volume_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("audio_ducking_toggle").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("bg_music_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(draftEnabled)
+        composeRule.onNodeWithTag("bg_music_volume_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("audio_ducking_toggle").assertIsDisplayed()
     }
 
     @Test
@@ -1524,6 +1563,48 @@ class SettingsAccessibilityRobolectricTest {
             whiteEngineIdx >= 0 && whiteLevelIdx > whiteEngineIdx &&
                 blackEngineIdx > whiteLevelIdx && blackLevelIdx > blackEngineIdx && startIdx > blackLevelIdx
         )
+    }
+
+    @Test
+    fun demoSetupScreenAlwaysStaysInEnglishEvenWhenLanguageIsHindi() {
+        composeRule.setContent {
+            DemoSetupScreen(
+                selectedSide = PieceColor.WHITE,
+                whiteEngine = EngineChoice.LEELA,
+                blackEngine = EngineChoice.CLASSIC,
+                whiteLevel = 3,
+                blackLevel = 4,
+                whiteStockfishRating = 1500,
+                blackStockfishRating = 1500,
+                whiteMaiaRating = 1500,
+                blackMaiaRating = 1500,
+                whiteLeelaLevel = 2,
+                blackLeelaLevel = 2,
+                leelaNetworkInstalled = false,
+                leelaDownload = LeelaDownloadState(LeelaNetwork.SMALL, progress = 0.5f),
+                selectedLanguage = AppLanguage.HINDI,
+                onSelectSide = {},
+                onSelectWhiteLevel = {},
+                onSelectBlackLevel = {},
+                onWhiteStockfishRatingChange = {},
+                onBlackStockfishRatingChange = {},
+                onWhiteMaiaRatingChange = {},
+                onBlackMaiaRatingChange = {},
+                onStartDemo = {},
+                onStartPatternDemo = {},
+                onBack = {}
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("White engine").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Black engine").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("demo_leela_network_status")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Downloading Leela Small network, 50%")
+        composeRule.onNodeWithText("सफेद इंजन").assertDoesNotExist()
+        composeRule.onNodeWithText("काला इंजन").assertDoesNotExist()
     }
 
     @Test

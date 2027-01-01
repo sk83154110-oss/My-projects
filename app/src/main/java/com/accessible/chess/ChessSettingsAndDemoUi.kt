@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
@@ -117,6 +118,7 @@ internal fun SettingsScreen(
     onAnnouncementFocusHandled: () -> Unit = {},
     onOpenAnnouncementSettings: () -> Unit = {},
     onOpenSoundSettings: () -> Unit,
+    onOpenTtsAndLanguageSettings: () -> Unit = {},
     onOpenEngineSettings: () -> Unit = {},
     onOpenVoiceInputSettings: () -> Unit = {},
     playerName: String = "",
@@ -264,6 +266,67 @@ internal fun SettingsScreen(
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.weight(1f)
                         )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = HighContrastPalette.TextSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // TTS and language section opening the dedicated TTS and language settings page
+                Text(
+                    text = "TTS and language",
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Button(
+                    onClick = onOpenTtsAndLanguageSettings,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastPalette.Surface,
+                        contentColor = HighContrastPalette.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 62.dp)
+                        .testTag("settings_tts_language_settings")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Language,
+                            contentDescription = null,
+                            tint = HighContrastPalette.AccentGold,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TTS and language settings",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = selectedLanguage.displayLabel,
+                                color = HighContrastPalette.TextSecondary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = null,
@@ -557,37 +620,23 @@ internal fun SettingsScreen(
 }
 
 // ============================================================================
-// Dedicated Announcement Settings Screen
-// (Language, TTS Engine, Voice, Speech Rate, Play Sample, Move/Detail/Turn Switches)
+// Dedicated TTS and Language Settings Screen
+// (Language, TTS Engine, Voice, Speech Rate, Play Sample)
 // ============================================================================
 
 @Composable
-internal fun AnnouncementSettingsScreen(
+internal fun TtsAndLanguageSettingsScreen(
     selectedLanguage: AppLanguage,
     selectedEnginePackage: String?,
     availableEngines: List<TtsEngineOption>,
     selectedVoiceName: String?,
     availableVoices: List<TtsVoiceOption>,
     speechRate: Float = SpeechRateConfig.DEFAULT_RATE,
-    moveExplanationEnabled: Boolean = true,
-    moveAndExplanationEnabled: Boolean = true,
-    turnAnnouncementEnabled: Boolean = true,
-    listeningAnnouncementEnabled: Boolean = true,
-    recognisedMoveAnnouncementEnabled: Boolean = true,
-    questionAnnouncementEnabled: Boolean = true,
-    optionsAnnouncementEnabled: Boolean = true,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
     onSpeechRateChange: (Float) -> Unit = {},
     onPlaySample: () -> Unit,
-    onToggleMoveExplanation: (Boolean) -> Unit = {},
-    onToggleMoveAndExplanation: (Boolean) -> Unit = {},
-    onToggleTurnAnnouncement: (Boolean) -> Unit = {},
-    onToggleListeningAnnouncement: (Boolean) -> Unit = {},
-    onToggleRecognisedMoveAnnouncement: (Boolean) -> Unit = {},
-    onToggleQuestionAnnouncement: (Boolean) -> Unit = {},
-    onToggleOptionsAnnouncement: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -632,8 +681,8 @@ internal fun AnnouncementSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 ScreenBackHeader(
-                    title = "Announcement settings",
-                    backTag = "announcement_settings_back",
+                    title = "TTS and language settings",
+                    backTag = "tts_language_settings_back",
                     onBack = onBack
                 )
 
@@ -778,8 +827,62 @@ internal fun AnnouncementSettingsScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
+            }
+        }
+    }
+}
 
-                // 6. Move explanation switch
+// ============================================================================
+// Dedicated Announcement Settings Screen
+// (Move/Detail/Turn/Voice/Learn Announcement Switches)
+// ============================================================================
+
+@Composable
+internal fun AnnouncementSettingsScreen(
+    moveExplanationEnabled: Boolean = true,
+    moveAndExplanationEnabled: Boolean = true,
+    turnAnnouncementEnabled: Boolean = true,
+    listeningAnnouncementEnabled: Boolean = true,
+    recognisedMoveAnnouncementEnabled: Boolean = true,
+    questionAnnouncementEnabled: Boolean = true,
+    optionsAnnouncementEnabled: Boolean = true,
+    onToggleMoveExplanation: (Boolean) -> Unit = {},
+    onToggleMoveAndExplanation: (Boolean) -> Unit = {},
+    onToggleTurnAnnouncement: (Boolean) -> Unit = {},
+    onToggleListeningAnnouncement: (Boolean) -> Unit = {},
+    onToggleRecognisedMoveAnnouncement: (Boolean) -> Unit = {},
+    onToggleQuestionAnnouncement: (Boolean) -> Unit = {},
+    onToggleOptionsAnnouncement: (Boolean) -> Unit = {},
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ScreenBackHeader(
+                    title = "Announcement settings",
+                    backTag = "announcement_settings_back",
+                    onBack = onBack
+                )
+
+                // 1. Move explanation switch
                 SettingsToggleSwitchRow(
                     label = "Move explanation",
                     checked = moveExplanationEnabled,
@@ -787,7 +890,7 @@ internal fun AnnouncementSettingsScreen(
                     onCheckedChange = onToggleMoveExplanation
                 )
 
-                // 7 & 8. Detail announcement and Turn announcement switches (when Move explanation is ON)
+                // 2 & 3. Detail announcement and Turn announcement switches (when Move explanation is ON)
                 if (moveExplanationEnabled) {
                     SettingsToggleSwitchRow(
                         label = "Detail announcement",
@@ -803,7 +906,7 @@ internal fun AnnouncementSettingsScreen(
                     )
                 }
 
-                // 9 & 10. Voice announcement switches (always visible even when Move explanation is OFF)
+                // 4 & 5. Voice announcement switches (always visible even when Move explanation is OFF)
                 SettingsToggleSwitchRow(
                     label = "Listening announcement",
                     checked = listeningAnnouncementEnabled,
@@ -1095,105 +1198,107 @@ internal fun BackgroundMusicSettingsScreen(
                     }
                 }
 
-                // 2. Volume slider 1 to 10 (TalkBack 1-finger swipe up/down increments/decrements by 1 step,
-                // double-tap-and-hold drag also works, announces "Volume X of 10").
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = HighContrastPalette.SurfaceElevated,
-                    border = BorderStroke(2.dp, HighContrastPalette.Border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                if (draftEnabled) {
+                    // 2. Volume slider 1 to 10 (TalkBack 1-finger swipe up/down increments/decrements by 1 step,
+                    // double-tap-and-hold drag also works, announces "Volume X of 10").
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = HighContrastPalette.SurfaceElevated,
+                        border = BorderStroke(2.dp, HighContrastPalette.Border),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Volume $draftVolume of 10",
-                            color = HighContrastPalette.AccentGold,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.clearAndSetSemantics {}
-                        )
-                        Slider(
-                            value = draftVolume.toFloat(),
-                            onValueChange = { raw ->
-                                val step = raw.roundToInt().coerceIn(
-                                    BackgroundMusicPlayer.MIN_VOLUME,
-                                    BackgroundMusicPlayer.MAX_VOLUME
-                                )
-                                if (step != draftVolume) {
-                                    onVolumeChange(step)
-                                }
-                            },
-                            valueRange = BackgroundMusicPlayer.MIN_VOLUME.toFloat()..BackgroundMusicPlayer.MAX_VOLUME.toFloat(),
-                            steps = 8,
-                            colors = SliderDefaults.colors(
-                                thumbColor = HighContrastPalette.AccentGold,
-                                activeTrackColor = HighContrastPalette.AccentGold,
-                                inactiveTrackColor = HighContrastPalette.Surface,
-                                activeTickColor = HighContrastPalette.Background,
-                                inactiveTickColor = HighContrastPalette.TextSecondary
-                            ),
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("bg_music_volume_slider")
-                                .semantics {
-                                    contentDescription = "Background music volume"
-                                    stateDescription = "Volume $draftVolume of 10"
-                                }
-                        )
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Volume $draftVolume of 10",
+                                color = HighContrastPalette.AccentGold,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.clearAndSetSemantics {}
+                            )
+                            Slider(
+                                value = draftVolume.toFloat(),
+                                onValueChange = { raw ->
+                                    val step = raw.roundToInt().coerceIn(
+                                        BackgroundMusicPlayer.MIN_VOLUME,
+                                        BackgroundMusicPlayer.MAX_VOLUME
+                                    )
+                                    if (step != draftVolume) {
+                                        onVolumeChange(step)
+                                    }
+                                },
+                                valueRange = BackgroundMusicPlayer.MIN_VOLUME.toFloat()..BackgroundMusicPlayer.MAX_VOLUME.toFloat(),
+                                steps = 8,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = HighContrastPalette.AccentGold,
+                                    activeTrackColor = HighContrastPalette.AccentGold,
+                                    inactiveTrackColor = HighContrastPalette.Surface,
+                                    activeTickColor = HighContrastPalette.Background,
+                                    inactiveTickColor = HighContrastPalette.TextSecondary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("bg_music_volume_slider")
+                                    .semantics {
+                                        contentDescription = "Background music volume"
+                                        stateDescription = "Volume $draftVolume of 10"
+                                    }
+                            )
+                        }
                     }
-                }
 
-                // 3. Audio ducking on/off toggle (app-only; defaults to ON)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = HighContrastPalette.SurfaceElevated,
-                    border = BorderStroke(
-                        width = 2.dp,
-                        color = if (draftDuckingEnabled) HighContrastPalette.AccentGold else HighContrastPalette.Border
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 60.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .testTag("audio_ducking_toggle")
-                        .toggleable(
-                            value = draftDuckingEnabled,
-                            role = Role.Switch,
-                            onValueChange = onToggleDuckingEnabled
-                        )
-                ) {
-                    Row(
+                    // 3. Audio ducking on/off toggle (app-only; defaults to ON)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = HighContrastPalette.SurfaceElevated,
+                        border = BorderStroke(
+                            width = 2.dp,
+                            color = if (draftDuckingEnabled) HighContrastPalette.AccentGold else HighContrastPalette.Border
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .heightIn(min = 60.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .testTag("audio_ducking_toggle")
+                            .toggleable(
+                                value = draftDuckingEnabled,
+                                role = Role.Switch,
+                                onValueChange = onToggleDuckingEnabled
+                            )
                     ) {
-                        Text(
-                            text = "Audio ducking",
-                            color = HighContrastPalette.TextPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
-                            checked = draftDuckingEnabled,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = HighContrastPalette.Background,
-                                checkedTrackColor = HighContrastPalette.AccentGold,
-                                uncheckedThumbColor = HighContrastPalette.TextPrimary,
-                                uncheckedTrackColor = HighContrastPalette.Surface,
-                                uncheckedBorderColor = HighContrastPalette.Border
-                            ),
-                            modifier = Modifier.clearAndSetSemantics {}
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Audio ducking",
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Switch(
+                                checked = draftDuckingEnabled,
+                                onCheckedChange = null,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = HighContrastPalette.Background,
+                                    checkedTrackColor = HighContrastPalette.AccentGold,
+                                    uncheckedThumbColor = HighContrastPalette.TextPrimary,
+                                    uncheckedTrackColor = HighContrastPalette.Surface,
+                                    uncheckedBorderColor = HighContrastPalette.Border
+                                ),
+                                modifier = Modifier.clearAndSetSemantics {}
+                            )
+                        }
                     }
                 }
 
@@ -3558,6 +3663,9 @@ internal fun DemoSetupScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    // Computer vs Computer setup screen always stays in English regardless of announcement language.
+    val uiLanguage = AppLanguage.ENGLISH_US
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = HighContrastPalette.Background,
@@ -3612,16 +3720,16 @@ internal fun DemoSetupScreen(
                 }
 
                 AccessibleDropdownSection(
-                    headingText = ChessStrings.whiteEngineHeading(selectedLanguage),
-                    currentValue = ChessStrings.engineName(whiteEngine, selectedLanguage),
+                    headingText = ChessStrings.whiteEngineHeading(uiLanguage),
+                    currentValue = ChessStrings.engineName(whiteEngine, uiLanguage),
                     dropdownTag = "demo_white_engine_dropdown",
                     items = ChessEngines.all.map { engine ->
                         DropdownOption(
                             id = engine.choice.id,
-                            label = ChessStrings.engineName(engine.choice, selectedLanguage),
+                            label = ChessStrings.engineName(engine.choice, uiLanguage),
                             isSelected = engine.choice == whiteEngine,
                             tag = "demo_white_engine_${engine.choice.id}",
-                            summary = ChessStrings.engineSummary(engine.choice, selectedLanguage)
+                            summary = ChessStrings.engineSummary(engine.choice, uiLanguage)
                         )
                     },
                     onItemSelected = { id ->
@@ -3643,9 +3751,9 @@ internal fun DemoSetupScreen(
                         onRatingChange = onWhiteMaiaRatingChange
                     )
                     EngineChoice.LEELA -> LeelaLevelSliderCard(
-                        label = ChessStrings.leelaLevelHeading("white", selectedLanguage),
+                        label = ChessStrings.leelaLevelHeading("white", uiLanguage),
                         level = whiteLeelaLevel,
-                        language = selectedLanguage,
+                        language = uiLanguage,
                         sliderTag = "demo_white_leela_level_slider",
                         onLevelChange = onWhiteLeelaLevelChange
                     )
@@ -3668,16 +3776,16 @@ internal fun DemoSetupScreen(
                 }
 
                 AccessibleDropdownSection(
-                    headingText = ChessStrings.blackEngineHeading(selectedLanguage),
-                    currentValue = ChessStrings.engineName(blackEngine, selectedLanguage),
+                    headingText = ChessStrings.blackEngineHeading(uiLanguage),
+                    currentValue = ChessStrings.engineName(blackEngine, uiLanguage),
                     dropdownTag = "demo_black_engine_dropdown",
                     items = ChessEngines.all.map { engine ->
                         DropdownOption(
                             id = engine.choice.id,
-                            label = ChessStrings.engineName(engine.choice, selectedLanguage),
+                            label = ChessStrings.engineName(engine.choice, uiLanguage),
                             isSelected = engine.choice == blackEngine,
                             tag = "demo_black_engine_${engine.choice.id}",
-                            summary = ChessStrings.engineSummary(engine.choice, selectedLanguage)
+                            summary = ChessStrings.engineSummary(engine.choice, uiLanguage)
                         )
                     },
                     onItemSelected = { id ->
@@ -3699,9 +3807,9 @@ internal fun DemoSetupScreen(
                         onRatingChange = onBlackMaiaRatingChange
                     )
                     EngineChoice.LEELA -> LeelaLevelSliderCard(
-                        label = ChessStrings.leelaLevelHeading("black", selectedLanguage),
+                        label = ChessStrings.leelaLevelHeading("black", uiLanguage),
                         level = blackLeelaLevel,
-                        language = selectedLanguage,
+                        language = uiLanguage,
                         sliderTag = "demo_black_leela_level_slider",
                         onLevelChange = onBlackLeelaLevelChange
                     )
@@ -3727,7 +3835,7 @@ internal fun DemoSetupScreen(
                     LeelaNetworkStatusCard(
                         installed = leelaNetworkInstalled,
                         download = leelaDownload,
-                        language = selectedLanguage,
+                        language = uiLanguage,
                         onDownload = onDownloadLeelaNetwork,
                         onCancel = onCancelLeelaDownload,
                         testTagPrefix = "demo_leela"

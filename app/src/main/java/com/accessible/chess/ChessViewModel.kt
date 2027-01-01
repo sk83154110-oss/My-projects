@@ -35,6 +35,7 @@ sealed interface AppScreen {
     data object LeelaNetwork : AppScreen
     data object VoiceInputSettings : AppScreen
     data object AnnouncementSettings : AppScreen
+    data object TtsAndLanguageSettings : AppScreen
     data object SoundSettings : AppScreen
     data object BackgroundMusicSettings : AppScreen
     data class SoundPicker(val event: SoundEvent) : AppScreen
@@ -1240,6 +1241,18 @@ class ChessViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 screen = AppScreen.AnnouncementSettings,
+                draftSoundChoice = null,
+                playingSoundPreviewKey = null,
+                previewingBgMusicTrackId = null,
+                returnFocusToAnnouncementSettings = false
+            )
+        }
+    }
+
+    fun openTtsAndLanguageSettings() {
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.TtsAndLanguageSettings,
                 draftSoundChoice = null,
                 playingSoundPreviewKey = null,
                 previewingBgMusicTrackId = null,

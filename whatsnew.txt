@@ -1,2 +1,3 @@
-Check for Update now always opens the update dialog
-All Leela networks are now listed with the memory each one needs
+A new TTS and language settings screen holds all the language options
+Background music volume and audio ducking hide when the music is off
+The Computer vs Computer screen always stays in English

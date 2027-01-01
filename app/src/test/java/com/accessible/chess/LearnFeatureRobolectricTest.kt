@@ -751,17 +751,8 @@ class LearnFeatureRobolectricTest {
         var oToggled: Boolean? = null
         composeRule.setContent {
             AnnouncementSettingsScreen(
-                selectedLanguage = AppLanguage.HINDI,
-                selectedEnginePackage = null,
-                availableEngines = emptyList(),
-                selectedVoiceName = null,
-                availableVoices = emptyList(),
                 questionAnnouncementEnabled = true,
                 optionsAnnouncementEnabled = true,
-                onSelectLanguage = {},
-                onSelectEngine = {},
-                onSelectVoice = {},
-                onPlaySample = {},
                 onToggleQuestionAnnouncement = { qToggled = it },
                 onToggleOptionsAnnouncement = { oToggled = it },
                 onBack = {}

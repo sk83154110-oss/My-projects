@@ -203,6 +203,8 @@ fun AccessibleChessApp(
     onAnnouncementFocusHandled: () -> Unit = {},
     onOpenSoundSettings: () -> Unit = {},
     onBackFromSoundSettings: () -> Unit = {},
+    onOpenTtsAndLanguageSettings: () -> Unit = {},
+    onBackFromTtsAndLanguageSettings: () -> Unit = {},
     onOpenEngineSettings: () -> Unit = {},
     onSelectDefaultEngine: (EngineChoice) -> Unit = {},
     onToggleSeparateEngines: (Boolean) -> Unit = {},
@@ -385,6 +387,7 @@ fun AccessibleChessApp(
             onAnnouncementFocusHandled = onAnnouncementFocusHandled,
             onOpenAnnouncementSettings = onOpenAnnouncementSettings,
             onOpenSoundSettings = onOpenSoundSettings,
+            onOpenTtsAndLanguageSettings = onOpenTtsAndLanguageSettings,
             onOpenEngineSettings = onOpenEngineSettings,
             onOpenVoiceInputSettings = onOpenVoiceInputSettings,
             playerName = uiState.playerName,
@@ -402,13 +405,21 @@ fun AccessibleChessApp(
             },
             onBack = onBackToStart
         )
-        AppScreen.AnnouncementSettings -> AnnouncementSettingsScreen(
+        AppScreen.TtsAndLanguageSettings -> TtsAndLanguageSettingsScreen(
             selectedLanguage = uiState.selectedLanguage,
             selectedEnginePackage = uiState.selectedEnginePackage,
             availableEngines = uiState.availableEngines,
             selectedVoiceName = uiState.selectedVoiceName,
             availableVoices = uiState.availableVoices,
             speechRate = uiState.speechRate,
+            onSelectLanguage = onSelectLanguage,
+            onSelectEngine = onSelectEngine,
+            onSelectVoice = onSelectVoice,
+            onSpeechRateChange = onSpeechRateChange,
+            onPlaySample = onPlaySample,
+            onBack = onBackFromTtsAndLanguageSettings
+        )
+        AppScreen.AnnouncementSettings -> AnnouncementSettingsScreen(
             moveExplanationEnabled = uiState.moveExplanationEnabled,
             moveAndExplanationEnabled = uiState.moveAndExplanationEnabled,
             turnAnnouncementEnabled = uiState.turnAnnouncementEnabled,
@@ -416,11 +427,6 @@ fun AccessibleChessApp(
             recognisedMoveAnnouncementEnabled = uiState.recognisedMoveAnnouncementEnabled,
             questionAnnouncementEnabled = uiState.questionAnnouncementEnabled,
             optionsAnnouncementEnabled = uiState.optionsAnnouncementEnabled,
-            onSelectLanguage = onSelectLanguage,
-            onSelectEngine = onSelectEngine,
-            onSelectVoice = onSelectVoice,
-            onSpeechRateChange = onSpeechRateChange,
-            onPlaySample = onPlaySample,
             onToggleMoveExplanation = onToggleMoveExplanation,
             onToggleMoveAndExplanation = onToggleMoveAndExplanation,
             onToggleTurnAnnouncement = onToggleTurnAnnouncement,

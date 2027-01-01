@@ -395,6 +395,8 @@ class MainActivity : ComponentActivity() {
                     onAnnouncementFocusHandled = viewModel::consumeAnnouncementReturnFocus,
                     onOpenSoundSettings = viewModel::openSoundSettings,
                     onBackFromSoundSettings = viewModel::openSettings,
+                    onOpenTtsAndLanguageSettings = viewModel::openTtsAndLanguageSettings,
+                    onBackFromTtsAndLanguageSettings = viewModel::openSettings,
                     onOpenEngineSettings = viewModel::openEngineSettings,
                     onSelectDefaultEngine = { choice ->
                         settingsStorage.saveDefaultEngineChoice(choice)
