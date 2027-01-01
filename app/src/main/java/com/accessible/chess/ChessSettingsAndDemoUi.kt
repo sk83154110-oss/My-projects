@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -2089,6 +2090,8 @@ internal fun EngineSettingsScreen(
     blackMaiaRating: Int = MaiaRatings.DEFAULT_RATING,
     whiteLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
     blackLeelaLevel: Int = LeelaStrength.DEFAULT_LEVEL,
+    leelaActiveNetworkId: String = LeelaNetwork.DEFAULT.id,
+    downloadedLeelaNetworks: Set<LeelaNetwork> = emptySet(),
     leelaNetworkInstalled: Boolean = false,
     leelaDownload: LeelaDownloadState? = null,
     downloadedMaiaModels: Set<MaiaModel> = emptySet(),
@@ -2107,6 +2110,7 @@ internal fun EngineSettingsScreen(
     onBlackLeelaLevelChange: (Int) -> Unit = {},
     onDownloadLeelaNetwork: () -> Unit = {},
     onCancelLeelaDownload: () -> Unit = {},
+    onOpenLeelaNetwork: () -> Unit = {},
     onOpenMaiaModel: () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -2425,6 +2429,51 @@ internal fun EngineSettingsScreen(
                     selectedEngine == EngineChoice.LEELA
                 }
                 if (showLeelaStatus) {
+                    val activeLeelaNetwork = LeelaNetwork.fromId(leelaActiveNetworkId)
+                    val leelaRowText = when {
+                        leelaDownload != null -> {
+                            val pct = (leelaDownload.progress * 100f).roundToInt().coerceIn(0, 100)
+                            "Leela network, downloading ${leelaDownload.network.label}, $pct%"
+                        }
+                        activeLeelaNetwork in downloadedLeelaNetworks || leelaNetworkInstalled ->
+                            "Leela network, ${activeLeelaNetwork.label}, installed"
+                        else -> "Leela network, ${activeLeelaNetwork.label}, not downloaded"
+                    }
+                    Button(
+                        onClick = onOpenLeelaNetwork,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, HighContrastPalette.Border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighContrastPalette.Surface,
+                            contentColor = HighContrastPalette.TextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 62.dp)
+                            .testTag("engine_leela_network_row")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = leelaRowText,
+                                color = HighContrastPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = HighContrastPalette.TextSecondary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+
                     LeelaNetworkStatusCard(
                         installed = leelaNetworkInstalled,
                         download = leelaDownload,
@@ -3232,7 +3281,8 @@ internal fun LeelaNetworkStatusCard(
     val statusText = ChessStrings.leelaNetworkStatusLabel(
         installed = installed,
         downloadProgress = download?.progress,
-        lang = language
+        lang = language,
+        networkLabel = download?.network?.label
     )
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -3302,6 +3352,167 @@ internal fun LeelaNetworkStatusCard(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Leela Network Selection Screen (Single-choice, smallest to largest)
+// ============================================================================
+
+@Composable
+internal fun LeelaNetworkScreen(
+    downloadedNetworks: Set<LeelaNetwork>,
+    activeNetworkId: String,
+    download: LeelaDownloadState?,
+    language: AppLanguage = AppLanguage.ENGLISH_US,
+    onSelectNetwork: (LeelaNetwork) -> Unit,
+    onCancelDownload: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    val activeNetwork = LeelaNetwork.fromId(activeNetworkId)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = HighContrastPalette.Background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ScreenBackHeader(
+                    title = "Leela networks",
+                    backTag = "leela_network_back",
+                    onBack = onBack
+                )
+
+                Text(
+                    text = ChessStrings.LEELA_NETWORK_WARNING_HEADING,
+                    color = HighContrastPalette.AccentGold,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 22.sp,
+                    modifier = Modifier
+                        .testTag("leela_network_warning_heading")
+                        .semantics { heading() }
+                )
+
+                for (network in LeelaNetwork.entries) {
+                    val isInstalled = network in downloadedNetworks
+                    val isDownloading = download?.network == network
+                    val isSelected = network == activeNetwork && isInstalled
+                    val rowEnabled = download == null
+                    val pct = if (isDownloading) {
+                        (download.progress * 100f).roundToInt().coerceIn(0, 100)
+                    } else {
+                        0
+                    }
+                    val statusSuffix = when {
+                        isDownloading -> ", downloading $pct%"
+                        isSelected -> ", selected, installed"
+                        isInstalled -> ", installed"
+                        else -> ""
+                    }
+                    val rowText = "${network.rowLine}$statusSuffix"
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface,
+                        border = BorderStroke(
+                            width = 2.dp,
+                            color = when {
+                                isSelected || isDownloading -> HighContrastPalette.AccentGold
+                                else -> HighContrastPalette.Border
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("leela_network_${network.id}")
+                            .selectable(
+                                selected = isSelected,
+                                enabled = rowEnabled,
+                                role = Role.RadioButton,
+                                onClick = { onSelectNetwork(network) }
+                            )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) {
+                                        Icons.Rounded.RadioButtonChecked
+                                    } else {
+                                        Icons.Rounded.RadioButtonUnchecked
+                                    },
+                                    contentDescription = null,
+                                    tint = if (isSelected) HighContrastPalette.AccentGold else HighContrastPalette.TextSecondary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Text(
+                                    text = rowText,
+                                    color = if (isSelected || isDownloading) {
+                                        HighContrastPalette.TextPrimary
+                                    } else {
+                                        HighContrastPalette.TextSecondary
+                                    },
+                                    fontSize = 16.sp,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    lineHeight = 22.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (isDownloading) {
+                                LinearProgressIndicator(
+                                    progress = { download.progress.coerceIn(0f, 1f) },
+                                    color = HighContrastPalette.AccentGold,
+                                    trackColor = HighContrastPalette.SurfaceElevated,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .testTag("leela_network_progress_${network.id}")
+                                )
+                                OutlinedButton(
+                                    onClick = onCancelDownload,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(2.dp, HighContrastPalette.Border),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("leela_network_cancel")
+                                ) {
+                                    Text(
+                                        text = ChessStrings.leelaCancelLabel(language),
+                                        color = HighContrastPalette.TextPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

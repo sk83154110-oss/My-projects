@@ -222,6 +222,9 @@ fun AccessibleChessApp(
     onSelectDemoBlackEngine: (EngineChoice) -> Unit = {},
     onDownloadLeelaNetwork: () -> Unit = {},
     onCancelLeelaDownload: () -> Unit = {},
+    onOpenLeelaNetwork: () -> Unit = {},
+    onBackFromLeelaNetwork: () -> Unit = {},
+    onSelectLeelaNetwork: (LeelaNetwork) -> Unit = {},
     onBackFromEngineSettings: () -> Unit = {},
     onOpenMaiaModel: () -> Unit = {},
     onBackFromMaiaModel: () -> Unit = {},
@@ -438,6 +441,8 @@ fun AccessibleChessApp(
             blackMaiaRating = uiState.blackMaiaRating,
             whiteLeelaLevel = uiState.whiteLeelaLevel,
             blackLeelaLevel = uiState.blackLeelaLevel,
+            leelaActiveNetworkId = uiState.leelaActiveNetworkId,
+            downloadedLeelaNetworks = uiState.downloadedLeelaNetworks,
             leelaNetworkInstalled = uiState.leelaNetworkInstalled,
             leelaDownload = uiState.leelaDownload,
             downloadedMaiaModels = uiState.downloadedMaiaModels,
@@ -456,8 +461,18 @@ fun AccessibleChessApp(
             onBlackLeelaLevelChange = onBlackLeelaLevelChange,
             onDownloadLeelaNetwork = onDownloadLeelaNetwork,
             onCancelLeelaDownload = onCancelLeelaDownload,
+            onOpenLeelaNetwork = onOpenLeelaNetwork,
             onOpenMaiaModel = onOpenMaiaModel,
             onBack = onBackFromEngineSettings
+        )
+        AppScreen.LeelaNetwork -> LeelaNetworkScreen(
+            downloadedNetworks = uiState.downloadedLeelaNetworks,
+            activeNetworkId = uiState.leelaActiveNetworkId,
+            download = uiState.leelaDownload,
+            language = uiState.selectedLanguage,
+            onSelectNetwork = onSelectLeelaNetwork,
+            onCancelDownload = onCancelLeelaDownload,
+            onBack = onBackFromLeelaNetwork
         )
         AppScreen.MaiaModel -> MaiaModelScreen(
             downloadedModels = uiState.downloadedMaiaModels,

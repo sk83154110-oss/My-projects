@@ -32,6 +32,7 @@ sealed interface AppScreen {
     data object Settings : AppScreen
     data object EngineSettings : AppScreen
     data object MaiaModel : AppScreen
+    data object LeelaNetwork : AppScreen
     data object VoiceInputSettings : AppScreen
     data object AnnouncementSettings : AppScreen
     data object SoundSettings : AppScreen
@@ -109,6 +110,7 @@ data class MaiaDownloadState(
 )
 
 data class LeelaDownloadState(
+    val network: LeelaNetwork,
     val progress: Float
 )
 
@@ -261,6 +263,8 @@ data class ChessUiState(
     val maiaActiveModelId: String = "",
     val downloadedMaiaModels: Set<MaiaModel> = emptySet(),
     val maiaDownload: MaiaDownloadState? = null,
+    val leelaActiveNetworkId: String = LeelaNetwork.DEFAULT.id,
+    val downloadedLeelaNetworks: Set<LeelaNetwork> = emptySet(),
     val leelaNetworkInstalled: Boolean = false,
     val leelaDownload: LeelaDownloadState? = null,
     val learnQuizIndex: Int = 0,
@@ -536,7 +540,7 @@ class ChessViewModel @JvmOverloads constructor(
             } catch (_: Throwable) {
                 UpdateCheckResult.Failed
             }
-            val dialogUpdate = if (result is UpdateCheckResult.UpdateAvailable && recordAndShouldShowUpdateDialog(result.info)) {
+            val dialogUpdate = if (result is UpdateCheckResult.UpdateAvailable) {
                 result.info
             } else {
                 null
@@ -613,6 +617,8 @@ class ChessViewModel @JvmOverloads constructor(
         downloadedVoicePacks: Set<VoiceInputLanguage> = emptySet(),
         maiaActiveModelId: String = "",
         downloadedMaiaModels: Set<MaiaModel> = emptySet(),
+        leelaActiveNetworkId: String = LeelaNetwork.DEFAULT.id,
+        downloadedLeelaNetworks: Set<LeelaNetwork> = emptySet(),
         leelaNetworkInstalled: Boolean = false,
         settingsStorage: SettingsStorage? = this.settingsStorage
     ) {
@@ -699,10 +705,14 @@ class ChessViewModel @JvmOverloads constructor(
                 downloadedVoicePacks = downloadedVoicePacks,
                 maiaActiveModelId = maiaActiveModelId,
                 downloadedMaiaModels = downloadedMaiaModels,
-                leelaNetworkInstalled = leelaNetworkInstalled
+                leelaActiveNetworkId = LeelaNetwork.fromId(leelaActiveNetworkId).id,
+                downloadedLeelaNetworks = downloadedLeelaNetworks,
+                leelaNetworkInstalled = leelaNetworkInstalled ||
+                    (LeelaNetwork.fromId(leelaActiveNetworkId) in downloadedLeelaNetworks)
             )
         }
         MaiaEngine.setActiveModel(MaiaModel.fromId(maiaActiveModelId))
+        LeelaEngine.setActiveNetwork(LeelaNetwork.fromId(leelaActiveNetworkId))
     }
 
     fun updateTtsState(
@@ -971,12 +981,52 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openLeelaNetworkScreen() {
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.LeelaNetwork,
+                draftSoundChoice = null,
+                playingSoundPreviewKey = null,
+                previewingBgMusicTrackId = null
+            )
+        }
+    }
+
+    fun backFromLeelaNetworkScreen() {
+        _uiState.update { it.copy(screen = AppScreen.EngineSettings) }
+    }
+
+    fun updateDownloadedLeelaNetworks(networks: Set<LeelaNetwork>) {
+        _uiState.update { state ->
+            val active = LeelaNetwork.fromId(state.leelaActiveNetworkId)
+            state.copy(
+                downloadedLeelaNetworks = networks,
+                leelaNetworkInstalled = active in networks
+            )
+        }
+    }
+
     fun updateLeelaNetworkInstalled(installed: Boolean) {
         _uiState.update { it.copy(leelaNetworkInstalled = installed) }
     }
 
-    fun setLeelaDownloading(active: Boolean, progress: Float = 0f) {
-        if (!active) {
+    fun selectLeelaNetwork(network: LeelaNetwork) {
+        val message = ChessStrings.leelaNetworkInUse(network.label, lang)
+        hasAnnouncedLeelaFallback = false
+        _uiState.update { state ->
+            state.copy(
+                leelaActiveNetworkId = network.id,
+                leelaNetworkInstalled = network in state.downloadedLeelaNetworks,
+                lastAnnouncement = message
+            )
+        }
+        settingsStorage?.saveLeelaActiveNetworkId(network.id)
+        LeelaEngine.setActiveNetwork(network)
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
+    fun setLeelaDownloading(network: LeelaNetwork?, progress: Float = 0f) {
+        if (network == null) {
             lastAnnouncedLeelaDownloadStep = 0
             _uiState.update { it.copy(leelaDownload = null) }
             return
@@ -984,22 +1034,22 @@ class ChessViewModel @JvmOverloads constructor(
         val clamped = progress.coerceIn(0f, 1f)
         val percent = (clamped * 100f).roundToInt().coerceIn(0, 100)
         val prev = _uiState.value.leelaDownload
-        val isStarting = prev == null
+        val isStarting = prev == null || prev.network != network
         val spokenMessage: String? = if (isStarting) {
             lastAnnouncedLeelaDownloadStep = 0
-            ChessStrings.leelaDownloadStarted(lang)
+            ChessStrings.leelaDownloadStarted(network.label, lang)
         } else {
             val step = (percent / 10) * 10
             if (step >= 10 && step < 100 && step > lastAnnouncedLeelaDownloadStep) {
                 lastAnnouncedLeelaDownloadStep = step
-                ChessStrings.leelaDownloadProgress(percent, lang)
+                ChessStrings.leelaDownloadProgress(network.label, percent, lang)
             } else {
                 null
             }
         }
         _uiState.update {
             it.copy(
-                leelaDownload = LeelaDownloadState(clamped),
+                leelaDownload = LeelaDownloadState(network = network, progress = clamped),
                 lastAnnouncement = spokenMessage ?: it.lastAnnouncement
             )
         }
@@ -1008,21 +1058,25 @@ class ChessViewModel @JvmOverloads constructor(
         }
     }
 
-    fun onLeelaDownloadReady() {
-        val message = ChessStrings.leelaDownloadReady(lang)
+    fun onLeelaDownloadReady(network: LeelaNetwork) {
+        val message = ChessStrings.leelaDownloadReady(network.label, lang)
         hasAnnouncedLeelaFallback = false
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            state.copy(
+                leelaActiveNetworkId = network.id,
+                downloadedLeelaNetworks = state.downloadedLeelaNetworks + network,
                 leelaNetworkInstalled = true,
                 leelaDownload = null,
                 lastAnnouncement = message
             )
         }
+        settingsStorage?.saveLeelaActiveNetworkId(network.id)
+        LeelaEngine.setActiveNetwork(network)
         emitFeedback(message, null, forceRepeat = true)
     }
 
-    fun onLeelaDownloadFailed() {
-        val message = ChessStrings.leelaDownloadFailed(lang)
+    fun onLeelaDownloadFailed(network: LeelaNetwork) {
+        val message = ChessStrings.leelaDownloadFailed(network.label, lang)
         _uiState.update {
             it.copy(
                 leelaDownload = null,

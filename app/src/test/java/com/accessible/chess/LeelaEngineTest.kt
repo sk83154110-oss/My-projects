@@ -8,10 +8,18 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -71,8 +79,35 @@ class LeelaEngineTest {
         )
         assertEquals(
             "https://storage.lczero.org/files/networks-contrib/t1-256x10-distilled-swa-2432500.pb.gz",
-            LeelaNetworkStore.NETWORK_URL
+            LeelaNetwork.SMALL.url
         )
+    }
+
+    @Test
+    fun allSevenLeelaNetworksMatchExactOrderDescriptionsAndUrls() {
+        val expected = listOf(
+            "Small, about 1.6 GB memory, fastest and lightest, works on most phones" to
+                "https://storage.lczero.org/files/networks-contrib/t1-256x10-distilled-swa-2432500.pb.gz",
+            "Medium, about 1.8 GB memory, stronger than Small, still fine on a phone" to
+                "https://storage.lczero.org/files/networks-contrib/t1-512x15x8h-distilled-swa-3395000.pb.gz",
+            "Medium 2, about 1.8 GB memory, a little stronger than Medium, similar memory" to
+                "https://storage.lczero.org/files/networks-contrib/big-transformers/t3-512x15x16h-distill2-swa-03477500.pb.gz",
+            "Large, about 2.4 GB memory, strong play, needs a phone with plenty of memory" to
+                "https://storage.lczero.org/files/768x15x24h-t82-swa-7464000.pb.gz",
+            "Large 2, about 2.6 GB memory, a bit stronger than Large, similar memory" to
+                "https://storage.lczero.org/files/networks-contrib/BT3-768x15x24h-swa-2790000.pb.gz",
+            "Very large, about 4 GB memory, strongest play, needs a lot of memory" to
+                "https://storage.lczero.org/files/networks-contrib/big-transformers/BT4-1024x15x32h-swa-6147500.pb.gz",
+            "Very large 2, about 4 GB memory, strongest play, needs a lot of memory" to
+                "https://storage.lczero.org/files/networks-contrib/BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz"
+        )
+        assertEquals(7, LeelaNetwork.entries.size)
+        expected.forEachIndexed { index, (rowLine, url) ->
+            val network = LeelaNetwork.entries[index]
+            assertEquals("Row $index mismatch", rowLine, network.rowLine)
+            assertEquals("URL $index mismatch", url, network.url)
+        }
+        assertEquals(LeelaNetwork.SMALL, LeelaNetwork.DEFAULT)
     }
 
     @Test
@@ -90,7 +125,7 @@ class LeelaEngineTest {
         val tempDir = createTempDirectory("leela-uci-test").toFile()
         try {
             val fakeBinaryPath = "/fake/liblc0.so"
-            val fakeNetwork = File(tempDir, LeelaNetworkStore.NETWORK_FILE_NAME).apply {
+            val fakeNetwork = File(tempDir, LeelaNetwork.SMALL.fileName).apply {
                 writeBytes(byteArrayOf(4, 5, 6))
             }
             val written = CopyOnWriteArrayList<String>()
@@ -146,7 +181,7 @@ class LeelaEngineTest {
                 whiteLeelaLevel = 2,
                 blackLeelaLevel = 4,
                 leelaNetworkInstalled = false,
-                leelaDownload = LeelaDownloadState(progress = 0.4f),
+                leelaDownload = LeelaDownloadState(LeelaNetwork.SMALL, progress = 0.4f),
                 language = AppLanguage.ENGLISH_US,
                 onSelectEngine = {},
                 onToggleSeparateEngines = {},
@@ -177,11 +212,161 @@ class LeelaEngineTest {
         composeRule.onNodeWithTag("engine_leela_network_status")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("Downloading Leela network, 40%")
+            .assertTextEquals("Downloading Leela Small network, 40%")
 
         composeRule.onNodeWithTag("engine_leela_network_progress")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun leelaNetworkScreenShowsWarningHeadingSevenRowsAndDownloadProgress() {
+        var tappedNetwork: LeelaNetwork? = null
+        composeRule.setContent {
+            LeelaNetworkScreen(
+                downloadedNetworks = setOf(LeelaNetwork.SMALL, LeelaNetwork.LARGE),
+                activeNetworkId = LeelaNetwork.SMALL.id,
+                download = null,
+                language = AppLanguage.ENGLISH_US,
+                onSelectNetwork = { tappedNetwork = it },
+                onCancelDownload = {},
+                onBack = {}
+            )
+        }
+
+        composeRule.onNodeWithTag("leela_network_warning_heading")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Some models may not run on your phone. It depends on RAM and storage.")
+
+        composeRule.onNodeWithTag("leela_network_${LeelaNetwork.SMALL.id}")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("${LeelaNetwork.SMALL.rowLine}, selected, installed")
+
+        composeRule.onNodeWithTag("leela_network_${LeelaNetwork.LARGE.id}")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("${LeelaNetwork.LARGE.rowLine}, installed")
+
+        composeRule.onNodeWithTag("leela_network_${LeelaNetwork.VERY_LARGE_2.id}")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals(LeelaNetwork.VERY_LARGE_2.rowLine)
+            .performClick()
+
+        assertEquals(LeelaNetwork.VERY_LARGE_2, tappedNetwork)
+    }
+
+    @Test
+    fun leelaNetworkScreenShowsInlineProgressWhileDownloading() {
+        composeRule.setContent {
+            LeelaNetworkScreen(
+                downloadedNetworks = setOf(LeelaNetwork.SMALL),
+                activeNetworkId = LeelaNetwork.SMALL.id,
+                download = LeelaDownloadState(LeelaNetwork.MEDIUM, progress = 0.65f),
+                language = AppLanguage.ENGLISH_US,
+                onSelectNetwork = {},
+                onCancelDownload = {},
+                onBack = {}
+            )
+        }
+
+        composeRule.onNodeWithTag("leela_network_${LeelaNetwork.MEDIUM.id}")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("${LeelaNetwork.MEDIUM.rowLine}, downloading 65%")
+
+        composeRule.onNodeWithTag("leela_network_progress_${LeelaNetwork.MEDIUM.id}")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("leela_network_cancel")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun leelaSetActiveNetworkResetsSessionAndSwitchesCurrentNetwork() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val leelaDir = File(context.filesDir, "leela").apply { mkdirs() }
+        val smallFile = File(leelaDir, LeelaNetwork.SMALL.fileName).apply { writeBytes(byteArrayOf(1)) }
+        val mediumFile = File(leelaDir, LeelaNetwork.MEDIUM.fileName).apply { writeBytes(byteArrayOf(2)) }
+        try {
+            val written = CopyOnWriteArrayList<String>()
+            val firstSession = FakeLeelaSession(written)
+            val secondSession = FakeLeelaSession(written)
+            var sessionCount = 0
+
+            LeelaEngine.init(context)
+            LeelaEngine.resetForTest(
+                testBinaryPath = "/fake/liblc0.so",
+                testNetworkFile = smallFile,
+                timeoutMs = 1_000L,
+                handshakeTimeoutMs = 1_000L,
+                factory = { _, _ ->
+                    sessionCount += 1
+                    if (sessionCount == 1) firstSession else secondSession
+                }
+            )
+            LeelaEngine.init(context)
+            LeelaEngine.setActiveNetwork(LeelaNetwork.SMALL)
+            assertTrue(LeelaEngine.ensureStarted())
+            assertEquals(LeelaNetwork.SMALL, LeelaEngine.currentNetwork())
+
+            LeelaEngine.setActiveNetwork(LeelaNetwork.MEDIUM)
+            assertTrue(firstSession.destroyed)
+            assertEquals(LeelaNetwork.MEDIUM, LeelaEngine.currentNetwork())
+            assertTrue(LeelaEngine.ensureStarted())
+            assertTrue(written.contains("setoption name WeightsFile value ${mediumFile.absolutePath}"))
+        } finally {
+            smallFile.delete()
+            mediumFile.delete()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun manualUpdateCheckAlwaysOpensDialogEvenWhenAlreadyShown() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val prefs = context.getSharedPreferences("accessible_chess_settings", Context.MODE_PRIVATE)
+            prefs.edit().clear().commit()
+            val storage = SettingsStorage(context)
+            val v51 = AppUpdateInfo(
+                versionCode = 51L,
+                versionName = "1.51",
+                whatsNew = "Check for Update now always opens the update dialog",
+                downloadUrl = "https://example.com/app-debug.apk"
+            )
+            storage.saveLastShownUpdateVersionCode(51L)
+
+            val launchVm = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 10L,
+                updateChecker = { UpdateCheckResult.UpdateAvailable(v51) },
+                initialSettingsStorage = storage
+            )
+            launchVm.checkForUpdatesOnLaunch(installedVersionCode = 50L)
+            advanceUntilIdle()
+            assertNull(launchVm.uiState.value.availableUpdate)
+
+            val manualVm = ChessViewModel(
+                computeDispatcher = testDispatcher,
+                aiDelayMs = 0L,
+                demoMoveIntervalOverrideMs = 10L,
+                updateChecker = { UpdateCheckResult.UpdateAvailable(v51) },
+                initialSettingsStorage = storage
+            )
+            manualVm.checkForUpdatesManually(installedVersionCode = 50L)
+            advanceUntilIdle()
+            assertEquals(v51, manualVm.uiState.value.availableUpdate)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

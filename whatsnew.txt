@@ -1,2 +1,2 @@
-Leela now runs from the app's native library folder, which Android allows
-The Leela row now describes how it plays, like Stockfish and Maia
+Check for Update now always opens the update dialog
+All Leela networks are now listed with the memory each one needs

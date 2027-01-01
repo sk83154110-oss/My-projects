@@ -41,6 +41,12 @@ object LeelaEngine {
     private var binaryPath: String? = null
 
     @Volatile
+    private var networkDir: File? = null
+
+    @Volatile
+    private var activeNetwork: LeelaNetwork = LeelaNetwork.DEFAULT
+
+    @Volatile
     private var networkFile: File? = null
 
     @Volatile
@@ -64,11 +70,28 @@ object LeelaEngine {
 
     fun init(context: Context) {
         val app = context.applicationContext
+        val dir = File(app.filesDir, "leela")
         binaryPath = app.applicationInfo.nativeLibraryDir + "/$LIBRARY_NAME"
-        networkFile = File(File(app.filesDir, "leela"), LeelaNetworkStore.NETWORK_FILE_NAME)
+        networkDir = dir
+        networkFile = File(dir, activeNetwork.fileName)
     }
 
-    /** Returns true when the downloaded network file is present and non-empty. */
+    /** Switches the network used by Leela and resets the active session if the file changed. */
+    fun setActiveNetwork(network: LeelaNetwork) = lock.withLock {
+        val changed = activeNetwork != network
+        activeNetwork = network
+        val dir = networkDir
+        if (dir != null) {
+            networkFile = File(dir, network.fileName)
+        }
+        if (changed) {
+            shutdownLocked()
+        }
+    }
+
+    internal fun currentNetwork(): LeelaNetwork = activeNetwork
+
+    /** Returns true when the selected downloaded network file is present and non-empty. */
     fun isNetworkInstalled(): Boolean {
         val file = networkFile ?: return false
         return file.exists() && file.isFile && file.length() > 0L
@@ -150,6 +173,7 @@ object LeelaEngine {
     internal fun resetForTest(
         testBinaryPath: String? = null,
         testNetworkFile: File? = null,
+        testActiveNetwork: LeelaNetwork = LeelaNetwork.DEFAULT,
         timeoutMs: Long = DEFAULT_READ_TIMEOUT_MS,
         handshakeTimeoutMs: Long = timeoutMs,
         factory: (String, String) -> UciProcessSession? = defaultFactory
@@ -157,6 +181,8 @@ object LeelaEngine {
         lock.withLock {
             shutdownLocked()
             binaryPath = testBinaryPath
+            networkDir = testNetworkFile?.parentFile
+            activeNetwork = testActiveNetwork
             networkFile = testNetworkFile
             readTimeoutMs = timeoutMs
             this.handshakeTimeoutMs = handshakeTimeoutMs

@@ -459,6 +459,16 @@ class SettingsStorage(context: Context) {
         prefs.edit().putInt(KEY_BLACK_LEELA_LEVEL, LeelaStrength.normalize(level)).apply()
     }
 
+    fun loadLeelaActiveNetworkId(): String =
+        prefs.getString(KEY_LEELA_ACTIVE_NETWORK_ID, LeelaNetwork.DEFAULT.id)
+            ?.takeIf { it.isNotBlank() }
+            ?: LeelaNetwork.DEFAULT.id
+
+    fun saveLeelaActiveNetworkId(id: String) {
+        val valid = LeelaNetwork.fromId(id)
+        prefs.edit().putString(KEY_LEELA_ACTIVE_NETWORK_ID, valid.id).apply()
+    }
+
     fun loadVoiceInputLanguage(): VoiceInputLanguage =
         VoiceInputLanguage.fromCode(prefs.getString(KEY_VOICE_INPUT_LANGUAGE, VoiceInputLanguage.HINDI.code))
 
@@ -562,6 +572,7 @@ class SettingsStorage(context: Context) {
         private const val KEY_VS_COMPUTER_LEELA_LEVEL = "vs_computer_leela_level"
         private const val KEY_WHITE_LEELA_LEVEL = "white_leela_level"
         private const val KEY_BLACK_LEELA_LEVEL = "black_leela_level"
+        private const val KEY_LEELA_ACTIVE_NETWORK_ID = "leela_active_network_id"
         private const val KEY_DEMO_WHITE_LEVEL = "demo_white_level"
         private const val KEY_DEMO_BLACK_LEVEL = "demo_black_level"
         private const val KEY_VOICE_INPUT_LANGUAGE = "voice_input_language"
@@ -1443,29 +1454,32 @@ object ChessStrings {
         }
     }
 
+    const val LEELA_NETWORK_WARNING_HEADING =
+        "Some models may not run on your phone. It depends on RAM and storage."
+
     fun leelaFallbackAnnouncement(lang: AppLanguage): String = when (lang) {
         AppLanguage.HINDI -> "लीला तैयार नहीं है। मज़बूत इंजन का उपयोग किया जा रहा है।"
         else -> "Leela is not ready. Using the strong engine."
     }
 
-    fun leelaDownloadStarted(lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "लीला नेटवर्क डाउनलोड हो रहा है, लगभग 35 MB।"
-        else -> "Downloading Leela network, about 35 MB."
+    fun leelaDownloadStarted(networkLabel: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला $networkLabel नेटवर्क डाउनलोड हो रहा है।"
+        else -> "Downloading Leela $networkLabel network."
     }
 
-    fun leelaDownloadProgress(percent: Int, lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "लीला नेटवर्क डाउनलोड हो रहा है, $percent प्रतिशत।"
-        else -> "Downloading Leela network, $percent percent."
+    fun leelaDownloadProgress(networkLabel: String, percent: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला $networkLabel नेटवर्क डाउनलोड हो रहा है, $percent प्रतिशत।"
+        else -> "Downloading Leela $networkLabel network, $percent percent."
     }
 
-    fun leelaDownloadReady(lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "लीला नेटवर्क तैयार है।"
-        else -> "Leela network is ready."
+    fun leelaDownloadReady(networkLabel: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला $networkLabel नेटवर्क तैयार और चुना गया है।"
+        else -> "Leela $networkLabel network is installed and selected."
     }
 
-    fun leelaDownloadFailed(lang: AppLanguage): String = when (lang) {
-        AppLanguage.HINDI -> "लीला नेटवर्क डाउनलोड नहीं हो सका। कनेक्शन जांचें।"
-        else -> "Leela network could not be downloaded. Check your connection."
+    fun leelaDownloadFailed(networkLabel: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला $networkLabel नेटवर्क डाउनलोड नहीं हो सका। कनेक्शन जांचें।"
+        else -> "Leela $networkLabel network could not be downloaded. Check your connection."
     }
 
     fun leelaDownloadCancelled(lang: AppLanguage): String = when (lang) {
@@ -1473,26 +1487,37 @@ object ChessStrings {
         else -> "Leela network download cancelled."
     }
 
+    fun leelaNetworkInUse(networkLabel: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला $networkLabel नेटवर्क चुना गया।"
+        else -> "Leela $networkLabel network selected."
+    }
+
     fun leelaNetworkStatusLabel(
         installed: Boolean,
         downloadProgress: Float?,
-        lang: AppLanguage
+        lang: AppLanguage,
+        networkLabel: String? = null
     ): String {
+        val labelPart = networkLabel?.let { " $it" }.orEmpty()
         if (downloadProgress != null) {
             val pct = (downloadProgress * 100f).roundToInt().coerceIn(0, 100)
             return if (lang == AppLanguage.HINDI) {
-                "लीला नेटवर्क डाउनलोड हो रहा है, $pct प्रतिशत"
+                "लीला$labelPart नेटवर्क डाउनलोड हो रहा है, $pct प्रतिशत"
             } else {
-                "Downloading Leela network, $pct%"
+                "Downloading Leela$labelPart network, $pct%"
             }
         }
         return if (installed) {
-            if (lang == AppLanguage.HINDI) "लीला नेटवर्क तैयार है" else "Leela network ready"
+            if (lang == AppLanguage.HINDI) {
+                "लीला$labelPart नेटवर्क तैयार है"
+            } else {
+                "Leela$labelPart network ready"
+            }
         } else {
             if (lang == AppLanguage.HINDI) {
-                "लीला नेटवर्क पहली बार उपयोग पर डाउनलोड होगा (लगभग 35 MB)"
+                "लीला$labelPart नेटवर्क अभी डाउनलोड नहीं हुआ है"
             } else {
-                "Leela network downloads once on first use (about 35 MB)"
+                "Leela$labelPart network not downloaded yet"
             }
         }
     }

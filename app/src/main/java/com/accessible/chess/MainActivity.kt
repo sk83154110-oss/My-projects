@@ -111,8 +111,10 @@ class MainActivity : ComponentActivity() {
         leelaNetworkStore = LeelaNetworkStore(applicationContext)
         val downloadedVoicePacks = voiceModelManager.downloadedLanguages()
         val downloadedMaiaModels = maiaModelStore.installedModels()
-        val leelaNetworkInstalled = leelaNetworkStore.isInstalled()
         val savedMaiaActiveModelId = settingsStorage.loadMaiaActiveModelId()
+        val savedLeelaActiveNetworkId = settingsStorage.loadLeelaActiveNetworkId()
+        val downloadedLeelaNetworks = leelaNetworkStore.installedNetworks()
+        val leelaNetworkInstalled = LeelaNetwork.fromId(savedLeelaActiveNetworkId) in downloadedLeelaNetworks
 
         viewModel.applyInitialSettings(
             language = savedLanguage,
@@ -159,6 +161,8 @@ class MainActivity : ComponentActivity() {
             downloadedVoicePacks = downloadedVoicePacks,
             maiaActiveModelId = savedMaiaActiveModelId,
             downloadedMaiaModels = downloadedMaiaModels,
+            leelaActiveNetworkId = savedLeelaActiveNetworkId,
+            downloadedLeelaNetworks = downloadedLeelaNetworks,
             leelaNetworkInstalled = leelaNetworkInstalled,
             settingsStorage = settingsStorage
         )
@@ -527,6 +531,15 @@ class MainActivity : ComponentActivity() {
                         leelaNetworkStore.cancelDownload()
                         viewModel.onLeelaDownloadCancelled()
                     },
+                    onOpenLeelaNetwork = viewModel::openLeelaNetworkScreen,
+                    onBackFromLeelaNetwork = viewModel::backFromLeelaNetworkScreen,
+                    onSelectLeelaNetwork = { network ->
+                        if (leelaNetworkStore.isInstalled(network)) {
+                            viewModel.selectLeelaNetwork(network)
+                        } else {
+                            startLeelaNetworkDownloadIfNeeded(network)
+                        }
+                    },
                     onBackFromEngineSettings = viewModel::openSettings,
                     onOpenMaiaModel = viewModel::openMaiaModelScreen,
                     onBackFromMaiaModel = viewModel::backFromMaiaModelScreen,
@@ -863,8 +876,8 @@ class MainActivity : ComponentActivity() {
                     }
                     downloadedPacks to installedMaia
                 }
-                val leelaInstalled = if (checkLeelaNetwork) {
-                    withContext(Dispatchers.IO) { leelaNetworkStore.isInstalled() }
+                val leelaNetworks = if (checkLeelaNetwork) {
+                    withContext(Dispatchers.IO) { leelaNetworkStore.installedNetworks() }
                 } else {
                     null
                 }
@@ -874,36 +887,43 @@ class MainActivity : ComponentActivity() {
                 if (models != null) {
                     viewModel.updateDownloadedMaiaModels(models)
                 }
-                if (leelaInstalled != null) {
-                    viewModel.updateLeelaNetworkInstalled(leelaInstalled)
+                if (leelaNetworks != null) {
+                    viewModel.updateDownloadedLeelaNetworks(leelaNetworks)
                 }
             }
         }
     }
 
-    private fun startLeelaNetworkDownloadIfNeeded() {
+    private fun startLeelaNetworkDownloadIfNeeded(
+        network: LeelaNetwork = LeelaNetwork.fromId(viewModel.uiState.value.leelaActiveNetworkId)
+    ) {
         if (!::leelaNetworkStore.isInitialized) return
         if (viewModel.uiState.value.leelaDownload != null) return
-        if (leelaNetworkStore.isInstalled()) {
-            viewModel.updateLeelaNetworkInstalled(true)
+        if (leelaNetworkStore.isInstalled(network)) {
+            val installedNetworks = leelaNetworkStore.installedNetworks()
+            viewModel.updateDownloadedLeelaNetworks(installedNetworks)
+            if (viewModel.uiState.value.leelaActiveNetworkId != network.id) {
+                viewModel.selectLeelaNetwork(network)
+            }
             return
         }
         lifecycleScope.launch {
-            viewModel.setLeelaDownloading(active = true, progress = 0f)
-            val succeeded = leelaNetworkStore.download { progress ->
+            viewModel.setLeelaDownloading(network = network, progress = 0f)
+            val succeeded = leelaNetworkStore.download(network) { progress ->
                 runOnUiThread {
-                    if (viewModel.uiState.value.leelaDownload != null) {
-                        viewModel.setLeelaDownloading(active = true, progress = progress)
+                    if (viewModel.uiState.value.leelaDownload?.network == network) {
+                        viewModel.setLeelaDownloading(network = network, progress = progress)
                     }
                 }
             }
-            val installedNow = withContext(Dispatchers.IO) { leelaNetworkStore.isInstalled() }
-            viewModel.updateLeelaNetworkInstalled(installedNow)
-            if (viewModel.uiState.value.leelaDownload != null) {
+            val installedNetworks = withContext(Dispatchers.IO) { leelaNetworkStore.installedNetworks() }
+            val installedNow = network in installedNetworks
+            viewModel.updateDownloadedLeelaNetworks(installedNetworks)
+            if (viewModel.uiState.value.leelaDownload?.network == network) {
                 if (succeeded && installedNow) {
-                    viewModel.onLeelaDownloadReady()
+                    viewModel.onLeelaDownloadReady(network)
                 } else {
-                    viewModel.onLeelaDownloadFailed()
+                    viewModel.onLeelaDownloadFailed(network)
                 }
             }
         }
