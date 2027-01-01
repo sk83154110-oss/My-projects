@@ -2,5 +2,5 @@
   "versionCode": 50,
   "versionName": "1.50",
   "whatsNew": "Leela now runs from the app's native library folder, which Android allows\nThe Leela row now describes how it plays, like Stockfish and Maia",
-  "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
+  "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/download/build-58/app-debug.apk"
 }
