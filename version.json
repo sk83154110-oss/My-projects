@@ -2,5 +2,5 @@
   "versionCode": 49,
   "versionName": "1.49",
   "whatsNew": "Leela Chess Zero is now a third engine\nLeela downloads its first network once, about 35 MB\nLeela strength follows nodes and time per move",
-  "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/latest/download/app-debug.apk"
+  "downloadUrl": "https://github.com/sk83154110-oss/My-projects/releases/download/build-57/app-debug.apk"
 }
