@@ -220,8 +220,10 @@ class LeelaEngineTest {
     }
 
     @Test
-    fun leelaNetworkScreenShowsWarningHeadingSevenRowsAndDownloadProgress() {
+    fun leelaNetworkScreenShowsRadioRowsAndAdjacentDownloadDeleteButtons() {
         var tappedNetwork: LeelaNetwork? = null
+        var downloadedRequested: LeelaNetwork? = null
+        var deletedNetwork: LeelaNetwork? = null
         composeRule.setContent {
             LeelaNetworkScreen(
                 downloadedNetworks = setOf(LeelaNetwork.SMALL, LeelaNetwork.LARGE),
@@ -229,6 +231,8 @@ class LeelaEngineTest {
                 download = null,
                 language = AppLanguage.ENGLISH_US,
                 onSelectNetwork = { tappedNetwork = it },
+                onDownloadNetwork = { downloadedRequested = it },
+                onDeleteNetwork = { deletedNetwork = it },
                 onCancelDownload = {},
                 onBack = {}
             )
@@ -242,17 +246,36 @@ class LeelaEngineTest {
         composeRule.onNodeWithTag("leela_network_${LeelaNetwork.SMALL.id}")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("${LeelaNetwork.SMALL.rowLine}, selected, installed")
+            .assertTextEquals("Leela Chess Small, downloaded")
+
+        composeRule.onNodeWithTag("leela_network_delete_${LeelaNetwork.SMALL.id}")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Delete model")
+            .performClick()
+        assertEquals(LeelaNetwork.SMALL, deletedNetwork)
+
+        composeRule.onNodeWithTag("leela_network_${LeelaNetwork.MEDIUM.id}")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Leela Chess Medium, available to download")
+
+        composeRule.onNodeWithTag("leela_network_download_${LeelaNetwork.MEDIUM.id}")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Download model")
+            .performClick()
+        assertEquals(LeelaNetwork.MEDIUM, downloadedRequested)
 
         composeRule.onNodeWithTag("leela_network_${LeelaNetwork.LARGE.id}")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("${LeelaNetwork.LARGE.rowLine}, installed")
+            .assertTextEquals("Leela Chess Large, downloaded")
 
         composeRule.onNodeWithTag("leela_network_${LeelaNetwork.VERY_LARGE_2.id}")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals(LeelaNetwork.VERY_LARGE_2.rowLine)
+            .assertTextEquals("Leela Chess Very large 2, available to download")
             .performClick()
 
         assertEquals(LeelaNetwork.VERY_LARGE_2, tappedNetwork)
@@ -275,7 +298,7 @@ class LeelaEngineTest {
         composeRule.onNodeWithTag("leela_network_${LeelaNetwork.MEDIUM.id}")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("${LeelaNetwork.MEDIUM.rowLine}, downloading 65%")
+            .assertTextEquals("Leela Chess Medium, downloading 65%")
 
         composeRule.onNodeWithTag("leela_network_progress_${LeelaNetwork.MEDIUM.id}")
             .performScrollTo()
@@ -284,6 +307,44 @@ class LeelaEngineTest {
         composeRule.onNodeWithTag("leela_network_cancel")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun deleteLeelaNetworkRemovesFileAndMarksRowAvailableToDownload() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = LeelaNetworkStore(context)
+        val mediumFile = store.networkFile(LeelaNetwork.MEDIUM).apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+        try {
+            assertTrue(store.isInstalled(LeelaNetwork.MEDIUM))
+            val vm = ChessViewModel()
+            vm.updateDownloadedLeelaNetworks(setOf(LeelaNetwork.MEDIUM))
+            vm.selectLeelaNetwork(LeelaNetwork.MEDIUM)
+            assertEquals(setOf(LeelaNetwork.MEDIUM), vm.uiState.value.downloadedLeelaNetworks)
+
+            store.delete(LeelaNetwork.MEDIUM)
+            assertFalse(mediumFile.exists())
+            assertFalse(store.isInstalled(LeelaNetwork.MEDIUM))
+            vm.onLeelaNetworkDeleted(LeelaNetwork.MEDIUM, nextInUse = null)
+            assertFalse(LeelaNetwork.MEDIUM in vm.uiState.value.downloadedLeelaNetworks)
+            assertFalse(vm.uiState.value.leelaNetworkInstalled)
+        } finally {
+            store.delete(LeelaNetwork.MEDIUM)
+        }
+    }
+
+    @Test
+    fun appUpdateCheckerAppendsTimestampCacheBusterToUrl() {
+        assertEquals(
+            "${AppUpdateChecker.UPDATE_JSON_URL}?t=1700000000123",
+            AppUpdateChecker.appendCacheBuster(AppUpdateChecker.UPDATE_JSON_URL, 1700000000123L)
+        )
+        assertEquals(
+            "https://example.com/version.json?foo=1&t=42",
+            AppUpdateChecker.appendCacheBuster("https://example.com/version.json?foo=1", 42L)
+        )
     }
 
     @Test

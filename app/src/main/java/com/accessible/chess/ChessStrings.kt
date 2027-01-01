@@ -1492,6 +1492,16 @@ object ChessStrings {
         else -> "Leela $networkLabel network selected."
     }
 
+    fun leelaNetworkDeleted(networkLabel: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला चेस $networkLabel हटा दिया गया।"
+        else -> "Leela Chess $networkLabel deleted."
+    }
+
+    fun leelaNetworkDeletedAndSwitched(deleted: String, next: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "लीला चेस $deleted हटा दिया गया। लीला चेस $next अब उपयोग में है।"
+        else -> "Leela Chess $deleted deleted. Leela Chess $next is in use."
+    }
+
     fun leelaNetworkStatusLabel(
         installed: Boolean,
         downloadProgress: Float?,

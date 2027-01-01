@@ -227,6 +227,8 @@ fun AccessibleChessApp(
     onOpenLeelaNetwork: () -> Unit = {},
     onBackFromLeelaNetwork: () -> Unit = {},
     onSelectLeelaNetwork: (LeelaNetwork) -> Unit = {},
+    onDownloadLeelaNetworkForModel: (LeelaNetwork) -> Unit = onSelectLeelaNetwork,
+    onDeleteLeelaNetwork: (LeelaNetwork) -> Unit = {},
     onBackFromEngineSettings: () -> Unit = {},
     onOpenMaiaModel: () -> Unit = {},
     onBackFromMaiaModel: () -> Unit = {},
@@ -477,6 +479,8 @@ fun AccessibleChessApp(
             download = uiState.leelaDownload,
             language = uiState.selectedLanguage,
             onSelectNetwork = onSelectLeelaNetwork,
+            onDownloadNetwork = onDownloadLeelaNetworkForModel,
+            onDeleteNetwork = onDeleteLeelaNetwork,
             onCancelDownload = onCancelLeelaDownload,
             onBack = onBackFromLeelaNetwork
         )

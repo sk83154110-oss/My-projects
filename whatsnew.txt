@@ -1,3 +1,2 @@
-A new TTS and language settings screen holds all the language options
-Background music volume and audio ducking hide when the music is off
-The Computer vs Computer screen always stays in English
+The update check now always reads the newest version file
+Each Leela network has its own Download model and Delete model button

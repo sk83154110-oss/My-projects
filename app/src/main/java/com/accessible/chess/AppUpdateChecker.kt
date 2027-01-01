@@ -46,9 +46,10 @@ object AppUpdateChecker {
         urlString: String = UPDATE_JSON_URL
     ): UpdateCheckResult = withContext(ioDispatcher) {
         if (!isSafeHttpUrl(urlString)) return@withContext UpdateCheckResult.Failed
+        val requestUrl = appendCacheBuster(urlString, System.currentTimeMillis())
         var connection: HttpURLConnection? = null
         try {
-            connection = (URL(urlString).openConnection() as? HttpURLConnection)
+            connection = (URL(requestUrl).openConnection() as? HttpURLConnection)
                 ?: return@withContext UpdateCheckResult.Failed
             connection.requestMethod = "GET"
             connection.connectTimeout = CONNECT_TIMEOUT_MS
@@ -141,6 +142,12 @@ object AppUpdateChecker {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .toList()
+
+    /** Appends a millisecond timestamp query parameter so version.json is never served stale. */
+    internal fun appendCacheBuster(urlString: String, timestampMs: Long): String {
+        val separator = if ('?' in urlString) "&" else "?"
+        return "$urlString${separator}t=$timestampMs"
+    }
 
     /** Allows only http/https URLs with a valid host before network fetch or browser launch. */
     fun isSafeHttpUrl(url: String): Boolean {

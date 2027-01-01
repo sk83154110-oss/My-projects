@@ -542,6 +542,20 @@ class MainActivity : ComponentActivity() {
                             startLeelaNetworkDownloadIfNeeded(network)
                         }
                     },
+                    onDownloadLeelaNetworkForModel = { network ->
+                        startLeelaNetworkDownloadIfNeeded(network)
+                    },
+                    onDeleteLeelaNetwork = { network ->
+                        val wasInUse = viewModel.uiState.value.leelaActiveNetworkId == network.id
+                        leelaNetworkStore.delete(network)
+                        val remaining = leelaNetworkStore.installedNetworks()
+                        val nextInUse = if (wasInUse) {
+                            LeelaNetwork.entries.firstOrNull { it in remaining }
+                        } else {
+                            null
+                        }
+                        viewModel.onLeelaNetworkDeleted(network, nextInUse)
+                    },
                     onBackFromEngineSettings = viewModel::openSettings,
                     onOpenMaiaModel = viewModel::openMaiaModelScreen,
                     onBackFromMaiaModel = viewModel::backFromMaiaModelScreen,

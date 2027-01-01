@@ -1098,6 +1098,44 @@ class ChessViewModel @JvmOverloads constructor(
         emitFeedback(message, null, forceRepeat = true)
     }
 
+    fun onLeelaNetworkDeleted(network: LeelaNetwork, nextInUse: LeelaNetwork?) {
+        val message = if (nextInUse == null) {
+            ChessStrings.leelaNetworkDeleted(network.label, lang)
+        } else {
+            ChessStrings.leelaNetworkDeletedAndSwitched(network.label, nextInUse.label, lang)
+        }
+        var updatedActiveId = _uiState.value.leelaActiveNetworkId
+        var activeChanged = false
+        var wasInUse = false
+        _uiState.update { state ->
+            val remaining = state.downloadedLeelaNetworks - network
+            wasInUse = state.leelaActiveNetworkId == network.id
+            activeChanged = nextInUse != null || wasInUse
+            val nextId = when {
+                nextInUse != null -> nextInUse.id
+                wasInUse -> LeelaNetwork.DEFAULT.id
+                else -> state.leelaActiveNetworkId
+            }
+            updatedActiveId = nextId
+            state.copy(
+                downloadedLeelaNetworks = remaining,
+                leelaActiveNetworkId = nextId,
+                leelaNetworkInstalled = LeelaNetwork.fromId(nextId) in remaining,
+                lastAnnouncement = message
+            )
+        }
+        settingsStorage?.saveLeelaActiveNetworkId(updatedActiveId)
+        if (activeChanged) {
+            if (nextInUse != null) {
+                LeelaEngine.setActiveNetwork(nextInUse)
+            } else if (wasInUse) {
+                LeelaEngine.setActiveNetwork(LeelaNetwork.DEFAULT)
+                LeelaEngine.shutdown()
+            }
+        }
+        emitFeedback(message, null, forceRepeat = true)
+    }
+
     fun openMaiaModelScreen() {
         _uiState.update {
             it.copy(

@@ -3474,6 +3474,8 @@ internal fun LeelaNetworkScreen(
     download: LeelaDownloadState?,
     language: AppLanguage = AppLanguage.ENGLISH_US,
     onSelectNetwork: (LeelaNetwork) -> Unit,
+    onDownloadNetwork: (LeelaNetwork) -> Unit = onSelectNetwork,
+    onDeleteNetwork: (LeelaNetwork) -> Unit = {},
     onCancelDownload: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -3527,42 +3529,42 @@ internal fun LeelaNetworkScreen(
                     } else {
                         0
                     }
-                    val statusSuffix = when {
-                        isDownloading -> ", downloading $pct%"
-                        isSelected -> ", selected, installed"
-                        isInstalled -> ", installed"
-                        else -> ""
+                    val rowText = when {
+                        isDownloading -> "Leela Chess ${network.label}, downloading $pct%"
+                        isInstalled -> "Leela Chess ${network.label}, downloaded"
+                        else -> "Leela Chess ${network.label}, available to download"
                     }
-                    val rowText = "${network.rowLine}$statusSuffix"
 
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface,
-                        border = BorderStroke(
-                            width = 2.dp,
-                            color = when {
-                                isSelected || isDownloading -> HighContrastPalette.AccentGold
-                                else -> HighContrastPalette.Border
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("leela_network_${network.id}")
-                            .selectable(
-                                selected = isSelected,
-                                enabled = rowEnabled,
-                                role = Role.RadioButton,
-                                onClick = { onSelectNetwork(network) }
-                            )
+                    // Keep the radio row and its Download/Delete button as direct siblings so
+                    // one TalkBack right-swipe moves straight from the row to its action button.
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) HighContrastPalette.SurfaceElevated else HighContrastPalette.Surface,
+                            border = BorderStroke(
+                                width = 2.dp,
+                                color = when {
+                                    isSelected || isDownloading -> HighContrastPalette.AccentGold
+                                    else -> HighContrastPalette.Border
+                                }
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .testTag("leela_network_${network.id}")
+                                .selectable(
+                                    selected = isSelected,
+                                    enabled = rowEnabled,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelectNetwork(network) }
+                                )
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -3589,32 +3591,71 @@ internal fun LeelaNetworkScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (isDownloading) {
-                                LinearProgressIndicator(
-                                    progress = { download.progress.coerceIn(0f, 1f) },
-                                    color = HighContrastPalette.AccentGold,
-                                    trackColor = HighContrastPalette.SurfaceElevated,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .testTag("leela_network_progress_${network.id}")
+                        }
+
+                        if (isDownloading) {
+                            LinearProgressIndicator(
+                                progress = { download.progress.coerceIn(0f, 1f) },
+                                color = HighContrastPalette.AccentGold,
+                                trackColor = HighContrastPalette.SurfaceElevated,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .testTag("leela_network_progress_${network.id}")
+                            )
+                            OutlinedButton(
+                                onClick = onCancelDownload,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(2.dp, HighContrastPalette.Border),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("leela_network_cancel")
+                            ) {
+                                Text(
+                                    text = ChessStrings.leelaCancelLabel(language),
+                                    color = HighContrastPalette.TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
-                                OutlinedButton(
-                                    onClick = onCancelDownload,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(2.dp, HighContrastPalette.Border),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .testTag("leela_network_cancel")
-                                ) {
-                                    Text(
-                                        text = ChessStrings.leelaCancelLabel(language),
-                                        color = HighContrastPalette.TextPrimary,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                            }
+                        } else if (isInstalled) {
+                            OutlinedButton(
+                                onClick = { onDeleteNetwork(network) },
+                                enabled = download == null,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(2.dp, HighContrastPalette.AccentDanger),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("leela_network_delete_${network.id}")
+                            ) {
+                                Text(
+                                    text = "Delete model",
+                                    color = HighContrastPalette.AccentDanger,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = { onDownloadNetwork(network) },
+                                enabled = download == null,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HighContrastPalette.AccentGold,
+                                    contentColor = HighContrastPalette.Background
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("leela_network_download_${network.id}")
+                            ) {
+                                Text(
+                                    text = "Download model",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
                         }
                     }
